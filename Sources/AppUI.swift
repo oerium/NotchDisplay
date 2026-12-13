@@ -1757,6 +1757,42 @@ struct MenuSettingsTab: View {
                 }
                 .disabled(!manager.config.menuPrefs.notchHubEnabled)
 
+                HStack(spacing: 10) {
+                    Text(lang.t("Kapalı Yükseklik (Menü Hizası):", "Collapsed Height (Menu Flush):"))
+                        .frame(width: 190, alignment: .leading)
+                    Slider(value: Binding(
+                        get: { manager.config.menuPrefs.notchCollapsedHeight },
+                        set: {
+                            manager.config.menuPrefs.notchCollapsedHeight = $0
+                            manager.saveConfig()
+                            NotchHubController.shared.repositionCurrentPanel()
+                        }
+                    ), in: 22...38, step: 1)
+                    Text("\(Int(manager.config.menuPrefs.notchCollapsedHeight.rounded())) px")
+                        .font(.caption.monospacedDigit())
+                        .foregroundColor(.secondary)
+                        .frame(width: 54, alignment: .trailing)
+                }
+                .disabled(!manager.config.menuPrefs.notchHubEnabled)
+
+                HStack(spacing: 10) {
+                    Text(lang.t("Kapalı Genişlik:", "Collapsed Width:"))
+                        .frame(width: 190, alignment: .leading)
+                    Slider(value: Binding(
+                        get: { manager.config.menuPrefs.notchCollapsedWidth },
+                        set: {
+                            manager.config.menuPrefs.notchCollapsedWidth = $0
+                            manager.saveConfig()
+                            NotchHubController.shared.repositionCurrentPanel()
+                        }
+                    ), in: 220...420, step: 4)
+                    Text("\(Int(manager.config.menuPrefs.notchCollapsedWidth.rounded())) px")
+                        .font(.caption.monospacedDigit())
+                        .foregroundColor(.secondary)
+                        .frame(width: 54, alignment: .trailing)
+                }
+                .disabled(!manager.config.menuPrefs.notchHubEnabled)
+
                 Toggle(lang.t("Fare üzerine gelince çentiği otomatik aç (kapalıysa sadece tıklayınca açılır)", "Open notch automatically on hover (click-only when off)"), isOn: Binding(
                     get: { manager.config.menuPrefs.notchOpenOnHover },
                     set: {

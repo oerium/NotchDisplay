@@ -1240,29 +1240,31 @@ struct SpinningVinylArtwork: View {
     let isPlaying: Bool
     let accent: Color
     let fallbackSymbol: String
+    var size: CGFloat = 18
     @State private var angle: Double = 0
 
     var body: some View {
+        let holeSize = max(4, size * 0.23)
         ZStack {
             if let art = image {
                 Image(nsImage: art)
                     .resizable()
                     .aspectRatio(contentMode: .fill)
-                    .frame(width: 22, height: 22)
+                    .frame(width: size, height: size)
                     .clipShape(Circle())
             } else {
                 Circle()
                     .fill(LinearGradient(colors: [accent.opacity(0.85), Color.purple.opacity(0.65)], startPoint: .topLeading, endPoint: .bottomTrailing))
-                    .frame(width: 22, height: 22)
+                    .frame(width: size, height: size)
                     .overlay(
                         Image(systemName: fallbackSymbol)
-                            .font(.system(size: 9, weight: .semibold))
+                            .font(.system(size: max(8, size * 0.42), weight: .semibold))
                             .foregroundColor(.white)
                     )
             }
             Circle()
                 .fill(Color.black)
-                .frame(width: 5, height: 5)
+                .frame(width: holeSize, height: holeSize)
                 .overlay(Circle().strokeBorder(Color.white.opacity(0.45), lineWidth: 0.6))
         }
         .overlay(Circle().strokeBorder(Color.white.opacity(0.28), lineWidth: 0.7))
@@ -1305,18 +1307,33 @@ struct NotchHubView: View {
         return Color(red: c.0, green: c.1, blue: c.2)
     }
 
+    private var collapsedHeight: CGFloat {
+        CGFloat(max(22, min(38, manager.config.menuPrefs.notchCollapsedHeight)))
+    }
+
+    private var collapsedWidth: CGFloat {
+        CGFloat(max(220, min(420, manager.config.menuPrefs.notchCollapsedWidth)))
+    }
+
+    private var collapsedThumbSize: CGFloat {
+        max(15, min(22, collapsedHeight - 7))
+    }
+
+    private var collapsedEQHeight: CGFloat {
+        max(9, min(14, collapsedHeight - 13))
+    }
+
+    private var collapsedTitleFontSize: CGFloat {
+        collapsedHeight <= 26 ? 10.0 : 10.5
+    }
+
     private var pillWidth: CGFloat {
         if state.isExpanded { return 580 }
         if state.hudVisible { return 340 }
         if state.nowPlaying.hasTrack {
-            switch visualStyle {
-            case .ambientGlow: return 316
-            case .prismVinyl: return 320
-            case .cinematicSplit: return 376
-            case .minimal: return 290
-            }
+            return collapsedWidth
         }
-        return 204
+        return min(204, collapsedWidth)
     }
 
     private var pillHeight: CGFloat {
@@ -1327,14 +1344,7 @@ struct NotchHubView: View {
             return 200
         }
         if state.hudVisible { return 46 }
-        if state.nowPlaying.hasTrack {
-            switch visualStyle {
-            case .ambientGlow, .prismVinyl: return 35
-            case .cinematicSplit: return 38
-            case .minimal: return 32
-            }
-        }
-        return 32
+        return collapsedHeight
     }
 
     private var primaryDisplay: DisplayInfo? {
@@ -1342,10 +1352,11 @@ struct NotchHubView: View {
     }
 
     private var pillShape: UnevenRoundedRectangle {
-        UnevenRoundedRectangle(
+        let collapsedRadius = min(14, collapsedHeight * 0.44)
+        return UnevenRoundedRectangle(
             topLeadingRadius: 0,
-            bottomLeadingRadius: state.isExpanded ? 22 : (visualStyle == .cinematicSplit && state.nowPlaying.hasTrack ? 17 : 15),
-            bottomTrailingRadius: state.isExpanded ? 22 : (visualStyle == .cinematicSplit && state.nowPlaying.hasTrack ? 17 : 15),
+            bottomLeadingRadius: state.isExpanded ? 22 : collapsedRadius,
+            bottomTrailingRadius: state.isExpanded ? 22 : collapsedRadius,
             topTrailingRadius: 0,
             style: .continuous
         )
@@ -1460,6 +1471,12 @@ struct NotchHubView: View {
         .onChange(of: manager.config.menuPrefs.notchVisualStyle) { _, _ in
             NotchHubController.shared.repositionCurrentPanel()
         }
+        .onChange(of: manager.config.menuPrefs.notchCollapsedHeight) { _, _ in
+            NotchHubController.shared.repositionCurrentPanel()
+        }
+        .onChange(of: manager.config.menuPrefs.notchCollapsedWidth) { _, _ in
+            NotchHubController.shared.repositionCurrentPanel()
+        }
         .onChange(of: state.selectedTab) { _, _ in
             NotchHubController.shared.repositionCurrentPanel()
         }
@@ -1475,24 +1492,26 @@ struct NotchHubView: View {
 
     @ViewBuilder
     private var collapsedMiniThumbnail: some View {
+        let s = collapsedThumbSize
+        let cr = max(4, s * 0.26)
         ZStack {
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
+            RoundedRectangle(cornerRadius: cr, style: .continuous)
                 .fill(LinearGradient(colors: mediaPlatformGradient, startPoint: .topLeading, endPoint: .bottomTrailing))
-                .frame(width: 22, height: 22)
+                .frame(width: s, height: s)
             if let art = state.nowPlaying.artwork {
                 Image(nsImage: art)
                     .resizable()
                     .aspectRatio(contentMode: .fill)
-                    .frame(width: 22, height: 22)
-                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .frame(width: s, height: s)
+                    .clipShape(RoundedRectangle(cornerRadius: cr, style: .continuous))
             } else {
                 Image(systemName: mediaPlatformSymbol)
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(.system(size: max(8.5, s * 0.46), weight: .semibold))
                     .foregroundColor(.white.opacity(0.92))
             }
         }
-        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Color.white.opacity(0.22), lineWidth: 0.6))
-        .shadow(color: themeAccent.opacity(state.nowPlaying.isPlaying ? 0.55 : 0.15), radius: 5, x: 0, y: 0)
+        .overlay(RoundedRectangle(cornerRadius: cr, style: .continuous).strokeBorder(Color.white.opacity(0.22), lineWidth: 0.6))
+        .shadow(color: themeAccent.opacity(state.nowPlaying.isPlaying ? 0.55 : 0.15), radius: 4, x: 0, y: 0)
     }
 
     private var collapsedContent: some View {
@@ -1501,21 +1520,21 @@ struct NotchHubView: View {
                 switch visualStyle {
                 case .ambientGlow:
                     // Konsept A: Mini Kapak + Ortam Parıltısı + Kayan Başlık + 4 Barlı Ekolayzer
-                    HStack(spacing: 9) {
+                    HStack(spacing: 8) {
                         collapsedMiniThumbnail
                         NotchMarqueeText(
                             text: state.nowPlaying.title,
                             isPlaying: state.nowPlaying.isPlaying,
-                            fontSize: 10.5
+                            fontSize: collapsedTitleFontSize
                         )
                         if !state.shelfItems.isEmpty {
                             Label("\(state.shelfItems.count)", systemImage: "tray.fill")
-                                .font(.system(size: 9, weight: .bold).monospacedDigit())
+                                .font(.system(size: 8.5, weight: .bold).monospacedDigit())
                                 .foregroundColor(themeAccent)
                         }
                         if state.pomodoroRunning {
                             Text(state.pomodoroFormatted)
-                                .font(.system(size: 9, weight: .semibold).monospacedDigit())
+                                .font(.system(size: 8.5, weight: .semibold).monospacedDigit())
                                 .foregroundColor(.green)
                         }
                         NotchEqualizerBars(
@@ -1523,60 +1542,64 @@ struct NotchHubView: View {
                             primary: themeAccent,
                             secondary: themeSecondary,
                             barCount: 4,
-                            maxHeight: 13
+                            maxHeight: collapsedEQHeight
                         )
                     }
-                    .padding(.horizontal, 12)
+                    .padding(.horizontal, 10)
 
                 case .prismVinyl:
                     // Konsept B: Prizma Çerçeve + Dönen Vinil + Kayan Başlık + Canlı Nokta & Dalga
-                    HStack(spacing: 9) {
+                    HStack(spacing: 8) {
                         SpinningVinylArtwork(
                             image: state.nowPlaying.artwork,
                             isPlaying: state.nowPlaying.isPlaying,
                             accent: themeAccent,
-                            fallbackSymbol: mediaPlatformSymbol
+                            fallbackSymbol: mediaPlatformSymbol,
+                            size: collapsedThumbSize
                         )
                         NotchMarqueeText(
                             text: state.nowPlaying.title,
                             isPlaying: state.nowPlaying.isPlaying,
-                            fontSize: 10.5
+                            fontSize: collapsedTitleFontSize
                         )
                         Circle()
                             .fill(state.nowPlaying.isPlaying ? themeAccent : Color.white.opacity(0.3))
-                            .frame(width: 5, height: 5)
+                            .frame(width: 4.5, height: 4.5)
                             .shadow(color: state.nowPlaying.isPlaying ? themeAccent : .clear, radius: 4)
                         NotchEqualizerBars(
                             isPlaying: state.nowPlaying.isPlaying,
                             primary: themeAccent,
                             secondary: themeSecondary,
                             barCount: 4,
-                            maxHeight: 11
+                            maxHeight: max(9, collapsedEQHeight - 1)
                         )
                     }
-                    .padding(.horizontal, 12)
+                    .padding(.horizontal, 10)
 
                 case .cinematicSplit:
                     // Konsept C: Sinematik Split — Sol Geniş Mini Önizleme + Sağ Spektrum & Başlık
-                    HStack(spacing: 10) {
+                    let thumbH = collapsedThumbSize
+                    let thumbW = round(thumbH * 1.48)
+                    let thumbCR = max(4, thumbH * 0.25)
+                    HStack(spacing: 8) {
                         ZStack(alignment: .bottomTrailing) {
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            RoundedRectangle(cornerRadius: thumbCR, style: .continuous)
                                 .fill(LinearGradient(colors: mediaPlatformGradient, startPoint: .topLeading, endPoint: .bottomTrailing))
-                                .frame(width: 34, height: 22)
+                                .frame(width: thumbW, height: thumbH)
                             if let art = state.nowPlaying.artwork {
                                 Image(nsImage: art)
                                     .resizable()
                                     .aspectRatio(contentMode: .fill)
-                                    .frame(width: 34, height: 22)
-                                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                                    .frame(width: thumbW, height: thumbH)
+                                    .clipShape(RoundedRectangle(cornerRadius: thumbCR, style: .continuous))
                             } else {
                                 Image(systemName: mediaPlatformSymbol)
-                                    .font(.system(size: 10, weight: .semibold))
+                                    .font(.system(size: max(8.5, thumbH * 0.45), weight: .semibold))
                                     .foregroundColor(.white)
                             }
                         }
-                        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Color.white.opacity(0.28), lineWidth: 0.7))
-                        .shadow(color: themeAccent.opacity(0.35), radius: 5)
+                        .overlay(RoundedRectangle(cornerRadius: thumbCR, style: .continuous).strokeBorder(Color.white.opacity(0.28), lineWidth: 0.7))
+                        .shadow(color: themeAccent.opacity(0.35), radius: 4)
 
                         NotchEqualizerBars(
                             isPlaying: state.nowPlaying.isPlaying,
@@ -1584,13 +1607,13 @@ struct NotchHubView: View {
                             secondary: themeSecondary,
                             barCount: 5,
                             multicolor: true,
-                            maxHeight: 14
+                            maxHeight: collapsedEQHeight
                         )
 
                         NotchMarqueeText(
                             text: state.nowPlaying.title,
                             isPlaying: state.nowPlaying.isPlaying,
-                            fontSize: 10.5
+                            fontSize: collapsedTitleFontSize
                         )
 
                         if state.pomodoroRunning {
@@ -1788,6 +1811,26 @@ struct NotchHubView: View {
                                         Text(style.label(lang))
                                     }
                                 }
+                            }
+                        }
+                        Menu(lang.t("Çentik Boyutu", "Notch Size")) {
+                            Button(lang.t("Menü Hizalı / Kompakt (25 × 276)", "Menu-Flush / Compact (25 × 276)")) {
+                                manager.config.menuPrefs.notchCollapsedHeight = 25
+                                manager.config.menuPrefs.notchCollapsedWidth = 276
+                                manager.saveConfig()
+                                NotchHubController.shared.repositionCurrentPanel()
+                            }
+                            Button(lang.t("Orta (30 × 305)", "Medium (30 × 305)")) {
+                                manager.config.menuPrefs.notchCollapsedHeight = 30
+                                manager.config.menuPrefs.notchCollapsedWidth = 305
+                                manager.saveConfig()
+                                NotchHubController.shared.repositionCurrentPanel()
+                            }
+                            Button(lang.t("Büyük (35 × 335)", "Large (35 × 335)")) {
+                                manager.config.menuPrefs.notchCollapsedHeight = 35
+                                manager.config.menuPrefs.notchCollapsedWidth = 335
+                                manager.saveConfig()
+                                NotchHubController.shared.repositionCurrentPanel()
                             }
                         }
                         Menu(lang.t("Çentik Hassasiyeti", "Notch Sensitivity")) {
@@ -2619,15 +2662,13 @@ final class NotchHubController {
             return NSSize(width: 580, height: h)
         }
         if state.hudVisible { return NSSize(width: 340, height: 46) }
+        let prefs = DisplayAutomationManager.shared.config.menuPrefs
+        let h = CGFloat(max(22, min(38, prefs.notchCollapsedHeight)))
+        let w = CGFloat(max(220, min(420, prefs.notchCollapsedWidth)))
         if state.nowPlaying.hasTrack {
-            switch DisplayAutomationManager.shared.config.menuPrefs.notchVisualStyle {
-            case .ambientGlow: return NSSize(width: 316, height: 35)
-            case .prismVinyl: return NSSize(width: 320, height: 35)
-            case .cinematicSplit: return NSSize(width: 376, height: 38)
-            case .minimal: return NSSize(width: 290, height: 32)
-            }
+            return NSSize(width: w, height: h)
         }
-        return NSSize(width: 204, height: 32)
+        return NSSize(width: min(204, w), height: h)
     }
 
     private init() {}

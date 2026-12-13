@@ -155,6 +155,8 @@ struct MenuPreferences: Codable {
     var notchHUDEnabled: Bool = true
     var notchScreenMode: NotchScreenMode = .followActive
     var notchVisualStyle: NotchVisualStyle = .ambientGlow
+    var notchCollapsedHeight: Double = 25
+    var notchCollapsedWidth: Double = 276
     var notchOpenOnHover: Bool = true
     var notchOpenDelay: Double = 0.18
     var notchCloseDelay: Double = 0.45
@@ -169,7 +171,8 @@ struct MenuPreferences: Codable {
 
     enum CodingKeys: String, CodingKey {
         case showDockIcon, notchHubEnabled, notchHUDEnabled, notchScreenMode,
-             notchVisualStyle, notchOpenOnHover, notchOpenDelay, notchCloseDelay,
+             notchVisualStyle, notchCollapsedHeight, notchCollapsedWidth,
+             notchOpenOnHover, notchOpenDelay, notchCloseDelay,
              showBrightnessSlider, showBuiltInDisplay,
              showContrastSlider, showVolumeSlider, showReferenceModePicker,
              showAudioChannelPicker, showPercentage, snapSliders
@@ -184,6 +187,8 @@ struct MenuPreferences: Codable {
         notchHUDEnabled = try c.decodeIfPresent(Bool.self, forKey: .notchHUDEnabled) ?? true
         notchScreenMode = try c.decodeIfPresent(NotchScreenMode.self, forKey: .notchScreenMode) ?? .followActive
         notchVisualStyle = try c.decodeIfPresent(NotchVisualStyle.self, forKey: .notchVisualStyle) ?? .ambientGlow
+        notchCollapsedHeight = try c.decodeIfPresent(Double.self, forKey: .notchCollapsedHeight) ?? 25
+        notchCollapsedWidth = try c.decodeIfPresent(Double.self, forKey: .notchCollapsedWidth) ?? 276
         notchOpenOnHover = try c.decodeIfPresent(Bool.self, forKey: .notchOpenOnHover) ?? true
         notchOpenDelay = try c.decodeIfPresent(Double.self, forKey: .notchOpenDelay) ?? 0.18
         notchCloseDelay = try c.decodeIfPresent(Double.self, forKey: .notchCloseDelay) ?? 0.45
