@@ -67,13 +67,19 @@ jobs:
               <true/>
               <key>NSHighResolutionCapable</key>
               <true/>
+              <key>NSCalendarsUsageDescription</key>
+              <string>Monitör Stüdyo Dinamik Çentik içinde yaklaşan takvim etkinliklerinizi göstermek için takvim erişimi ister.</string>
+              <key>NSCalendarsFullAccessUsageDescription</key>
+              <string>Monitör Stüdyo Dinamik Çentik içinde yaklaşan takvim etkinliklerinizi göstermek için takvim erişimi ister.</string>
+              <key>NSAppleEventsUsageDescription</key>
+              <string>Monitör Stüdyo Dinamik Çentik üzerinde YouTube, Facebook, Spotify ve Apple Music oynatma bilgilerini göstermek için tarayıcı ve müzik uygulamalarıyla iletişim kurar.</string>
           </dict>
           </plist>
           EOF
 
           swiftc -O -parse-as-library \
             -framework Cocoa -framework SwiftUI -framework CoreGraphics \
-            -framework ColorSync -framework CoreAudio -framework AudioToolbox -framework IOKit -framework EventKit \
+            -framework ColorSync -framework CoreAudio -framework AudioToolbox -framework IOKit -framework EventKit -framework ApplicationServices \
             Sources/DisplayEngine.swift Sources/BrightnessEngine.swift Sources/AudioEngine.swift \
             Sources/OSDHUDWindow.swift Sources/NotchHubWindow.swift Sources/MediaKeyEngine.swift \
             Sources/RuleStore.swift Sources/AppUI.swift \
