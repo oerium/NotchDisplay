@@ -298,28 +298,54 @@ final class ColorSyncBridge {
         return ColorSyncProfileCopyDescriptionString(profile)?.takeRetainedValue() as String?
     }
 
+    private func extractURL(_ value: Any?) -> URL? {
+        if let url = value as? URL { return url }
+        if let cfURL = value as? NSURL { return cfURL as URL }
+        if let str = value as? String {
+            if let url = URL(string: str), url.isFileURL { return url }
+            return URL(fileURLWithPath: str)
+        }
+        return nil
+    }
+
     func activeICCProfileName(for displayID: CGDirectDisplayID) -> String? {
-        guard let uuid = CGDisplayCreateUUIDFromDisplayID(displayID)?.takeRetainedValue() else {
-            return nil
-        }
-        let deviceClass = kColorSyncDisplayDeviceClass.takeUnretainedValue()
-        guard let info = ColorSyncDeviceCopyDeviceInfo(deviceClass, uuid)?.takeRetainedValue() as? [String: Any] else {
-            return nil
-        }
-
-        let customKey = kColorSyncCustomProfiles.takeUnretainedValue() as String
-        let factoryKey = kColorSyncFactoryProfiles.takeUnretainedValue() as String
-        let defaultScope = kColorSyncDeviceDefaultProfileID.takeUnretainedValue() as String
-
-        if let customProfiles = info[customKey] as? [String: Any],
-           let url = customProfiles[defaultScope] as? URL {
-            return readProfileDescription(at: url) ?? url.deletingPathExtension().lastPathComponent
+        // 1. Birincil ve en güvenilir yöntem: ColorSyncProfileCreateWithDisplayID (macOS 14/15/26 tam uyumlu)
+        if let profile = ColorSyncProfileCreateWithDisplayID(displayID)?.takeRetainedValue(),
+           let desc = ColorSyncProfileCopyDescriptionString(profile)?.takeRetainedValue() as String?,
+           !desc.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return desc
         }
 
-        if let factoryProfiles = info[factoryKey] as? [String: Any],
-           let defaultDict = factoryProfiles[defaultScope] as? [String: Any],
-           let url = defaultDict[kColorSyncDeviceProfileURL.takeUnretainedValue() as String] as? URL {
-            return readProfileDescription(at: url) ?? url.deletingPathExtension().lastPathComponent
+        // 2. Yedek: ColorSyncDeviceCopyDeviceInfo (özel veya fabrika profili URL'si)
+        if let uuid = CGDisplayCreateUUIDFromDisplayID(displayID)?.takeRetainedValue() {
+            let deviceClass = kColorSyncDisplayDeviceClass.takeUnretainedValue()
+            if let info = ColorSyncDeviceCopyDeviceInfo(deviceClass, uuid)?.takeRetainedValue() as? [String: Any] {
+                let customKey = kColorSyncCustomProfiles.takeUnretainedValue() as String
+                let factoryKey = kColorSyncFactoryProfiles.takeUnretainedValue() as String
+                let defaultScope = kColorSyncDeviceDefaultProfileID.takeUnretainedValue() as String
+
+                if let customProfiles = info[customKey] as? [String: Any],
+                   let url = extractURL(customProfiles[defaultScope]) {
+                    return readProfileDescription(at: url) ?? url.deletingPathExtension().lastPathComponent
+                }
+
+                if let factoryProfiles = info[factoryKey] as? [String: Any],
+                   let defaultDict = factoryProfiles[defaultScope] as? [String: Any],
+                   let url = extractURL(defaultDict[kColorSyncDeviceProfileURL.takeUnretainedValue() as String]) {
+                    return readProfileDescription(at: url) ?? url.deletingPathExtension().lastPathComponent
+                }
+            }
+        }
+
+        // 3. Son yedek: CGDisplayCopyColorSpace ICC verisi
+        let cs = CGDisplayCopyColorSpace(displayID)
+        if let iccData = cs.copyICCData() {
+            var err: Unmanaged<CFError>?
+            if let profile = ColorSyncProfileCreate(iccData, &err)?.takeRetainedValue(),
+               let desc = ColorSyncProfileCopyDescriptionString(profile)?.takeRetainedValue() as String?,
+               !desc.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                return desc
+            }
         }
 
         return nil
@@ -337,7 +363,7 @@ final class ColorSyncBridge {
         let defaultScope = kColorSyncDeviceDefaultProfileID.takeUnretainedValue() as String
         if let factoryProfiles = info[factoryKey] as? [String: Any],
            let defaultDict = factoryProfiles[defaultScope] as? [String: Any],
-           let url = defaultDict[kColorSyncDeviceProfileURL.takeUnretainedValue() as String] as? URL {
+           let url = extractURL(defaultDict[kColorSyncDeviceProfileURL.takeUnretainedValue() as String]) {
             let name = readProfileDescription(at: url) ?? url.deletingPathExtension().lastPathComponent
             return ICCProfileInfo(id: url.standardizedFileURL.path, name: name, url: url)
         }

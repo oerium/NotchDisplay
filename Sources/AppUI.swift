@@ -863,6 +863,10 @@ struct ColorProfileGuidePopoverView: View {
     @State private var activeGuide: ColorGuideInfo?
     @State private var showAllProfiles = false
 
+    private var liveDisplay: DisplayInfo {
+        manager.displays.first(where: { $0.id == display.id }) ?? display
+    }
+
     private var factoryProfile: ICCProfileInfo? {
         if let fp = ColorSyncBridge.shared.factoryICCProfile(for: display.id) {
             return fp
@@ -877,12 +881,48 @@ struct ColorProfileGuidePopoverView: View {
         return nil
     }
 
+    private func normalized(_ text: String?) -> String {
+        (text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    private var activeProfileDisplayName: String {
+        if let selected = manager.selectedColorTargets[display.id], selected.type != .none {
+            return selected.displayName
+        }
+        if liveDisplay.supportsReferenceModes, let ref = liveDisplay.activeReferenceMode, !ref.isEmpty {
+            return ref
+        }
+        if let icc = liveDisplay.activeICCProfileName, !icc.isEmpty {
+            return icc
+        }
+        return manager.lang.t("Varsayılan", "Default")
+    }
+
     private func isTargetActive(_ target: ColorTarget?) -> Bool {
-        guard let t = target else { return false }
+        guard let t = target, t.type != .none else { return false }
+        let targetNorm = normalized(t.displayName)
+
+        if let selected = manager.selectedColorTargets[display.id], selected.type != .none {
+            if selected.type == t.type {
+                if !selected.value.isEmpty && selected.value == t.value {
+                    return true
+                }
+                if normalized(selected.displayName) == targetNorm {
+                    return true
+                }
+            }
+            return false
+        }
+
         switch t.type {
-        case .referenceMode: return display.activeReferenceMode == t.displayName
-        case .iccProfile: return display.activeICCProfileName == t.displayName
-        case .none: return false
+        case .referenceMode:
+            return normalized(liveDisplay.activeReferenceMode) == targetNorm
+        case .iccProfile:
+            let activeNorm = normalized(liveDisplay.activeICCProfileName)
+            guard !activeNorm.isEmpty else { return false }
+            return activeNorm == targetNorm
+        case .none:
+            return false
         }
     }
 
@@ -900,13 +940,18 @@ struct ColorProfileGuidePopoverView: View {
                     Image(systemName: "paintpalette.fill")
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundColor(accent)
-                    VStack(alignment: .leading, spacing: 1) {
+                    VStack(alignment: .leading, spacing: 2) {
                         Text(lang.t("Renk Profili & Referans", "Color Profile & Reference"))
                             .font(.system(size: 12.5, weight: .semibold))
-                        Text(display.name)
-                            .font(.system(size: 10))
-                            .foregroundColor(.secondary)
-                            .lineLimit(1)
+                        HStack(spacing: 4) {
+                            Circle()
+                                .fill(accent)
+                                .frame(width: 5.5, height: 5.5)
+                            Text("\(lang.t("Aktif", "Active")): \(activeProfileDisplayName)")
+                                .font(.system(size: 10, weight: .medium))
+                                .foregroundColor(accent)
+                                .lineLimit(1)
+                        }
                     }
                     Spacer()
                     Button {
@@ -936,8 +981,7 @@ struct ColorProfileGuidePopoverView: View {
                 HStack(spacing: 8) {
                     Button {
                         if let target = nativeTarget {
-                            manager.applyManualTarget(target, to: display)
-                            isPresented = false
+                            manager.applyManualTarget(target, to: liveDisplay)
                         }
                     } label: {
                         HStack(spacing: 8) {
@@ -947,7 +991,7 @@ struct ColorProfileGuidePopoverView: View {
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(lang.t("Monitörün Kendi Profili", "Monitor's Native Profile"))
                                     .font(.system(size: 11, weight: .semibold))
-                                    .foregroundColor(.primary)
+                                    .foregroundColor(isNativeActive ? accent : .primary)
                                 Text(nativeName)
                                     .font(.system(size: 9.5))
                                     .foregroundColor(.secondary)
@@ -955,9 +999,16 @@ struct ColorProfileGuidePopoverView: View {
                             }
                             Spacer()
                             if isNativeActive {
-                                Image(systemName: "checkmark.circle.fill")
-                                    .font(.system(size: 12))
-                                    .foregroundColor(accent)
+                                HStack(spacing: 3) {
+                                    Image(systemName: "checkmark.circle.fill")
+                                        .font(.system(size: 10.5))
+                                    Text(lang.t("Aktif", "Active"))
+                                        .font(.system(size: 9, weight: .bold))
+                                }
+                                .foregroundColor(accent)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2.5)
+                                .background(Capsule().fill(accent.opacity(0.18)))
                             }
                         }
                         .contentShape(Rectangle())
@@ -991,18 +1042,18 @@ struct ColorProfileGuidePopoverView: View {
                 .padding(.vertical, 8)
                 .background(
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(isNativeActive ? accent.opacity(0.14) : Color.primary.opacity(0.06))
+                        .fill(isNativeActive ? accent.opacity(0.20) : Color.primary.opacity(0.06))
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .strokeBorder(isNativeActive ? accent.opacity(0.55) : Color.white.opacity(0.12), lineWidth: 0.8)
+                        .strokeBorder(isNativeActive ? accent : Color.white.opacity(0.12), lineWidth: isNativeActive ? 1.4 : 0.8)
                 )
 
                 // 2. 4 Hızlı İş Akışı Kartı (Konsept B — 2x2 Grid)
                 let columns = [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)]
                 LazyVGrid(columns: columns, spacing: 8) {
                     ForEach(ColorWorkflowPreset.allCases) { preset in
-                        let matched = preset.matchTarget(display: display, iccProfiles: manager.iccProfiles)
+                        let matched = preset.matchTarget(display: liveDisplay, iccProfiles: manager.iccProfiles)
                         let isSelected = isTargetActive(matched)
                         let guide = preset.guideInfo(lang)
                         let isGuideOpen = activeGuide?.id == guide.id
@@ -1010,32 +1061,45 @@ struct ColorProfileGuidePopoverView: View {
                         ZStack(alignment: .topTrailing) {
                             Button {
                                 if let target = matched {
-                                    manager.applyManualTarget(target, to: display)
-                                    isPresented = false
+                                    manager.applyManualTarget(target, to: liveDisplay)
                                 }
                             } label: {
                                 VStack(alignment: .leading, spacing: 5) {
-                                    Image(systemName: preset.iconName)
-                                        .font(.system(size: 15, weight: .medium))
-                                        .foregroundColor(isSelected ? accent : .primary.opacity(0.85))
+                                    HStack(spacing: 5) {
+                                        Image(systemName: preset.iconName)
+                                            .font(.system(size: 15, weight: .medium))
+                                            .foregroundColor(isSelected ? accent : .primary.opacity(0.85))
+                                        if isSelected {
+                                            HStack(spacing: 2.5) {
+                                                Image(systemName: "checkmark.circle.fill")
+                                                    .font(.system(size: 9.5))
+                                                Text(lang.t("Aktif", "Active"))
+                                                    .font(.system(size: 8.5, weight: .bold))
+                                            }
+                                            .foregroundColor(accent)
+                                            .padding(.horizontal, 5)
+                                            .padding(.vertical, 2)
+                                            .background(Capsule().fill(accent.opacity(0.20)))
+                                        }
+                                    }
                                     Text(preset.title(lang))
                                         .font(.system(size: 11, weight: .semibold))
-                                        .foregroundColor(.primary)
+                                        .foregroundColor(isSelected ? accent : .primary)
                                         .lineLimit(1)
                                     Text(matched?.displayName ?? preset.shortSpec(lang))
                                         .font(.system(size: 9))
-                                        .foregroundColor(.secondary)
+                                        .foregroundColor(isSelected ? .primary.opacity(0.85) : .secondary)
                                         .lineLimit(1)
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(9)
                                 .background(
                                     RoundedRectangle(cornerRadius: 11, style: .continuous)
-                                        .fill(isSelected ? accent.opacity(0.15) : Color.primary.opacity(0.06))
+                                        .fill(isSelected ? accent.opacity(0.22) : Color.primary.opacity(0.06))
                                 )
                                 .overlay(
                                     RoundedRectangle(cornerRadius: 11, style: .continuous)
-                                        .strokeBorder(isSelected ? accent.opacity(0.65) : Color.white.opacity(0.12), lineWidth: isSelected ? 1.1 : 0.7)
+                                        .strokeBorder(isSelected ? accent : Color.white.opacity(0.12), lineWidth: isSelected ? 1.5 : 0.7)
                                 )
                             }
                             .buttonStyle(.plain)
@@ -1115,32 +1179,34 @@ struct ColorProfileGuidePopoverView: View {
 
                 if showAllProfiles {
                     VStack(alignment: .leading, spacing: 8) {
-                        if display.supportsReferenceModes && !display.availableReferenceModes.isEmpty {
+                        if liveDisplay.supportsReferenceModes && !liveDisplay.availableReferenceModes.isEmpty {
                             Text(lang.t("Apple Referans Modları", "Apple Reference Modes"))
                                 .font(.system(size: 9.5, weight: .bold))
                                 .foregroundColor(.secondary)
                                 .padding(.top, 2)
-                            ForEach(display.availableReferenceModes, id: \.self) { refName in
-                                let isCur = refName == display.activeReferenceMode
+                            ForEach(liveDisplay.availableReferenceModes, id: \.self) { refName in
+                                let target = ColorTarget(type: .referenceMode, value: refName, displayName: refName)
+                                let isCur = isTargetActive(target)
                                 HStack(spacing: 6) {
                                     Button {
-                                        manager.applyManualTarget(ColorTarget(type: .referenceMode, value: refName, displayName: refName), to: display)
-                                        isPresented = false
+                                        manager.applyManualTarget(target, to: liveDisplay)
                                     } label: {
                                         HStack(spacing: 6) {
-                                            Image(systemName: isCur ? "checkmark" : "circle")
-                                                .font(.system(size: 8.5, weight: .semibold))
+                                            Image(systemName: isCur ? "checkmark.circle.fill" : "circle")
+                                                .font(.system(size: 10, weight: .semibold))
                                                 .foregroundColor(isCur ? accent : .secondary.opacity(0.5))
                                             Text(refName)
-                                                .font(.system(size: 10.5))
-                                                .foregroundColor(.primary)
+                                                .font(.system(size: 10.5, weight: isCur ? .semibold : .regular))
+                                                .foregroundColor(isCur ? accent : .primary)
                                                 .lineLimit(1)
                                             Spacer()
                                         }
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 3)
+                                        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(isCur ? accent.opacity(0.14) : Color.clear))
                                     }
                                     .buttonStyle(.plain)
                                 }
-                                .padding(.vertical, 2)
                             }
                         }
 
@@ -1153,23 +1219,26 @@ struct ColorProfileGuidePopoverView: View {
                                     .foregroundColor(.secondary)
                                     .padding(.top, 3)
                                 ForEach(items) { profile in
-                                    let isCur = profile.name == display.activeICCProfileName
+                                    let target = ColorTarget(type: .iccProfile, value: profile.id, displayName: profile.name)
+                                    let isCur = isTargetActive(target)
                                     let guide = ColorProfileCategory.guideForProfile(name: profile.name, lang: lang)
                                     HStack(spacing: 6) {
                                         Button {
-                                            manager.applyManualTarget(ColorTarget(type: .iccProfile, value: profile.id, displayName: profile.name), to: display)
-                                            isPresented = false
+                                            manager.applyManualTarget(target, to: liveDisplay)
                                         } label: {
                                             HStack(spacing: 6) {
-                                                Image(systemName: isCur ? "checkmark" : "circle")
-                                                    .font(.system(size: 8.5, weight: .semibold))
+                                                Image(systemName: isCur ? "checkmark.circle.fill" : "circle")
+                                                    .font(.system(size: 10, weight: .semibold))
                                                     .foregroundColor(isCur ? accent : .secondary.opacity(0.45))
                                                 Text(profile.name)
-                                                    .font(.system(size: 10.5))
-                                                    .foregroundColor(.primary)
+                                                    .font(.system(size: 10.5, weight: isCur ? .semibold : .regular))
+                                                    .foregroundColor(isCur ? accent : .primary)
                                                     .lineLimit(1)
                                                 Spacer()
                                             }
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 3)
+                                            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(isCur ? accent.opacity(0.14) : Color.clear))
                                             .contentShape(Rectangle())
                                         }
                                         .buttonStyle(.plain)
@@ -1183,7 +1252,6 @@ struct ColorProfileGuidePopoverView: View {
                                         }
                                         .buttonStyle(.plain)
                                     }
-                                    .padding(.vertical, 2)
                                 }
                             }
                         }
@@ -1195,7 +1263,7 @@ struct ColorProfileGuidePopoverView: View {
             .padding(12)
         }
         .frame(width: 316)
-        .frame(maxHeight: 430)
+        .frame(maxHeight: 440)
     }
 }
 
@@ -1217,10 +1285,29 @@ struct GlassDisplayCard: View {
     }
 
     private var currentReferenceLabel: String {
-        if display.supportsReferenceModes {
-            return display.activeReferenceMode ?? "Referans"
+        if let selected = manager.selectedColorTargets[display.id], selected.type != .none {
+            return selected.displayName
         }
-        return display.activeICCProfileName ?? "Varsayılan"
+        if display.supportsReferenceModes {
+            if let ref = display.activeReferenceMode, !ref.isEmpty {
+                return ref
+            }
+            return "Referans"
+        }
+        if let icc = display.activeICCProfileName, !icc.isEmpty {
+            return icc
+        }
+        return manager.lang.t("Varsayılan", "Default")
+    }
+
+    private var hasExplicitColorSelection: Bool {
+        if let selected = manager.selectedColorTargets[display.id], selected.type != .none {
+            return true
+        }
+        if display.supportsReferenceModes {
+            return !(display.activeReferenceMode ?? "").isEmpty
+        }
+        return !(display.activeICCProfileName ?? "").isEmpty
     }
 
     private var subtitleTag: String {
@@ -1229,6 +1316,7 @@ struct GlassDisplayCard: View {
     }
 
     var body: some View {
+        let accent = manager.config.accentTheme.swiftUIColor
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .center, spacing: 6) {
                 VStack(alignment: .leading, spacing: 1) {
@@ -1247,11 +1335,13 @@ struct GlassDisplayCard: View {
                     Button {
                         showColorPickerPopover.toggle()
                     } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: "triangle")
-                                .font(.system(size: 8.5, weight: .medium))
+                        HStack(spacing: 4.5) {
+                            Circle()
+                                .fill(hasExplicitColorSelection ? accent : Color.secondary.opacity(0.5))
+                                .frame(width: 5.5, height: 5.5)
                             Text(currentReferenceLabel)
                                 .font(.system(size: 10, weight: .medium))
+                                .foregroundColor(.primary.opacity(0.92))
                                 .lineLimit(1)
                                 .truncationMode(.tail)
                             Image(systemName: "chevron.down")
@@ -1260,11 +1350,11 @@ struct GlassDisplayCard: View {
                         }
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)
-                        .background(Capsule().fill(Color.primary.opacity(0.08)))
-                        .overlay(Capsule().strokeBorder(Color.white.opacity(0.16), lineWidth: 0.65))
+                        .background(Capsule().fill(hasExplicitColorSelection ? accent.opacity(0.14) : Color.primary.opacity(0.08)))
+                        .overlay(Capsule().strokeBorder(hasExplicitColorSelection ? accent.opacity(0.45) : Color.white.opacity(0.16), lineWidth: 0.75))
                     }
                     .buttonStyle(.plain)
-                    .frame(maxWidth: 162, alignment: .trailing)
+                    .frame(maxWidth: 168, alignment: .trailing)
                     .help(manager.lang.t("Renk profili ve referans rehberini aç", "Open color profile & reference guide"))
                     .popover(isPresented: $showColorPickerPopover, arrowEdge: .trailing) {
                         ColorProfileGuidePopoverView(

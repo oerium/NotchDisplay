@@ -469,6 +469,7 @@ final class DisplayAutomationManager: ObservableObject {
 
     @Published var displays: [DisplayInfo] = []
     @Published var iccProfiles: [ICCProfileInfo] = []
+    @Published var selectedColorTargets: [CGDirectDisplayID: ColorTarget] = [:]
     @Published var brightnessValues: [CGDirectDisplayID: Double] = [:]
     @Published var contrastValues: [CGDirectDisplayID: Double] = [:]
     @Published var controlModes: [CGDirectDisplayID: BrightnessControlMode] = [:]
@@ -985,6 +986,7 @@ final class DisplayAutomationManager: ObservableObject {
         if externalDisplays.isEmpty {
             if let builtIn = builtInDisplay, config.builtInTargetOnDisconnect.type != .none {
                 let ok = DisplayEngine.shared.apply(target: config.builtInTargetOnDisconnect, to: builtIn.id)
+                if ok { selectedColorTargets[builtIn.id] = config.builtInTargetOnDisconnect }
                 appendLog("\(reason): Harici monitör çıkarıldı → \(builtIn.name): '\(config.builtInTargetOnDisconnect.displayName)' \(ok ? "uygulandı" : "uygulanamadı").")
             }
             if let fallbackAudioUID = config.audioOutputUIDOnDisconnect, !fallbackAudioUID.isEmpty {
@@ -1016,11 +1018,13 @@ final class DisplayAutomationManager: ObservableObject {
 
             if let builtIn = builtInDisplay, rule.builtInTargetOnConnect.type != .none {
                 let ok = DisplayEngine.shared.apply(target: rule.builtInTargetOnConnect, to: builtIn.id)
+                if ok { selectedColorTargets[builtIn.id] = rule.builtInTargetOnConnect }
                 appendLog("\(ext.name) bağlandı → \(builtIn.name): '\(rule.builtInTargetOnConnect.displayName)' \(ok ? "uygulandı" : "uygulanamadı").")
             }
 
             if rule.externalTargetOnConnect.type != .none {
                 let ok = DisplayEngine.shared.apply(target: rule.externalTargetOnConnect, to: ext.id)
+                if ok { selectedColorTargets[ext.id] = rule.externalTargetOnConnect }
                 appendLog("\(ext.name) bağlandı → \(ext.name): '\(rule.externalTargetOnConnect.displayName)' \(ok ? "uygulandı" : "uygulanamadı").")
             }
 
@@ -1054,6 +1058,28 @@ final class DisplayAutomationManager: ObservableObject {
     }
 
     func applyManualTarget(_ target: ColorTarget, to display: DisplayInfo) {
+        selectedColorTargets[display.id] = target
+        if let idx = displays.firstIndex(where: { $0.id == display.id }) {
+            let old = displays[idx]
+            let nextRef = (target.type == .referenceMode) ? target.displayName : old.activeReferenceMode
+            let nextICC = (target.type == .iccProfile) ? target.displayName : old.activeICCProfileName
+            displays[idx] = DisplayInfo(
+                id: old.id,
+                uniqueKey: old.uniqueKey,
+                name: old.name,
+                isBuiltIn: old.isBuiltIn,
+                logicalWidth: old.logicalWidth,
+                logicalHeight: old.logicalHeight,
+                pixelWidth: old.pixelWidth,
+                pixelHeight: old.pixelHeight,
+                refreshRateHz: old.refreshRateHz,
+                isHiDPI: old.isHiDPI,
+                supportsReferenceModes: old.supportsReferenceModes,
+                availableReferenceModes: old.availableReferenceModes,
+                activeReferenceMode: nextRef,
+                activeICCProfileName: nextICC
+            )
+        }
         let ok = DisplayEngine.shared.apply(target: target, to: display.id)
         appendLog("Manuel geçiş → \(display.name): '\(target.displayName)' \(ok ? "uygulandı" : "uygulanamadı").")
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
