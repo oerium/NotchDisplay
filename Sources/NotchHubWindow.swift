@@ -163,7 +163,7 @@ final class MediaControllerBridge {
                         title: title,
                         artist: artist,
                         album: album,
-                        appName: "Medya",
+                        appName: DisplayAutomationManager.shared.lang.t("Medya", "Media"),
                         bundleID: "",
                         mediaURL: "",
                         isPlaying: rate > 0.01,
@@ -848,10 +848,11 @@ final class NotchHubState: ObservableObject {
                 pomodoroRunning = false
                 pomodoroIsBreak.toggle()
                 pomodoroSecondsLeft = pomodoroIsBreak ? 5 * 60 : 25 * 60
+                let lang = DisplayAutomationManager.shared.lang
                 NotchHubController.shared.showInlineHUD(
                     kind: .eyeRest,
-                    title: pomodoroIsBreak ? "Mola Zamanı (5 dk)" : "Odak Başlıyor (25 dk)",
-                    subtitle: "Gözlerini 20 saniye uzağa odakla",
+                    title: pomodoroIsBreak ? lang.t("Mola Zamanı (5 dk)", "Break Time (5 min)") : lang.t("Odak Başlıyor (25 dk)", "Focus Starting (25 min)"),
+                    subtitle: lang.t("Gözlerini 20 saniye uzağa odakla", "Focus your eyes far away for 20 sec"),
                     value: 1.0,
                     isMuted: false,
                     duration: 4.5
@@ -925,7 +926,10 @@ final class NotchHubState: ObservableObject {
             eventStore.reset()
             fetchUpcomingEvents()
         } else if status == .denied || status == .restricted {
-            calendarStatusMessage = "İzin kapalı: Sistem Ayarları → Gizlilik ve Güvenlik → Takvimler'den açıp Yenile'ye bas."
+            calendarStatusMessage = DisplayAutomationManager.shared.lang.t(
+                "İzin kapalı: Sistem Ayarları → Gizlilik ve Güvenlik → Takvimler'den açıp Yenile'ye bas.",
+                "Permission off: Enable in System Settings → Privacy & Security → Calendars, then click Refresh."
+            )
         }
     }
 
@@ -938,7 +942,10 @@ final class NotchHubState: ObservableObject {
     func requestCalendarAccess() {
         let status = EKEventStore.authorizationStatus(for: .event)
         if status == .denied || status == .restricted {
-            calendarStatusMessage = "İzin daha önce reddedilmiş. Açılan Sistem Ayarları'ndan NotchDisplay'e Tam Erişim ver."
+            calendarStatusMessage = DisplayAutomationManager.shared.lang.t(
+                "İzin daha önce reddedilmiş. Açılan Sistem Ayarları'ndan NotchDisplay'e Tam Erişim ver.",
+                "Permission was previously denied. Grant Full Access to NotchDisplay in System Settings."
+            )
             openCalendarPrivacySettings()
             return
         }
@@ -956,7 +963,10 @@ final class NotchHubState: ObservableObject {
                         self.eventStore.reset()
                         self.fetchUpcomingEvents()
                     } else {
-                        self.calendarStatusMessage = err?.localizedDescription ?? "İzin penceresi onaylanmadı. 'Ayarları Aç' ile Takvimler iznini aktif et."
+                        self.calendarStatusMessage = err?.localizedDescription ?? DisplayAutomationManager.shared.lang.t(
+                            "İzin penceresi onaylanmadı. 'Ayarları Aç' ile Takvimler iznini aktif et.",
+                            "Permission was not granted. Use 'Open Settings' to enable Calendars access."
+                        )
                     }
                 }
             }
@@ -970,7 +980,10 @@ final class NotchHubState: ObservableObject {
                         self.eventStore.reset()
                         self.fetchUpcomingEvents()
                     } else {
-                        self.calendarStatusMessage = err?.localizedDescription ?? "İzin onaylanmadı. 'Ayarları Aç' ile Takvimler iznini aktif et."
+                        self.calendarStatusMessage = err?.localizedDescription ?? DisplayAutomationManager.shared.lang.t(
+                            "İzin onaylanmadı. 'Ayarları Aç' ile Takvimler iznini aktif et.",
+                            "Permission was not granted. Use 'Open Settings' to enable Calendars access."
+                        )
                     }
                 }
             }
@@ -998,7 +1011,7 @@ final class NotchHubState: ObservableObject {
         let mapped = rawEvents.map { ev in
             CalendarEventItem(
                 id: (ev.eventIdentifier ?? UUID().uuidString) + "_\(Int(ev.startDate.timeIntervalSince1970))",
-                title: ev.title ?? "Etkinlik",
+                title: ev.title ?? DisplayAutomationManager.shared.lang.t("Etkinlik", "Event"),
                 startDate: ev.startDate,
                 endDate: ev.endDate,
                 isAllDay: ev.isAllDay,
@@ -1967,7 +1980,7 @@ struct NotchHubView: View {
                 }
                 .frame(height: 16)
 
-                Text(state.hudMuted && state.hudKind != .brightness ? "Sessiz" : "\(Int((state.hudValue * 100).rounded()))%")
+                Text(state.hudMuted && state.hudKind != .brightness ? lang.t("Sessiz", "Muted") : "\(Int((state.hudValue * 100).rounded()))%")
                     .font(.system(size: 11, weight: .semibold).monospacedDigit())
                     .foregroundColor(.white.opacity(0.9))
                     .frame(width: 38, alignment: .trailing)
@@ -2664,7 +2677,7 @@ struct NotchHubView: View {
                 Button {
                     state.addShelfFilesViaPicker()
                 } label: {
-                    Label("Dosya Ekle", systemImage: "plus")
+                    Label(lang.t("Dosya Ekle", "Add Files"), systemImage: "plus")
                         .font(.system(size: 10.5, weight: .semibold))
                         .foregroundColor(.white)
                         .padding(.horizontal, 10)
@@ -2688,7 +2701,7 @@ struct NotchHubView: View {
 
                     Spacer()
 
-                    Button("Temizle") {
+                    Button(lang.t("Temizle", "Clear")) {
                         state.shelfItems.removeAll()
                     }
                     .font(.system(size: 10.5, weight: .medium))
@@ -2704,7 +2717,7 @@ struct NotchHubView: View {
                     Image(systemName: "tray.and.arrow.down")
                         .font(.system(size: 20, weight: .light))
                         .foregroundColor(state.isDropTargeted ? .cyan : .white.opacity(0.55))
-                    Text("Dosyaları buraya sürükle — istediğin uygulamaya taşı")
+                    Text(lang.t("Dosyaları buraya sürükle — istediğin uygulamaya taşı", "Drag files here — move them to any app"))
                         .font(.system(size: 11.5, weight: .medium))
                         .foregroundColor(.white.opacity(0.82))
                 }
@@ -2753,10 +2766,10 @@ struct NotchHubView: View {
                                 NSItemProvider(object: item.url as NSURL)
                             }
                             .contextMenu {
-                                Button("Aç") { NSWorkspace.shared.open(item.url) }
-                                Button("Finder'da Göster") { NSWorkspace.shared.activateFileViewerSelecting([item.url]) }
+                                Button(lang.t("Aç", "Open")) { NSWorkspace.shared.open(item.url) }
+                                Button(lang.t("Finder'da Göster", "Reveal in Finder")) { NSWorkspace.shared.activateFileViewerSelecting([item.url]) }
                                 Divider()
-                                Button("Raftan Kaldır") { state.removeShelfItem(item) }
+                                Button(lang.t("Raftan Kaldır", "Remove from Shelf")) { state.removeShelfItem(item) }
                             }
                         }
                     }
@@ -2773,7 +2786,7 @@ struct NotchHubView: View {
                 Button {
                     manager.applyEyeHealthPresetToAll(.eyeHealth)
                 } label: {
-                    Label("Göz Sağlığı", systemImage: "eye.fill")
+                    Label(lang.t("Göz Sağlığı", "Eye Health"), systemImage: "eye.fill")
                         .font(.system(size: 10.5, weight: .semibold))
                         .foregroundColor(.white)
                         .padding(.horizontal, 10)
@@ -2785,7 +2798,7 @@ struct NotchHubView: View {
                 Button {
                     manager.applyEyeHealthPresetToAll(.nightReading)
                 } label: {
-                    Label("Gece", systemImage: "moon.stars.fill")
+                    Label(lang.t("Gece", "Night"), systemImage: "moon.stars.fill")
                         .font(.system(size: 10.5, weight: .medium))
                         .foregroundColor(.white.opacity(0.92))
                         .padding(.horizontal, 10)
@@ -2797,7 +2810,7 @@ struct NotchHubView: View {
                 Button {
                     manager.disableWhiteDimmingAll()
                 } label: {
-                    Text("Kapat")
+                    Text(lang.t("Kapat", "Off"))
                         .font(.system(size: 10.5))
                         .foregroundColor(.white.opacity(0.75))
                         .padding(.horizontal, 9)
@@ -2870,7 +2883,7 @@ struct NotchHubView: View {
                 }
                 .buttonStyle(.plain)
 
-                Text("Ses Seviyesi")
+                Text(lang.t("Ses Seviyesi", "Volume"))
                     .font(.system(size: 11, weight: .medium))
                     .foregroundColor(.white.opacity(0.75))
                     .frame(width: 120, alignment: .leading)
@@ -2884,7 +2897,7 @@ struct NotchHubView: View {
                 )
                 .tint(.purple)
 
-                Text(manager.isMuted ? "Sessiz" : "\(Int((manager.masterVolume * 100).rounded()))%")
+                Text(manager.isMuted ? lang.t("Sessiz", "Muted") : "\(Int((manager.masterVolume * 100).rounded()))%")
                     .font(.system(size: 11, weight: .medium).monospacedDigit())
                     .foregroundColor(.white.opacity(0.8))
                     .frame(width: 34, alignment: .trailing)

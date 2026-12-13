@@ -123,7 +123,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             self?.closeAllPopups()
             self?.openSettingsWindow()
         }
-        manager.scheduleReevaluation(reason: "Uygulama başlatıldı", delay: 0.8)
+        manager.scheduleReevaluation(reason: manager.lang.t("Uygulama başlatıldı", "App launched"), delay: 0.8)
     }
 
     private func setupMainMenu() {
@@ -131,11 +131,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let appMenuItem = NSMenuItem()
         mainMenu.addItem(appMenuItem)
         let appMenu = NSMenu(title: "NotchDisplay")
-        let settingsItem = NSMenuItem(title: "Ayarlar…", action: #selector(openSettingsFromMenu), keyEquivalent: ",")
+        let settingsItem = NSMenuItem(title: manager.lang.t("Ayarlar…", "Settings…"), action: #selector(openSettingsFromMenu), keyEquivalent: ",")
         settingsItem.target = self
         appMenu.addItem(settingsItem)
         appMenu.addItem(NSMenuItem.separator())
-        appMenu.addItem(NSMenuItem(title: "NotchDisplay'den Çık", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+        appMenu.addItem(NSMenuItem(title: manager.lang.t("NotchDisplay'den Çık", "Quit NotchDisplay"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         appMenuItem.submenu = appMenu
         NSApp.mainMenu = mainMenu
     }
@@ -267,7 +267,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     func openSettingsWindow() {
         manager.refreshHardwareState()
+        let title = manager.lang.t("NotchDisplay — Ayarlar", "NotchDisplay — Settings")
         if let window = settingsWindow {
+            window.title = title
             window.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
             return
@@ -275,7 +277,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
         let hosting = NSHostingController(rootView: PreferencesWindowView(manager: manager))
         let window = NSWindow(contentViewController: hosting)
-        window.title = "NotchDisplay — Ayarlar"
+        window.title = title
         window.styleMask = [.titled, .closable, .miniaturizable]
         window.setContentSize(NSSize(width: 780, height: 590))
         window.center()
@@ -749,7 +751,7 @@ enum ColorWorkflowPreset: String, CaseIterable, Identifiable {
 
     func shortSpec(_ lang: AppLanguage) -> String {
         switch self {
-        case .filmVideo: return "Rec.709 / Sinema"
+        case .filmVideo: return lang.t("Rec.709 / Sinema", "Rec.709 / Cinema")
         case .design: return "Display P3"
         case .photoPrint: return "Adobe RGB"
         case .webDaily: return "sRGB"
@@ -776,7 +778,7 @@ enum ColorWorkflowPreset: String, CaseIterable, Identifiable {
             return ColorGuideInfo(
                 id: id,
                 title: title(lang),
-                gamutBadge: "%100 DCI-P3",
+                gamutBadge: lang.t("%100 DCI-P3", "100% DCI-P3"),
                 summary: lang.t(
                     "Arayüz (UI/UX), dijital illüstrasyon ve Apple ekosistemi (iPhone/Mac) için canlı geniş renk gamıdır.",
                     "Vibrant wide color gamut ideal for UI/UX design, digital art, and Apple displays."
@@ -790,7 +792,7 @@ enum ColorWorkflowPreset: String, CaseIterable, Identifiable {
             return ColorGuideInfo(
                 id: id,
                 title: title(lang),
-                gamutBadge: "Adobe RGB • Baskı",
+                gamutBadge: lang.t("Adobe RGB • Baskı", "Adobe RGB • Print"),
                 summary: lang.t(
                     "Fotoğraf düzenleme, katalog, dergi ve CMYK baskı öncesi renk doğruluğu için geniş yeşil-camgöbeği aralığı sunar.",
                     "Wide cyan-green range built for photography retouching and print/CMYK preparation."
@@ -804,7 +806,7 @@ enum ColorWorkflowPreset: String, CaseIterable, Identifiable {
             return ColorGuideInfo(
                 id: id,
                 title: title(lang),
-                gamutBadge: "%100 sRGB • Evrensel",
+                gamutBadge: lang.t("%100 sRGB • Evrensel", "100% sRGB • Universal"),
                 summary: lang.t(
                     "Web siteleri, e-ticaret ürün fotoğrafları (Shopier/Instagram) ve günlük okuma için tüm cihazlarda tutarlı görünüm sağlar.",
                     "Universal standard for web, e-commerce product photos, and everyday use across all devices."
@@ -885,19 +887,19 @@ enum ColorProfileCategory: String, CaseIterable, Identifiable {
             return ColorWorkflowPreset.filmVideo.guideInfo(lang)
         } else if lower.contains("2020") {
             return ColorGuideInfo(
-                id: name, title: name, gamutBadge: "HDR • Ultra Geniş",
+                id: name, title: name, gamutBadge: lang.t("HDR • Ultra Geniş", "HDR • Ultra Wide"),
                 summary: lang.t("4K/8K HDR sinema ve yeni nesil yayın prodüksiyonu için ultra geniş renk uzayıdır.", "Ultra-wide color space for 4K/8K HDR cinema and broadcast production."),
                 referenceTip: lang.t("Referans İpucu: Yalnızca HDR/BT.2020 destekli kurgu işlerinde kullan; günlük kullanımda renkler soluk görünebilir.", "Reference Tip: Use only for HDR/BT.2020 workflows; colors may look muted in daily SDR use.")
             )
         } else if lower.contains("aces") {
             return ColorGuideInfo(
-                id: name, title: name, gamutBadge: "VFX / 3D Lineer",
+                id: name, title: name, gamutBadge: lang.t("VFX / 3D Lineer", "VFX / 3D Linear"),
                 summary: lang.t("Görsel efekt (VFX), 3D render ve sinema renk düzenleme boru hatları için lineer akademi standardıdır.", "Linear Academy standard for VFX, 3D rendering, and cinema grading pipelines."),
                 referenceTip: lang.t("Referans İpucu: After Effects/DaVinci ACES renk yönetimi kullanmıyorsan günlük çalışma için Display P3 veya Rec.709 seç.", "Reference Tip: Unless working in an ACES pipeline, pick Display P3 or Rec.709 instead.")
             )
         } else if lower.contains("dci") || lower.contains("smpte") {
             return ColorGuideInfo(
-                id: name, title: name, gamutBadge: "Sinema DCI-P3",
+                id: name, title: name, gamutBadge: lang.t("Sinema DCI-P3", "Cinema DCI-P3"),
                 summary: lang.t("Dijital sinema projektörleri ve film renk düzenleme (color grading) için referans P3 profilidir.", "Reference P3 profile for digital cinema projection and film color grading."),
                 referenceTip: lang.t("Referans İpucu: Karanlık/loş oda ortamında sinema renk düzeltmesi yaparken en doğru kontrastı verir.", "Reference Tip: Ideal in a dim/dark grading suite for cinema contrast accuracy.")
             )
@@ -1352,7 +1354,7 @@ struct GlassDisplayCard: View {
             if let ref = display.activeReferenceMode, !ref.isEmpty {
                 return ref
             }
-            return "Referans"
+            return manager.lang.t("Referans", "Reference")
         }
         if let icc = display.activeICCProfileName, !icc.isEmpty {
             return icc
@@ -1371,11 +1373,13 @@ struct GlassDisplayCard: View {
     }
 
     private var subtitleTag: String {
-        let base = display.isBuiltIn ? "Dahili" : (mode == .ddcHardware ? "DDC" : "Harici")
+        let lang = manager.lang
+        let base = display.isBuiltIn ? lang.t("Dahili", "Built-in") : (mode == .ddcHardware ? "DDC" : lang.t("Harici", "External"))
         return display.isHiDPI ? "\(base) • HiDPI" : base
     }
 
     var body: some View {
+        let lang = manager.lang
         let accent = manager.config.accentTheme.swiftUIColor
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .center, spacing: 6) {
@@ -1436,8 +1440,8 @@ struct GlassDisplayCard: View {
                     showPercentage: true,
                     isDisabled: isBrightnessLocked || isGammaProtected,
                     disabledHint: isBrightnessLocked
-                        ? "Seçili referans modunda parlaklık kilitli."
-                        : "Renk koruması aktif (DDC/CI gerekli)."
+                        ? lang.t("Seçili referans modunda parlaklık kilitli.", "Brightness is locked in this reference mode.")
+                        : lang.t("Renk koruması aktif (DDC/CI gerekli).", "Color protection is active (DDC/CI required).")
                 ) { newVal in
                     manager.setBrightness(newVal, for: display)
                 }
@@ -1465,7 +1469,7 @@ struct GlassDisplayCard: View {
                         .foregroundColor(profile.enabled ? .accentColor : .secondary)
                         .frame(width: 20, height: 18)
 
-                    Text("Beyaz Kısma")
+                    Text(lang.t("Beyaz Kısma", "White Dimming"))
                         .font(.system(size: 11.5, weight: .medium))
                         .foregroundColor(.primary.opacity(0.86))
 
@@ -1487,14 +1491,14 @@ struct GlassDisplayCard: View {
                                     manager.updateWhiteDimmingProfile(updated, for: display)
                                 } label: {
                                     if preset == profile.preset {
-                                        Label(preset.rawValue, systemImage: "checkmark")
+                                        Label(preset.label(lang), systemImage: "checkmark")
                                     } else {
-                                        Text(preset.rawValue)
+                                        Text(preset.label(lang))
                                     }
                                 }
                             }
                         } label: {
-                            Text(profile.preset.rawValue)
+                            Text(profile.preset.label(lang))
                                 .font(.system(size: 9.5, weight: .medium))
                                 .foregroundColor(.primary.opacity(0.86))
                                 .padding(.horizontal, 7)
@@ -1515,7 +1519,7 @@ struct GlassDisplayCard: View {
                             Circle()
                                 .fill(profile.enabled ? Color.accentColor : Color.secondary.opacity(0.4))
                                 .frame(width: 5.5, height: 5.5)
-                            Text(profile.enabled ? "Açık" : "Kapalı")
+                            Text(profile.enabled ? lang.t("Açık", "On") : lang.t("Kapalı", "Off"))
                                 .font(.system(size: 10, weight: .medium))
                                 .foregroundColor(profile.enabled ? .primary : .secondary)
                         }
@@ -1525,7 +1529,7 @@ struct GlassDisplayCard: View {
                         .overlay(Capsule().strokeBorder(Color.white.opacity(profile.enabled ? 0.24 : 0.12), lineWidth: 0.65))
                     }
                     .buttonStyle(.plain)
-                    .help("Koyu alanlara ve metin netliğine dokunmadan sadece parlak beyazları yumuşatır")
+                    .help(lang.t("Koyu alanlara ve metin netliğine dokunmadan sadece parlak beyazları yumuşatır", "Softens bright whites without affecting dark areas or text clarity"))
                 }
 
                 if profile.enabled {
@@ -1546,7 +1550,7 @@ struct GlassDisplayCard: View {
                         updated.strength = newStrength
                         manager.updateWhiteDimmingProfile(updated, for: display)
                     }
-                    .help("Beyaz kısma şiddeti")
+                    .help(lang.t("Beyaz kısma şiddeti", "White dimming strength"))
 
                     if profile.preset == .custom {
                         let normDim = max(0, min(1, profile.overallDim / 0.50))
@@ -1568,7 +1572,7 @@ struct GlassDisplayCard: View {
                             updated.overallDim = newNorm * 0.50
                             manager.updateWhiteDimmingProfile(updated, for: display)
                         }
-                        .help("Genel Parlaklık Düşüşü: Ekranın genel parlaklığını ek %50'ye kadar azaltır")
+                        .help(lang.t("Genel Parlaklık Düşüşü: Ekranın genel parlaklığını ek %50'ye kadar azaltır", "Overall Dimming: Reduces overall display luminance by up to an extra 50%"))
 
                         GlassSlimSlider(
                             value: Binding(
@@ -1581,14 +1585,14 @@ struct GlassDisplayCard: View {
                             ),
                             iconName: "sparkles",
                             showPercentage: false,
-                            valueLabel: "N:\(Int((profile.clarity * 100).rounded()))%",
+                            valueLabel: "\(lang.t("N", "C")):\(Int((profile.clarity * 100).rounded()))%",
                             tintColor: .green.opacity(0.85)
                         ) { newClarity in
                             var updated = profile
                             updated.clarity = newClarity
                             manager.updateWhiteDimmingProfile(updated, for: display)
                         }
-                        .help("Netlik: Koyu metin ve kenar keskinliğini artırır")
+                        .help(lang.t("Netlik: Koyu metin ve kenar keskinliğini artırır", "Clarity: Boosts dark text and edge crispness"))
 
                         let minT = 0.45
                         let maxT = 0.90
@@ -1604,17 +1608,17 @@ struct GlassDisplayCard: View {
                             ),
                             iconName: "scope",
                             showPercentage: false,
-                            valueLabel: "E:\(Int((profile.threshold * 100).rounded()))%",
+                            valueLabel: "\(lang.t("E", "T")):\(Int((profile.threshold * 100).rounded()))%",
                             tintColor: .cyan.opacity(0.85)
                         ) { newNorm in
                             var updated = profile
                             updated.threshold = minT + newNorm * (maxT - minT)
                             manager.updateWhiteDimmingProfile(updated, for: display)
                         }
-                        .help("Eşik: Hangi parlaklık seviyesinden itibaren beyaz kısılacağını belirler")
+                        .help(lang.t("Eşik: Hangi parlaklık seviyesinden itibaren beyaz kısılacağını belirler", "Threshold: Sets the luminance level where white roll-off begins"))
 
                         let normW = max(0, min(1, (profile.warmth + 1.0) / 2.0))
-                        let warmthText = profile.warmth > 0.12 ? "Sıcak" : (profile.warmth < -0.12 ? "Serin" : "Nötr")
+                        let warmthText = profile.warmth > 0.12 ? lang.t("Sıcak", "Warm") : (profile.warmth < -0.12 ? lang.t("Serin", "Cool") : lang.t("Nötr", "Neutral"))
                         GlassSlimSlider(
                             value: Binding(
                                 get: { normW },
@@ -1635,7 +1639,7 @@ struct GlassDisplayCard: View {
                             updated.warmth = abs(raw) < 0.08 ? 0.0 : raw
                             manager.updateWhiteDimmingProfile(updated, for: display)
                         }
-                        .help("Beyaz Tonu: Yalnızca parlak beyazları serin, nötr veya sıcak kağıt tonuna dengeler")
+                        .help(lang.t("Beyaz Tonu: Yalnızca parlak beyazları serin, nötr veya sıcak kağıt tonuna dengeler", "White Tone: Shifts bright highlights toward cool, neutral, or warm paper tone"))
                     }
                 }
             }
@@ -1650,7 +1654,7 @@ struct GlassAudioCard: View {
     @ObservedObject var manager: DisplayAutomationManager
 
     private var activeAudioName: String {
-        manager.audioDevices.first(where: { $0.id == manager.activeAudioDeviceID })?.name ?? "Ses Çıkışı"
+        manager.audioDevices.first(where: { $0.id == manager.activeAudioDeviceID })?.name ?? manager.lang.t("Ses Çıkışı", "Audio Output")
     }
 
     private var volumeIconName: String {
@@ -1667,7 +1671,7 @@ struct GlassAudioCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
-                Text("Ses")
+                Text(manager.lang.t("Ses", "Sound"))
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundColor(.primary.opacity(0.92))
 
@@ -1840,6 +1844,7 @@ struct EyeHealthSettingsTab: View {
     @ObservedObject var manager: DisplayAutomationManager
 
     var body: some View {
+        let lang = manager.lang
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 // Tek Tıkla Önerilen Göz Sağlığı Modu
@@ -1850,10 +1855,10 @@ struct EyeHealthSettingsTab: View {
                             .foregroundStyle(.green.opacity(0.88))
                         VStack(alignment: .leading, spacing: 2) {
                             HStack(spacing: 8) {
-                                Text("Göz Sağlığı İçin Uygun Mod")
+                                Text(lang.t("Göz Sağlığı İçin Uygun Mod", "Eye Comfort Mode"))
                                     .font(.headline)
                                 if manager.isWhiteDimmingTemporarilyPaused, let appName = manager.pausedAppName {
-                                    Text("\(appName) aktif — duraklatıldı")
+                                    Text(lang.t("\(appName) aktif — duraklatıldı", "\(appName) active — paused"))
                                         .font(.caption2.bold())
                                         .padding(.horizontal, 7)
                                         .padding(.vertical, 2)
@@ -1862,23 +1867,26 @@ struct EyeHealthSettingsTab: View {
                                         .clipShape(Capsule())
                                 }
                             }
-                            Text("Parlak beyazları güçlü şekilde aşağı çekerken metin ve kenar netliğini S-eğrisiyle artırır. After Effects ve Premiere Pro dışında tüm uygulamalarda geçerlidir.")
+                            Text(lang.t(
+                                "Parlak beyazları güçlü şekilde aşağı çekerken metin ve kenar netliğini S-eğrisiyle artırır. After Effects ve Premiere Pro dışında tüm uygulamalarda geçerlidir.",
+                                "Pulls down bright whites strongly while enhancing text and edge clarity via an S-curve. Active in all apps except After Effects and Premiere Pro."
+                            ))
                                 .font(.caption)
                                 .foregroundColor(.secondary)
                         }
                     }
 
                     HStack(spacing: 10) {
-                        Button("Göz Sağlığı Modu Uygula") {
+                        Button(lang.t("Göz Sağlığı Modu Uygula", "Apply Eye Comfort")) {
                             manager.applyEyeHealthPresetToAll(.eyeHealth)
                         }
                         .buttonStyle(.borderedProminent)
 
-                        Button("Gece / Okuma (Daha Koyu)") {
+                        Button(lang.t("Gece / Okuma (Daha Koyu)", "Night / Reading (Darker)")) {
                             manager.applyEyeHealthPresetToAll(.nightReading)
                         }
 
-                        Button("Kapat") {
+                        Button(lang.t("Kapat", "Turn Off")) {
                             manager.disableWhiteDimmingAll()
                         }
                         Spacer()
@@ -1889,7 +1897,7 @@ struct EyeHealthSettingsTab: View {
 
                 // Ekran Bazlı İnce Ayar
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("Ekran Bazlı Göz Konforu & Netlik")
+                    Text(lang.t("Ekran Bazlı Göz Konforu & Netlik", "Per-Display Eye Comfort & Clarity"))
                         .font(.headline)
 
                     ForEach(manager.displays) { display in
@@ -1900,7 +1908,7 @@ struct EyeHealthSettingsTab: View {
                                 VStack(alignment: .leading, spacing: 1) {
                                     Text(display.name)
                                         .font(.subheadline.bold())
-                                    Text(display.isBuiltIn ? "Dahili Ekran" : "Harici Monitör")
+                                    Text(display.isBuiltIn ? lang.t("Dahili Ekran", "Built-in Display") : lang.t("Harici Monitör", "External Monitor"))
                                         .font(.caption2)
                                         .foregroundColor(.secondary)
                                 }
@@ -1921,7 +1929,7 @@ struct EyeHealthSettingsTab: View {
                                     }
                                 )) {
                                     ForEach(WhiteDimmingPreset.allCases) { p in
-                                        Text(p.rawValue).tag(p)
+                                        Text(p.label(lang)).tag(p)
                                     }
                                 }
                                 .labelsHidden()
@@ -1941,7 +1949,7 @@ struct EyeHealthSettingsTab: View {
 
                             if profile.enabled {
                                 HStack(spacing: 10) {
-                                    Text("Beyaz Kısma")
+                                    Text(lang.t("Beyaz Kısma", "White Dimming"))
                                         .font(.caption)
                                         .foregroundColor(.secondary)
                                         .frame(width: 102, alignment: .leading)
@@ -1959,7 +1967,7 @@ struct EyeHealthSettingsTab: View {
                                 }
 
                                 HStack(spacing: 10) {
-                                    Text("Parlaklık Düşüşü")
+                                    Text(lang.t("Parlaklık Düşüşü", "Overall Dimming"))
                                         .font(.caption)
                                         .foregroundColor(.secondary)
                                         .frame(width: 102, alignment: .leading)
@@ -1978,7 +1986,7 @@ struct EyeHealthSettingsTab: View {
                                 }
 
                                 HStack(spacing: 10) {
-                                    Text("Netlik (Keskinlik)")
+                                    Text(lang.t("Netlik (Keskinlik)", "Clarity (Crispness)"))
                                         .font(.caption)
                                         .foregroundColor(.secondary)
                                         .frame(width: 102, alignment: .leading)
@@ -1997,7 +2005,7 @@ struct EyeHealthSettingsTab: View {
                                 }
 
                                 HStack(spacing: 10) {
-                                    Text("Kısma Eşiği")
+                                    Text(lang.t("Kısma Eşiği", "Roll-off Threshold"))
                                         .font(.caption)
                                         .foregroundColor(.secondary)
                                         .frame(width: 102, alignment: .leading)
@@ -2016,7 +2024,7 @@ struct EyeHealthSettingsTab: View {
                                 }
 
                                 HStack(spacing: 10) {
-                                    Text("Beyaz Tonu")
+                                    Text(lang.t("Beyaz Tonu", "White Tone"))
                                         .font(.caption)
                                         .foregroundColor(.secondary)
                                         .frame(width: 102, alignment: .leading)
@@ -2030,7 +2038,7 @@ struct EyeHealthSettingsTab: View {
                                         }
                                     ), in: -1.0...1.0)
                                     let w = Double(resolved.warmth)
-                                    Text(w > 0.12 ? "Sıcak" : (w < -0.12 ? "Serin" : "Nötr"))
+                                    Text(w > 0.12 ? lang.t("Sıcak", "Warm") : (w < -0.12 ? lang.t("Serin", "Cool") : lang.t("Nötr", "Neutral")))
                                         .font(.caption)
                                         .frame(width: 44, alignment: .trailing)
                                 }
@@ -2043,11 +2051,11 @@ struct EyeHealthSettingsTab: View {
 
                 // Akıllı İstisnalar & 20-20-20 Dinlendirme
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("Akıllı İstisnalar & Göz Dinlendirme")
+                    Text(lang.t("Akıllı İstisnalar & Göz Dinlendirme", "Smart Exceptions & Eye Rest"))
                         .font(.headline)
 
                     VStack(alignment: .leading, spacing: 10) {
-                        Toggle("After Effects ve Premiere Pro aktifken bu kuralı otomatik duraklat", isOn: Binding(
+                        Toggle(lang.t("After Effects ve Premiere Pro aktifken bu kuralı otomatik duraklat", "Automatically pause while After Effects or Premiere Pro is active"), isOn: Binding(
                             get: { manager.config.pauseWhiteDimmingInCreativeApps },
                             set: {
                                 manager.config.pauseWhiteDimmingInCreativeApps = $0
@@ -2059,7 +2067,7 @@ struct EyeHealthSettingsTab: View {
                         Divider()
 
                         HStack {
-                            Toggle("20-20-20 Göz Dinlendirme Hatırlatıcısı (her 20 dk'da 20 sn uzağa bak)", isOn: Binding(
+                            Toggle(lang.t("20-20-20 Göz Dinlendirme Hatırlatıcısı (her 20 dk'da 20 sn uzağa bak)", "20-20-20 Eye Rest Reminder (look 20 ft away for 20s every 20 min)"), isOn: Binding(
                                 get: { manager.config.eyeRestReminderEnabled },
                                 set: {
                                     manager.config.eyeRestReminderEnabled = $0
@@ -2068,7 +2076,7 @@ struct EyeHealthSettingsTab: View {
                                 }
                             ))
                             Spacer()
-                            Button("Test Et") {
+                            Button(lang.t("Test Et", "Test")) {
                                 OSDHUDController.shared.showEyeRestReminder()
                             }
                         }
@@ -2293,17 +2301,21 @@ struct RulesSettingsTab: View {
     @State private var editingRule: MonitorRule? = nil
 
     var body: some View {
+        let lang = manager.lang
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Monitör Bağlantı Kuralları")
+                    Text(lang.t("Monitör Bağlantı Kuralları", "Monitor Connection Rules"))
                         .font(.headline)
-                    Text("Harici monitör bağlandığında referans modu, parlaklık ve ses kanalını otomatik ayarlar.")
+                    Text(lang.t(
+                        "Harici monitör bağlandığında referans modu, parlaklık ve ses kanalını otomatik ayarlar.",
+                        "Automatically applies reference mode, brightness, and audio output when an external monitor connects."
+                    ))
                         .font(.caption)
                         .foregroundColor(.secondary)
                 }
                 Spacer()
-                Button("+ Yeni Kural Ekle") {
+                Button(lang.t("+ Yeni Kural Ekle", "+ Add Rule")) {
                     manager.refreshHardwareState()
                     editingRule = nil
                     showingEditorSheet = true
@@ -2314,9 +2326,12 @@ struct RulesSettingsTab: View {
             if manager.config.rules.isEmpty {
                 VStack(spacing: 8) {
                     PrismEmblemView(size: 28)
-                    Text("Henüz kural tanımlanmadı")
+                    Text(lang.t("Henüz kural tanımlanmadı", "No rules yet"))
                         .font(.headline)
-                    Text("Monitörünü bağlayıp '+ Yeni Kural Ekle' ile otomatik referans görüntüsü ve ses kuralı oluşturabilirsin.")
+                    Text(lang.t(
+                        "Monitörünü bağlayıp '+ Yeni Kural Ekle' ile otomatik referans görüntüsü ve ses kuralı oluşturabilirsin.",
+                        "Connect your monitor and click '+ Add Rule' to create automatic display and audio rules."
+                    ))
                         .font(.caption)
                         .foregroundColor(.secondary)
                         .multilineTextAlignment(.center)
@@ -2329,15 +2344,15 @@ struct RulesSettingsTab: View {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(rule.name)
                                     .font(.headline)
-                                Text("Tetikleyici: \(rule.monitorDisplayName)")
+                                Text("\(lang.t("Tetikleyici", "Trigger")): \(rule.monitorDisplayName)")
                                     .font(.caption)
                                     .foregroundColor(.secondary)
                                 HStack(spacing: 10) {
-                                    Text("MacBook: \(rule.builtInTargetOnConnect.displayName)")
-                                    Text("Harici: \(rule.externalTargetOnConnect.displayName)")
+                                    Text("MacBook: \(rule.builtInTargetOnConnect.localizedDisplayName(lang))")
+                                    Text("\(lang.t("Harici", "External")): \(rule.externalTargetOnConnect.localizedDisplayName(lang))")
                                     if let uid = rule.audioOutputUIDOnConnect,
                                        let devName = manager.audioDevices.first(where: { $0.uid == uid })?.name {
-                                        Text("Ses: \(devName)")
+                                        Text("\(lang.t("Ses", "Audio")): \(devName)")
                                     }
                                 }
                                 .font(.caption)
@@ -2361,14 +2376,14 @@ struct RulesSettingsTab: View {
                                 Image(systemName: "pencil")
                             }
                             .buttonStyle(.borderless)
-                            .help("Kuralı düzenle")
+                            .help(lang.t("Kuralı düzenle", "Edit rule"))
                             Button(role: .destructive) {
                                 manager.deleteRule(id: rule.id)
                             } label: {
                                 Image(systemName: "trash")
                             }
                             .buttonStyle(.borderless)
-                            .help("Kuralı sil")
+                            .help(lang.t("Kuralı sil", "Delete rule"))
                         }
                         .padding(.vertical, 4)
                     }
@@ -2376,9 +2391,9 @@ struct RulesSettingsTab: View {
                 .frame(minHeight: 200)
             }
 
-            GroupBox("Son İşlemler") {
+            GroupBox(lang.t("Son İşlemler", "Recent Activity")) {
                 if manager.logs.isEmpty {
-                    Text("Henüz kayıt yok.")
+                    Text(lang.t("Henüz kayıt yok.", "No activity logged yet."))
                         .font(.caption)
                         .foregroundColor(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -2631,18 +2646,19 @@ struct DisplaysSettingsTab: View {
     @ObservedObject var manager: DisplayAutomationManager
 
     var body: some View {
+        let lang = manager.lang
         ScrollView {
             VStack(spacing: 14) {
                 HStack {
-                    Text("Bağlı Ekranlar & Netlik Denetimi")
+                    Text(lang.t("Bağlı Ekranlar & Netlik Denetimi", "Connected Displays & Sharpness"))
                         .font(.headline)
                     Spacer()
                     if NightShiftBridge.shared.isAvailable {
-                        Button("Night Shift'i Kapat") {
+                        Button(lang.t("Night Shift'i Kapat", "Disable Night Shift")) {
                             manager.disableNightShiftNow()
                         }
                     }
-                    Button("Yenile") {
+                    Button(lang.t("Yenile", "Refresh")) {
                         manager.refreshHardwareState()
                     }
                 }
@@ -2660,7 +2676,7 @@ struct DisplaysSettingsTab: View {
                                 Text(display.name)
                                     .font(.title3.bold())
                                 Spacer()
-                                Button("Parlaklığı %75 Yap") {
+                                Button(lang.t("Parlaklığı %75 Yap", "Set Brightness 75%")) {
                                     manager.setBrightness(0.75, for: display)
                                 }
                                 .disabled(manager.brightnessLockedDisplays.contains(display.id) || manager.isSoftwareGammaBlocked(for: display))
@@ -2668,23 +2684,23 @@ struct DisplaysSettingsTab: View {
                             Divider()
                             Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 5) {
                                 GridRow {
-                                    Text("Tanımlayıcı:").foregroundColor(.secondary)
+                                    Text(lang.t("Tanımlayıcı:", "Identifier:")).foregroundColor(.secondary)
                                     Text("\(display.id) (\(display.uniqueKey))").font(.caption.monospaced())
                                 }
                                 GridRow {
-                                    Text("Ekran tipi:").foregroundColor(.secondary)
-                                    Text(display.isBuiltIn ? "Dahili Ekran" : "Harici Ekran")
+                                    Text(lang.t("Ekran tipi:", "Display type:")).foregroundColor(.secondary)
+                                    Text(display.isBuiltIn ? lang.t("Dahili Ekran", "Built-in Display") : lang.t("Harici Ekran", "External Display"))
                                 }
                                 GridRow {
-                                    Text("Kontrol yöntemi:").foregroundColor(.secondary)
-                                    Text(mode.rawValue)
+                                    Text(lang.t("Kontrol yöntemi:", "Control method:")).foregroundColor(.secondary)
+                                    Text(mode.label(lang))
                                 }
                                 GridRow {
-                                    Text("Çözünürlük & Hz:").foregroundColor(.secondary)
+                                    Text(lang.t("Çözünürlük & Hz:", "Resolution & Hz:")).foregroundColor(.secondary)
                                     HStack(spacing: 6) {
                                         Text("\(display.resolutionSummary) • \(display.refreshRateHz) Hz")
                                         if display.isHiDPI {
-                                            Text("En Net")
+                                            Text(lang.t("En Net", "Sharpest"))
                                                 .font(.caption2.bold())
                                                 .padding(.horizontal, 6)
                                                 .padding(.vertical, 2)
@@ -2695,7 +2711,7 @@ struct DisplaysSettingsTab: View {
                                     }
                                 }
                                 GridRow {
-                                    Text("Aktif görüntü:").foregroundColor(.secondary)
+                                    Text(lang.t("Aktif görüntü:", "Active profile:")).foregroundColor(.secondary)
                                     Text(display.supportsReferenceModes
                                          ? (display.activeReferenceMode ?? "-")
                                          : (display.activeICCProfileName ?? "-"))
@@ -2703,7 +2719,7 @@ struct DisplaysSettingsTab: View {
                             }
                             .font(.callout)
 
-                            if let note = display.qualityNote {
+                            if let note = display.qualityNote(lang) {
                                 Label(note, systemImage: "exclamationmark.triangle.fill")
                                     .font(.caption)
                                     .foregroundColor(.orange)
@@ -2858,7 +2874,7 @@ final class CrashFeedbackManager: ObservableObject {
 
     func exportReportPanel(userNote: String) {
         let panel = NSSavePanel()
-        panel.title = "Tanılama ve Çökme Raporunu Dışa Aktar"
+        panel.title = DisplayAutomationManager.shared.lang.t("Tanılama ve Çökme Raporunu Dışa Aktar", "Export Diagnostic & Crash Report")
         panel.nameFieldStringValue = "NotchDisplay-Rapor-\(Self.fileDateStamp()).txt"
         panel.canCreateDirectories = true
         if panel.runModal() == .OK, let dest = panel.url {
@@ -2954,11 +2970,13 @@ final class CrashFeedbackManager: ObservableObject {
 // MARK: - Tab: Çökme & Destek
 
 struct CrashFeedbackSettingsTab: View {
+    @ObservedObject private var manager = DisplayAutomationManager.shared
     @ObservedObject private var crashManager = CrashFeedbackManager.shared
     @State private var userNote: String = ""
     @State private var statusBanner: String? = nil
 
     var body: some View {
+        let lang = manager.lang
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(spacing: 12) {
@@ -2967,9 +2985,9 @@ struct CrashFeedbackSettingsTab: View {
                         .foregroundColor(crashManager.hasCrashLog ? .orange : .green)
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 8) {
-                            Text("Geri Bildirim & Çökme Raporu")
+                            Text(lang.t("Geri Bildirim & Çökme Raporu", "Feedback & Crash Report"))
                                 .font(.headline)
-                            Text(crashManager.hasCrashLog ? "Çökme Kaydı Var" : "Sistem Stabil")
+                            Text(crashManager.hasCrashLog ? lang.t("Çökme Kaydı Var", "Crash Log Found") : lang.t("Sistem Stabil", "System Healthy"))
                                 .font(.caption2.bold())
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 2)
@@ -2977,12 +2995,15 @@ struct CrashFeedbackSettingsTab: View {
                                 .foregroundColor(crashManager.hasCrashLog ? .orange : .green)
                                 .clipShape(Capsule())
                         }
-                        Text("Kişisel yollar otomatik maskelenir. Hata veya önerini aşağıya yazıp tek tıkla raporlayabilirsin.")
+                        Text(lang.t(
+                            "Kişisel yollar otomatik maskelenir. Hata veya önerini aşağıya yazıp tek tıkla raporlayabilirsin.",
+                            "Personal paths are automatically masked. Write your bug or suggestion below and report with one click."
+                        ))
                             .font(.caption)
                             .foregroundColor(.secondary)
                     }
                     Spacer()
-                    Button("Yenile") {
+                    Button(lang.t("Yenile", "Refresh")) {
                         crashManager.refreshAsync()
                     }
                 }
@@ -2990,7 +3011,7 @@ struct CrashFeedbackSettingsTab: View {
                 .glassCard(cornerRadius: 14)
 
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("Geri Bildirim / Hata Açıklaması")
+                    Text(lang.t("Geri Bildirim / Hata Açıklaması", "Feedback / Bug Description"))
                         .font(.subheadline.bold())
                     TextEditor(text: $userNote)
                         .font(.callout)
@@ -3003,24 +3024,24 @@ struct CrashFeedbackSettingsTab: View {
                 .glassCard(cornerRadius: 14)
 
                 HStack(spacing: 10) {
-                    Button("Log Dışa Aktar (.txt)") {
+                    Button(lang.t("Log Dışa Aktar (.txt)", "Export Log (.txt)")) {
                         crashManager.exportReportPanel(userNote: userNote)
-                        statusBanner = "Rapor dışa aktarma penceresi açıldı."
+                        statusBanner = lang.t("Rapor dışa aktarma penceresi açıldı.", "Report export dialog opened.")
                     }
-                    Button("Sistem & Hata Özetini Kopyala") {
+                    Button(lang.t("Sistem & Hata Özetini Kopyala", "Copy System Summary")) {
                         crashManager.copySummaryToPasteboard(userNote: userNote)
-                        statusBanner = "Tanılama özeti panoya kopyalandı."
+                        statusBanner = lang.t("Tanılama özeti panoya kopyalandı.", "Diagnostic summary copied to clipboard.")
                     }
-                    Button("GitHub'da Hata / Çökme Bildir") {
+                    Button(lang.t("GitHub'da Hata / Çökme Bildir", "Report on GitHub")) {
                         crashManager.openGitHubIssue(userNote: userNote)
-                        statusBanner = "GitHub Issue sayfası açıldı."
+                        statusBanner = lang.t("GitHub Issue sayfası açıldı.", "GitHub Issue page opened.")
                     }
                     .buttonStyle(.borderedProminent)
                     Spacer()
                     if crashManager.hasCrashLog {
-                        Button("Kaydı Temizle", role: .destructive) {
+                        Button(lang.t("Kaydı Temizle", "Clear Log"), role: .destructive) {
                             crashManager.clearCrashLog()
-                            statusBanner = "Çökme kaydı temizlendi."
+                            statusBanner = lang.t("Çökme kaydı temizlendi.", "Crash log cleared.")
                         }
                     }
                 }
@@ -3043,11 +3064,14 @@ struct CrashFeedbackSettingsTab: View {
 // MARK: - Tab 5: Hakkında
 
 struct AboutSettingsTab: View {
+    @ObservedObject private var manager = DisplayAutomationManager.shared
+
     private var appVersion: String {
         (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "3.0.0"
     }
 
     var body: some View {
+        let lang = manager.lang
         VStack(spacing: 14) {
             Spacer()
             Group {
@@ -3065,10 +3089,13 @@ struct AboutSettingsTab: View {
 
             Text("NotchDisplay")
                 .font(.title.bold())
-            Text("Sürüm v\(appVersion) — Dinamik Çentik & Monitör Kontrolü")
+            Text(lang.t("Sürüm v\(appVersion) — Dinamik Çentik & Monitör Kontrolü", "Version v\(appVersion) — Dynamic Notch & Monitor Control"))
                 .font(.callout)
                 .foregroundColor(.secondary)
-            Text("Dinamik Çentik Merkezi (Evrensel Medya, Takvim, AirDrop Dosya Rafı), Göz Sağlığı Beyaz Kısma, Donanım DDC/CI parlaklık/kontrast kontrolü ve otomatik monitör kuralları.")
+            Text(lang.t(
+                "Dinamik Çentik Merkezi (Evrensel Medya, Takvim, AirDrop Dosya Rafı), Göz Sağlığı Beyaz Kısma, Donanım DDC/CI parlaklık/kontrast kontrolü ve otomatik monitör kuralları.",
+                "Dynamic Notch Hub (Universal Media, Calendar, AirDrop File Tray), Eye Comfort White Dimming, Hardware DDC/CI brightness/contrast control, and automatic monitor rules."
+            ))
                 .font(.caption)
                 .foregroundColor(.secondary)
                 .multilineTextAlignment(.center)
@@ -3082,16 +3109,18 @@ struct AboutSettingsTab: View {
 // MARK: - Target Picker & Rule Editor Sheet
 
 struct TargetPicker: View {
+    @ObservedObject private var manager = DisplayAutomationManager.shared
     @Binding var selection: ColorTarget
     let referenceModes: [String]
     let iccProfiles: [ICCProfileInfo]
 
     var body: some View {
+        let lang = manager.lang
         Picker("", selection: $selection) {
-            Text("Değiştirme").tag(ColorTarget.none)
+            Text(lang.t("Değiştirme", "Do Not Change")).tag(ColorTarget.none)
 
             if !referenceModes.isEmpty {
-                Section("Apple Referans Modları") {
+                Section(lang.t("Apple Referans Modları", "Apple Reference Modes")) {
                     ForEach(referenceModes, id: \.self) { mode in
                         Text(mode).tag(ColorTarget(type: .referenceMode, value: mode, displayName: mode))
                     }
@@ -3099,7 +3128,7 @@ struct TargetPicker: View {
             }
 
             if !iccProfiles.isEmpty {
-                Section("ColorSync RGB Profilleri") {
+                Section(lang.t("ColorSync RGB Profilleri", "ColorSync RGB Profiles")) {
                     ForEach(iccProfiles) { profile in
                         Text(profile.name).tag(ColorTarget(type: .iccProfile, value: profile.id, displayName: profile.name))
                     }
@@ -3151,28 +3180,29 @@ struct RuleEditorSheet: View {
     }
 
     var body: some View {
+        let lang = manager.lang
         VStack(alignment: .leading, spacing: 14) {
-            Text(existingRule == nil ? "Yeni Monitör Kuralı" : "Monitör Kuralını Düzenle")
+            Text(existingRule == nil ? lang.t("Yeni Monitör Kuralı", "New Monitor Rule") : lang.t("Monitör Kuralını Düzenle", "Edit Monitor Rule"))
                 .font(.title3.bold())
 
-            TextField("Kural Adı (örn: Stüdyo / Kurgu Masası)", text: $ruleName)
+            TextField(lang.t("Kural Adı (örn: Stüdyo / Kurgu Masası)", "Rule Name (e.g., Studio / Editing Desk)"), text: $ruleName)
 
-            Picker("Tetikleyici Monitör:", selection: $selectedMonitorKey) {
-                Text("Herhangi Bir Harici Monitör").tag(MonitorRule.anyExternalKey)
+            Picker(lang.t("Tetikleyici Monitör:", "Trigger Monitor:"), selection: $selectedMonitorKey) {
+                Text(lang.t("Herhangi Bir Harici Monitör", "Any External Monitor")).tag(MonitorRule.anyExternalKey)
                 ForEach(externalDisplays) { ext in
-                    Text("\(ext.name) (Bağlı)").tag(ext.uniqueKey)
+                    Text("\(ext.name) \(lang.t("(Bağlı)", "(Connected)"))").tag(ext.uniqueKey)
                 }
                 if let existing = existingRule,
                    existing.monitorKey != MonitorRule.anyExternalKey,
                    !externalDisplays.contains(where: { $0.uniqueKey == existing.monitorKey }) {
-                    Text("\(existing.monitorDisplayName) (Bağlı Değil)").tag(existing.monitorKey)
+                    Text("\(existing.monitorDisplayName) \(lang.t("(Bağlı Değil)", "(Disconnected)"))").tag(existing.monitorKey)
                 }
             }
 
             Divider()
 
             HStack {
-                Text("MacBook Referans Modu:")
+                Text(lang.t("MacBook Referans Modu:", "MacBook Reference Mode:"))
                 Spacer()
                 TargetPicker(
                     selection: $builtInTarget,
@@ -3183,7 +3213,7 @@ struct RuleEditorSheet: View {
             }
 
             HStack {
-                Text("Harici Monitör Profili:")
+                Text(lang.t("Harici Monitör Profili:", "External Monitor Profile:"))
                 Spacer()
                 TargetPicker(
                     selection: $externalTarget,
@@ -3196,7 +3226,7 @@ struct RuleEditorSheet: View {
             Divider()
 
             HStack {
-                Toggle("MacBook parlaklığı:", isOn: $setBuiltInBrightness)
+                Toggle(lang.t("MacBook parlaklığı:", "MacBook brightness:"), isOn: $setBuiltInBrightness)
                 Spacer()
                 Slider(value: $builtInBrightness, in: 0.1...1.0)
                     .frame(width: 190)
@@ -3207,7 +3237,7 @@ struct RuleEditorSheet: View {
             }
 
             HStack {
-                Toggle("Harici monitör parlaklığı:", isOn: $setExternalBrightness)
+                Toggle(lang.t("Harici monitör parlaklığı:", "External monitor brightness:"), isOn: $setExternalBrightness)
                 Spacer()
                 Slider(value: $externalBrightness, in: 0.1...1.0)
                     .frame(width: 190)
@@ -3220,10 +3250,10 @@ struct RuleEditorSheet: View {
             Divider()
 
             HStack {
-                Text("Ses Çıkış Kanalı:")
+                Text(lang.t("Ses Çıkış Kanalı:", "Audio Output Channel:"))
                 Spacer()
                 Picker("", selection: $selectedAudioUID) {
-                    Text("Değiştirme").tag("")
+                    Text(lang.t("Değiştirme", "Do Not Change")).tag("")
                     ForEach(manager.audioDevices) { dev in
                         Text(dev.name).tag(dev.uid)
                     }
@@ -3233,7 +3263,7 @@ struct RuleEditorSheet: View {
             }
 
             HStack {
-                Toggle("Ses seviyesi:", isOn: $setAudioVolume)
+                Toggle(lang.t("Ses seviyesi:", "Audio volume:"), isOn: $setAudioVolume)
                 Spacer()
                 Slider(value: $audioVolume, in: 0.0...1.0)
                     .frame(width: 190)
@@ -3245,13 +3275,13 @@ struct RuleEditorSheet: View {
 
             HStack {
                 Spacer()
-                Button("İptal") {
+                Button(lang.t("İptal", "Cancel")) {
                     isPresented = false
                 }
-                Button("Kaydet ve Uygula") {
+                Button(lang.t("Kaydet ve Uygula", "Save & Apply")) {
                     let monitorLabel = selectedExternalDisplay?.name
                         ?? (existingRule?.monitorKey == selectedMonitorKey ? existingRule?.monitorDisplayName : nil)
-                        ?? "Herhangi Bir Harici Monitör"
+                        ?? lang.t("Herhangi Bir Harici Monitör", "Any External Monitor")
                     let finalName = ruleName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                         ? monitorLabel
                         : ruleName
@@ -3269,7 +3299,7 @@ struct RuleEditorSheet: View {
                         isEnabled: existingRule?.isEnabled ?? true
                     )
                     manager.upsertRule(saved)
-                    manager.evaluateAndApply(force: true, reason: existingRule == nil ? "Yeni kural eklendi" : "Kural güncellendi")
+                    manager.evaluateAndApply(force: true, reason: existingRule == nil ? lang.t("Yeni kural eklendi", "New rule added") : lang.t("Kural güncellendi", "Rule updated"))
                     isPresented = false
                 }
                 .buttonStyle(.borderedProminent)

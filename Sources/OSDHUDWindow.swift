@@ -54,7 +54,7 @@ struct OSDHUDView: View {
 
     private var valueLabel: String {
         if state.kind != .brightness && (state.isMuted || state.value < 0.005) {
-            return "Sessiz"
+            return DisplayAutomationManager.shared.lang.t("Sessiz", "Muted")
         }
         return "\(Int((max(0, min(1, state.value)) * 100).rounded()))%"
     }
@@ -219,10 +219,11 @@ final class OSDHUDController {
     func showEyeRestReminder() {
         let mouseLoc = NSEvent.mouseLocation
         let targetScreen = NSScreen.screens.first(where: { NSMouseInRect(mouseLoc, $0.frame, false) }) ?? NSScreen.main
+        let lang = DisplayAutomationManager.shared.lang
         show(
             kind: .eyeRest,
-            title: "Gözlerini Dinlendir",
-            subtitle: "20 saniye uzağa bak (20-20-20)",
+            title: lang.t("Gözlerini Dinlendir", "Rest Your Eyes"),
+            subtitle: lang.t("20 saniye uzağa bak (20-20-20)", "Look 20 ft away for 20 sec (20-20-20)"),
             value: 1.0,
             isMuted: false,
             duration: 4.5,

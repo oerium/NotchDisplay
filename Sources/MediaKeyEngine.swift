@@ -174,7 +174,7 @@ final class MediaKeyEngine {
     private func dispatchMediaKey(_ keyCode: Int) {
         let manager = DisplayAutomationManager.shared
         let step = 0.0625
-        let activeAudioName = manager.audioDevices.first(where: { $0.id == manager.activeAudioDeviceID })?.name ?? "Ses"
+        let activeAudioName = manager.audioDevices.first(where: { $0.id == manager.activeAudioDeviceID })?.name ?? manager.lang.t("Ses", "Sound")
 
         switch keyCode {
         case 0:

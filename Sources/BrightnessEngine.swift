@@ -10,6 +10,14 @@ enum BrightnessControlMode: String {
     case appleNative = "Donanım (Apple)"
     case ddcHardware = "Donanım (DDC)"
     case softwareGamma = "Yazılım (Gamma)"
+
+    func label(_ lang: AppLanguage) -> String {
+        switch self {
+        case .appleNative: return lang.t("Donanım (Apple)", "Hardware (Apple)")
+        case .ddcHardware: return lang.t("Donanım (DDC)", "Hardware (DDC)")
+        case .softwareGamma: return lang.t("Yazılım (Gamma)", "Software (Gamma)")
+        }
+    }
 }
 
 // MARK: - Built-in Display Brightness (DisplayServices.framework via dlopen)

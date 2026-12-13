@@ -231,6 +231,17 @@ enum WhiteDimmingPreset: String, Codable, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
+    func label(_ lang: AppLanguage) -> String {
+        switch self {
+        case .eyeHealth: return lang.t("Göz Sağlığı", "Eye Health")
+        case .nightReading: return lang.t("Gece / Okuma", "Night / Reading")
+        case .sharp: return lang.t("Net Beyaz", "Crisp White")
+        case .paper: return lang.t("Yumuşak Kağıt", "Soft Paper")
+        case .studio: return lang.t("Stüdyo", "Studio")
+        case .custom: return lang.t("Özel", "Custom")
+        }
+    }
+
     var defaultThreshold: Double {
         switch self {
         case .eyeHealth: return 0.65
@@ -617,11 +628,11 @@ final class DisplayAutomationManager: ObservableObject {
             ]
             if let data = try? PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0) {
                 try? data.write(to: launchAgentURL, options: .atomic)
-                appendLog("Mac açılışında otomatik başlatma açıldı.")
+                appendLog(t("Mac açılışında otomatik başlatma açıldı.", "Launch at login enabled."))
             }
         } else {
             try? fm.removeItem(at: launchAgentURL)
-            appendLog("Mac açılışında otomatik başlatma kapatıldı.")
+            appendLog(t("Mac açılışında otomatik başlatma kapatıldı.", "Launch at login disabled."))
         }
     }
 
@@ -864,7 +875,7 @@ final class DisplayAutomationManager: ObservableObject {
         }
         saveConfig()
         updateWhiteDimmingSuspension()
-        appendLog("\(preset.rawValue) modu tüm ekranlara uygulandı (After Effects & Premiere Pro hariç).")
+        appendLog(t("\(preset.label(lang)) modu tüm ekranlara uygulandı (After Effects & Premiere Pro hariç).", "\(preset.label(lang)) mode applied to all displays (excluding After Effects & Premiere Pro)."))
     }
 
     func applyEyeHealthRecommendedToAll() {
@@ -879,7 +890,7 @@ final class DisplayAutomationManager: ObservableObject {
             BrightnessEngine.shared.setWhiteDimming(p.resolvedParams(), for: disp.id)
         }
         saveConfig()
-        appendLog("Tüm ekranlarda Beyaz Kısma kapatıldı.")
+        appendLog(t("Tüm ekranlarda Beyaz Kısma kapatıldı.", "White Dimming disabled on all displays."))
     }
 
     func selectAudioDevice(_ device: AudioOutputDevice) {
@@ -889,7 +900,7 @@ final class DisplayAutomationManager: ObservableObject {
                 masterVolume = Double(sysVol)
             }
             isMuted = AudioEngine.shared.isMuted(for: device.id)
-            appendLog("Ses kanalı → \(device.name)")
+            appendLog(t("Ses kanalı → \(device.name)", "Audio output → \(device.name)"))
         }
     }
 
@@ -940,7 +951,7 @@ final class DisplayAutomationManager: ObservableObject {
     func disableNightShiftNow() {
         if NightShiftBridge.shared.setEnabled(false) {
             nightShiftDisabledByApp = true
-            appendLog("Renk doğruluğu için Night Shift kapatıldı.")
+            appendLog(t("Renk doğruluğu için Night Shift kapatıldı.", "Night Shift disabled for color accuracy."))
         }
     }
 
@@ -987,11 +998,11 @@ final class DisplayAutomationManager: ObservableObject {
             if let builtIn = builtInDisplay, config.builtInTargetOnDisconnect.type != .none {
                 let ok = DisplayEngine.shared.apply(target: config.builtInTargetOnDisconnect, to: builtIn.id)
                 if ok { selectedColorTargets[builtIn.id] = config.builtInTargetOnDisconnect }
-                appendLog("\(reason): Harici monitör çıkarıldı → \(builtIn.name): '\(config.builtInTargetOnDisconnect.displayName)' \(ok ? "uygulandı" : "uygulanamadı").")
+                appendLog(t("\(reason): Harici monitör çıkarıldı → \(builtIn.name): '\(config.builtInTargetOnDisconnect.displayName)' \(ok ? "uygulandı" : "uygulanamadı").", "\(reason): External display disconnected → \(builtIn.name): '\(config.builtInTargetOnDisconnect.displayName)' \(ok ? "applied" : "failed")."))
             }
             if let fallbackAudioUID = config.audioOutputUIDOnDisconnect, !fallbackAudioUID.isEmpty {
                 if AudioEngine.shared.setDefaultOutputDevice(uid: fallbackAudioUID) {
-                    appendLog("Ses kanalı varsayılana döndürüldü.")
+                    appendLog(t("Ses kanalı varsayılana döndürüldü.", "Audio output reverted to default."))
                 }
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
@@ -1004,7 +1015,7 @@ final class DisplayAutomationManager: ObservableObject {
         if config.disableNightShiftOnConnect && NightShiftBridge.shared.isAvailable {
             if NightShiftBridge.shared.setEnabled(false) {
                 nightShiftDisabledByApp = true
-                appendLog("Harici monitör bağlandı → Renk doğruluğu için Night Shift kapatıldı.")
+                appendLog(t("Harici monitör bağlandı → Renk doğruluğu için Night Shift kapatıldı.", "External display connected → Night Shift disabled for color accuracy."))
             }
         }
 
@@ -1019,13 +1030,13 @@ final class DisplayAutomationManager: ObservableObject {
             if let builtIn = builtInDisplay, rule.builtInTargetOnConnect.type != .none {
                 let ok = DisplayEngine.shared.apply(target: rule.builtInTargetOnConnect, to: builtIn.id)
                 if ok { selectedColorTargets[builtIn.id] = rule.builtInTargetOnConnect }
-                appendLog("\(ext.name) bağlandı → \(builtIn.name): '\(rule.builtInTargetOnConnect.displayName)' \(ok ? "uygulandı" : "uygulanamadı").")
+                appendLog(t("\(ext.name) bağlandı → \(builtIn.name): '\(rule.builtInTargetOnConnect.displayName)' \(ok ? "uygulandı" : "uygulanamadı").", "\(ext.name) connected → \(builtIn.name): '\(rule.builtInTargetOnConnect.displayName)' \(ok ? "applied" : "failed")."))
             }
 
             if rule.externalTargetOnConnect.type != .none {
                 let ok = DisplayEngine.shared.apply(target: rule.externalTargetOnConnect, to: ext.id)
                 if ok { selectedColorTargets[ext.id] = rule.externalTargetOnConnect }
-                appendLog("\(ext.name) bağlandı → \(ext.name): '\(rule.externalTargetOnConnect.displayName)' \(ok ? "uygulandı" : "uygulanamadı").")
+                appendLog(t("\(ext.name) bağlandı → \(ext.name): '\(rule.externalTargetOnConnect.displayName)' \(ok ? "uygulandı" : "uygulanamadı").", "\(ext.name) connected → \(ext.name): '\(rule.externalTargetOnConnect.displayName)' \(ok ? "applied" : "failed")."))
             }
 
             if let builtIn = builtInDisplay, let bBright = rule.builtInBrightnessOnConnect {
@@ -1038,8 +1049,8 @@ final class DisplayAutomationManager: ObservableObject {
 
             if let audioUID = rule.audioOutputUIDOnConnect, !audioUID.isEmpty {
                 if AudioEngine.shared.setDefaultOutputDevice(uid: audioUID) {
-                    let devName = audioDevices.first(where: { $0.uid == audioUID })?.name ?? "Ses Aygıtı"
-                    appendLog("\(ext.name) bağlandı → Ses kanalı: \(devName)")
+                    let devName = audioDevices.first(where: { $0.uid == audioUID })?.name ?? t("Ses Aygıtı", "Audio Device")
+                    appendLog(t("\(ext.name) bağlandı → Ses kanalı: \(devName)", "\(ext.name) connected → Audio output: \(devName)"))
                 }
             }
 
@@ -1049,7 +1060,7 @@ final class DisplayAutomationManager: ObservableObject {
         }
 
         if !appliedAny {
-            appendLog("\(reason): Bağlı harici monitör için aktif kural bulunamadı.")
+            appendLog(t("\(reason): Bağlı harici monitör için aktif kural bulunamadı.", "\(reason): No active rule found for connected external display."))
         }
 
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
@@ -1081,7 +1092,7 @@ final class DisplayAutomationManager: ObservableObject {
             )
         }
         let ok = DisplayEngine.shared.apply(target: target, to: display.id)
-        appendLog("Manuel geçiş → \(display.name): '\(target.displayName)' \(ok ? "uygulandı" : "uygulanamadı").")
+        appendLog(t("Manuel geçiş → \(display.name): '\(target.displayName)' \(ok ? "uygulandı" : "uygulanamadı").", "Manual switch → \(display.name): '\(target.displayName)' \(ok ? "applied" : "failed")."))
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
             self?.refreshHardwareState()
         }

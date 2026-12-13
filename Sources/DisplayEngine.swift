@@ -28,12 +28,18 @@ struct DisplayInfo: Identifiable, Hashable {
         return "\(pixelWidth)×\(pixelHeight) (1x)"
     }
 
-    var qualityNote: String? {
+    func qualityNote(_ lang: AppLanguage) -> String? {
         if !isBuiltIn && refreshRateHz > 0 && refreshRateHz < 50 {
-            return "Yenileme hızı düşük (\(refreshRateHz) Hz) — USB-C/DP kablo veya bağlantı ayarını kontrol edin."
+            return lang.t(
+                "Yenileme hızı düşük (\(refreshRateHz) Hz) — USB-C/DP kablo veya bağlantı ayarını kontrol edin.",
+                "Low refresh rate (\(refreshRateHz) Hz) — check your USB-C/DisplayPort cable or display settings."
+            )
         }
         if !isBuiltIn && !isHiDPI && pixelWidth >= 2560 {
-            return "HiDPI (Retina) kapalı — en net yazı ve arayüz için Sistem Ayarları > Ekranlar'dan HiDPI ölçek seçin."
+            return lang.t(
+                "HiDPI (Retina) kapalı — en net yazı ve arayüz için Sistem Ayarları > Ekranlar'dan HiDPI ölçek seçin.",
+                "HiDPI (Retina) is off — pick a HiDPI scaled resolution in System Settings > Displays for sharpest text."
+            )
         }
         return nil
     }
@@ -57,6 +63,10 @@ struct ColorTarget: Codable, Hashable {
     var displayName: String
 
     static let none = ColorTarget(type: .none, value: "", displayName: "Değiştirme")
+
+    func localizedDisplayName(_ lang: AppLanguage) -> String {
+        type == .none ? lang.t("Değiştirme", "Do Not Change") : displayName
+    }
 }
 
 // MARK: - Private MonitorPanel.framework Bridge (Dynamic, Header-Free, Memory-Safe)
