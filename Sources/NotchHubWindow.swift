@@ -562,6 +562,178 @@ final class MediaControllerBridge {
     }
 }
 
+// MARK: - Universal Media Artwork & Video Thumbnail Resolver
+
+final class MediaArtworkResolver {
+    static let shared = MediaArtworkResolver()
+
+    private var cache: [String: NSImage] = [:]
+    private var inFlight: Set<String> = []
+    private var failedAt: [String: Date] = [:]
+    private let lock = NSLock()
+    private let session: URLSession = {
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.timeoutIntervalForRequest = 4.0
+        cfg.timeoutIntervalForResource = 6.0
+        cfg.httpAdditionalHeaders = [
+            "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15"
+        ]
+        return URLSession(configuration: cfg)
+    }()
+
+    func cacheKey(for info: NowPlayingInfo) -> String {
+        if !info.mediaURL.isEmpty { return info.mediaURL }
+        return "\(info.bundleID)|\(info.artist)|\(info.title)"
+    }
+
+    func cachedImage(for info: NowPlayingInfo) -> NSImage? {
+        let key = cacheKey(for: info)
+        lock.lock()
+        defer { lock.unlock() }
+        return cache[key]
+    }
+
+    func resolveArtwork(for info: NowPlayingInfo, completion: @escaping (String, NSImage) -> Void) {
+        guard info.hasTrack else { return }
+        let key = cacheKey(for: info)
+
+        lock.lock()
+        if let existing = cache[key] {
+            lock.unlock()
+            DispatchQueue.main.async { completion(key, existing) }
+            return
+        }
+        if inFlight.contains(key) {
+            lock.unlock()
+            return
+        }
+        if let lastFail = failedAt[key], Date().timeIntervalSince(lastFail) < 45 {
+            lock.unlock()
+            return
+        }
+        inFlight.insert(key)
+        lock.unlock()
+
+        let finish: (NSImage?) -> Void = { [weak self] img in
+            guard let self = self else { return }
+            self.lock.lock()
+            self.inFlight.remove(key)
+            if let img = img {
+                if self.cache.count > 40 { self.cache.removeAll() }
+                self.cache[key] = img
+                self.failedAt.removeValue(forKey: key)
+            } else {
+                self.failedAt[key] = Date()
+            }
+            self.lock.unlock()
+            if let img = img {
+                DispatchQueue.main.async { completion(key, img) }
+            }
+        }
+
+        // 1) Doğrudan resim URL'si (örn. Spotify artwork url)
+        if let directURL = info.thumbnailURL {
+            downloadImage(from: directURL, completion: finish)
+            return
+        }
+
+        // 2) Tarayıcı medyası (YouTube, Vimeo, SoundCloud, TikTok, Twitch, Facebook vb.)
+        if !info.mediaURL.isEmpty, info.mediaURL.hasPrefix("http") {
+            resolveViaNoEmbed(pageURL: info.mediaURL) { [weak self] img in
+                if let img = img {
+                    finish(img)
+                } else {
+                    self?.resolveViaOpenGraph(pageURL: info.mediaURL, completion: finish)
+                }
+            }
+            return
+        }
+
+        // 3) Apple Music / diğer yerel müzik uygulamaları: iTunes Search kapak görseli
+        let query = [info.artist, info.title].filter { !$0.isEmpty }.joined(separator: " ")
+        guard !query.isEmpty else { finish(nil); return }
+        resolveViaITunes(query: query, completion: finish)
+    }
+
+    private func resolveViaNoEmbed(pageURL: String, completion: @escaping (NSImage?) -> Void) {
+        var comps = URLComponents(string: "https://noembed.com/embed")
+        comps?.queryItems = [URLQueryItem(name: "url", value: pageURL)]
+        guard let url = comps?.url else { completion(nil); return }
+        session.dataTask(with: url) { [weak self] data, _, _ in
+            guard let data = data,
+                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let thumbStr = json["thumbnail_url"] as? String,
+                  let thumbURL = URL(string: thumbStr) else {
+                completion(nil)
+                return
+            }
+            self?.downloadImage(from: thumbURL, completion: completion)
+        }.resume()
+    }
+
+    private func resolveViaOpenGraph(pageURL: String, completion: @escaping (NSImage?) -> Void) {
+        guard let url = URL(string: pageURL) else { completion(nil); return }
+        var req = URLRequest(url: url)
+        req.setValue("bytes=0-49152", forHTTPHeaderField: "Range")
+        session.dataTask(with: req) { [weak self] data, _, _ in
+            guard let data = data, let html = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) else {
+                completion(nil)
+                return
+            }
+            let patterns = [
+                "property=[\"']og:image[\"'][^>]*content=[\"']([^\"']+)[\"']",
+                "content=[\"']([^\"']+)[\"'][^>]*property=[\"']og:image[\"']",
+                "name=[\"']twitter:image[\"'][^>]*content=[\"']([^\"']+)[\"']"
+            ]
+            for pat in patterns {
+                if let regex = try? NSRegularExpression(pattern: pat, options: [.caseInsensitive]),
+                   let match = regex.firstMatch(in: html, options: [], range: NSRange(html.startIndex..<html.endIndex, in: html)),
+                   match.numberOfRanges > 1,
+                   let range = Range(match.range(at: 1), in: html) {
+                    let raw = String(html[range]).replacingOccurrences(of: "&amp;", with: "&")
+                    if let imgURL = URL(string: raw), raw.hasPrefix("http") {
+                        self?.downloadImage(from: imgURL, completion: completion)
+                        return
+                    }
+                }
+            }
+            completion(nil)
+        }.resume()
+    }
+
+    private func resolveViaITunes(query: String, completion: @escaping (NSImage?) -> Void) {
+        var comps = URLComponents(string: "https://itunes.apple.com/search")
+        comps?.queryItems = [
+            URLQueryItem(name: "term", value: query),
+            URLQueryItem(name: "entity", value: "song"),
+            URLQueryItem(name: "limit", value: "1")
+        ]
+        guard let url = comps?.url else { completion(nil); return }
+        session.dataTask(with: url) { [weak self] data, _, _ in
+            guard let data = data,
+                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let results = json["results"] as? [[String: Any]],
+                  let first = results.first,
+                  let artStr = (first["artworkUrl100"] as? String)?.replacingOccurrences(of: "100x100bb", with: "300x300bb"),
+                  let artURL = URL(string: artStr) else {
+                completion(nil)
+                return
+            }
+            self?.downloadImage(from: artURL, completion: completion)
+        }.resume()
+    }
+
+    private func downloadImage(from url: URL, completion: @escaping (NSImage?) -> Void) {
+        session.dataTask(with: url) { data, _, _ in
+            guard let data = data, let img = NSImage(data: data), img.size.width > 16 else {
+                completion(nil)
+                return
+            }
+            completion(img)
+        }.resume()
+    }
+}
+
 // MARK: - Notch Hub State
 
 final class NotchHubState: ObservableObject {
@@ -665,8 +837,25 @@ final class NotchHubState: ObservableObject {
             if Date() < self.optimisticPlayingLockUntil && info.title == self.nowPlaying.title && info.mediaURL == self.nowPlaying.mediaURL {
                 info.isPlaying = self.optimisticPlayingValue
             }
+            if info.hasTrack && info.artwork == nil {
+                if let cached = MediaArtworkResolver.shared.cachedImage(for: info) {
+                    info.artwork = cached
+                } else if info.title == self.nowPlaying.title && info.mediaURL == self.nowPlaying.mediaURL {
+                    info.artwork = self.nowPlaying.artwork
+                }
+            }
             if self.nowPlaying != info {
                 self.nowPlaying = info
+            }
+            if info.hasTrack && info.artwork == nil {
+                MediaArtworkResolver.shared.resolveArtwork(for: info) { [weak self] resolvedKey, image in
+                    guard let self = self, self.nowPlaying.hasTrack else { return }
+                    if MediaArtworkResolver.shared.cacheKey(for: self.nowPlaying) == resolvedKey {
+                        var updated = self.nowPlaying
+                        updated.artwork = image
+                        self.nowPlaying = updated
+                    }
+                }
             }
         }
     }
@@ -1220,6 +1409,32 @@ struct NotchHubView: View {
                         Button(lang.t("Sağa Kaydır", "Shift Right")) {
                             state.customXOffset += 140
                             NotchHubController.shared.repositionCurrentPanel()
+                        }
+                        Divider()
+                        Menu(lang.t("Çentik Hassasiyeti", "Notch Sensitivity")) {
+                            Button(lang.t("Anında Aç (0 ms)", "Instant (0 ms)")) {
+                                manager.config.menuPrefs.notchOpenOnHover = true
+                                manager.config.menuPrefs.notchOpenDelay = 0.0
+                                manager.config.menuPrefs.notchCloseDelay = 0.35
+                                manager.saveConfig()
+                            }
+                            Button(lang.t("Dengeli (180 ms)", "Balanced (180 ms)")) {
+                                manager.config.menuPrefs.notchOpenOnHover = true
+                                manager.config.menuPrefs.notchOpenDelay = 0.18
+                                manager.config.menuPrefs.notchCloseDelay = 0.45
+                                manager.saveConfig()
+                            }
+                            Button(lang.t("Yavaş / Kazara Açılmayı Önle (400 ms)", "Deliberate / Prevent Accidental (400 ms)")) {
+                                manager.config.menuPrefs.notchOpenOnHover = true
+                                manager.config.menuPrefs.notchOpenDelay = 0.40
+                                manager.config.menuPrefs.notchCloseDelay = 0.65
+                                manager.saveConfig()
+                            }
+                            Divider()
+                            Button(lang.t("Sadece Tıklayınca Aç", "Click Only (Disable Hover)")) {
+                                manager.config.menuPrefs.notchOpenOnHover = false
+                                manager.saveConfig()
+                            }
                         }
                         Divider()
                         Button(lang.t("Sonraki Ekrana Taşı", "Move to Next Display")) {
@@ -2010,6 +2225,7 @@ final class NotchHubController {
 
     let state = NotchHubState()
     private var panel: NSPanel?
+    private var hoverOpenWorkItem: DispatchWorkItem?
     private var hoverCollapseWorkItem: DispatchWorkItem?
     private var hudHideWorkItem: DispatchWorkItem?
     private var dragMonitor: Any?
@@ -2231,15 +2447,31 @@ final class NotchHubController {
     }
 
     private func handleHover(_ hovering: Bool) {
+        let prefs = DisplayAutomationManager.shared.config.menuPrefs
+        hoverOpenWorkItem?.cancel()
         hoverCollapseWorkItem?.cancel()
+
         if hovering {
-            expand()
+            guard prefs.notchOpenOnHover else { return }
+            if state.isExpanded { return }
+            let delay = max(0.0, min(0.8, prefs.notchOpenDelay))
+            if delay <= 0.01 {
+                expand()
+            } else {
+                let openItem = DispatchWorkItem { [weak self] in
+                    self?.expand()
+                }
+                hoverOpenWorkItem = openItem
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: openItem)
+            }
         } else {
+            guard state.isExpanded else { return }
+            let closeDelay = max(0.12, min(2.0, prefs.notchCloseDelay))
             let item = DispatchWorkItem { [weak self] in
                 self?.collapse(force: false)
             }
             hoverCollapseWorkItem = item
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.38, execute: item)
+            DispatchQueue.main.asyncAfter(deadline: .now() + closeDelay, execute: item)
         }
     }
 

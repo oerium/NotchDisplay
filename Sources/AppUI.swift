@@ -1737,6 +1737,49 @@ struct MenuSettingsTab: View {
                 }
                 .disabled(!manager.config.menuPrefs.notchHubEnabled)
 
+                Toggle(lang.t("Fare üzerine gelince çentiği otomatik aç (kapalıysa sadece tıklayınca açılır)", "Open notch automatically on hover (click-only when off)"), isOn: Binding(
+                    get: { manager.config.menuPrefs.notchOpenOnHover },
+                    set: {
+                        manager.config.menuPrefs.notchOpenOnHover = $0
+                        manager.saveConfig()
+                    }
+                ))
+                .disabled(!manager.config.menuPrefs.notchHubEnabled)
+
+                HStack(spacing: 10) {
+                    Text(lang.t("Açılma Hassasiyeti (Gecikme):", "Hover Open Delay:"))
+                        .frame(width: 190, alignment: .leading)
+                    Slider(value: Binding(
+                        get: { manager.config.menuPrefs.notchOpenDelay },
+                        set: {
+                            manager.config.menuPrefs.notchOpenDelay = $0
+                            manager.saveConfig()
+                        }
+                    ), in: 0.0...0.60, step: 0.02)
+                    Text("\(Int((manager.config.menuPrefs.notchOpenDelay * 1000).rounded())) ms")
+                        .font(.caption.monospacedDigit())
+                        .foregroundColor(.secondary)
+                        .frame(width: 54, alignment: .trailing)
+                }
+                .disabled(!manager.config.menuPrefs.notchHubEnabled || !manager.config.menuPrefs.notchOpenOnHover)
+
+                HStack(spacing: 10) {
+                    Text(lang.t("Kapanma Gecikmesi:", "Hover Close Delay:"))
+                        .frame(width: 190, alignment: .leading)
+                    Slider(value: Binding(
+                        get: { manager.config.menuPrefs.notchCloseDelay },
+                        set: {
+                            manager.config.menuPrefs.notchCloseDelay = $0
+                            manager.saveConfig()
+                        }
+                    ), in: 0.15...1.50, step: 0.05)
+                    Text("\(Int((manager.config.menuPrefs.notchCloseDelay * 1000).rounded())) ms")
+                        .font(.caption.monospacedDigit())
+                        .foregroundColor(.secondary)
+                        .frame(width: 54, alignment: .trailing)
+                }
+                .disabled(!manager.config.menuPrefs.notchHubEnabled)
+
                 Toggle(lang.t("Parlaklık ve ses göstergesini (HUD) Çentik içinde göster", "Show brightness & volume HUD inside the Notch"), isOn: Binding(
                     get: { manager.config.menuPrefs.notchHUDEnabled },
                     set: {

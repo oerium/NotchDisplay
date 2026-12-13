@@ -136,6 +136,9 @@ struct MenuPreferences: Codable {
     var notchHubEnabled: Bool = true
     var notchHUDEnabled: Bool = true
     var notchScreenMode: NotchScreenMode = .followActive
+    var notchOpenOnHover: Bool = true
+    var notchOpenDelay: Double = 0.18
+    var notchCloseDelay: Double = 0.45
     var showBrightnessSlider: Bool = true
     var showBuiltInDisplay: Bool = true
     var showContrastSlider: Bool = true
@@ -147,6 +150,7 @@ struct MenuPreferences: Codable {
 
     enum CodingKeys: String, CodingKey {
         case showDockIcon, notchHubEnabled, notchHUDEnabled, notchScreenMode,
+             notchOpenOnHover, notchOpenDelay, notchCloseDelay,
              showBrightnessSlider, showBuiltInDisplay,
              showContrastSlider, showVolumeSlider, showReferenceModePicker,
              showAudioChannelPicker, showPercentage, snapSliders
@@ -160,6 +164,9 @@ struct MenuPreferences: Codable {
         notchHubEnabled = try c.decodeIfPresent(Bool.self, forKey: .notchHubEnabled) ?? true
         notchHUDEnabled = try c.decodeIfPresent(Bool.self, forKey: .notchHUDEnabled) ?? true
         notchScreenMode = try c.decodeIfPresent(NotchScreenMode.self, forKey: .notchScreenMode) ?? .followActive
+        notchOpenOnHover = try c.decodeIfPresent(Bool.self, forKey: .notchOpenOnHover) ?? true
+        notchOpenDelay = try c.decodeIfPresent(Double.self, forKey: .notchOpenDelay) ?? 0.18
+        notchCloseDelay = try c.decodeIfPresent(Double.self, forKey: .notchCloseDelay) ?? 0.45
         showBrightnessSlider = try c.decodeIfPresent(Bool.self, forKey: .showBrightnessSlider) ?? true
         showBuiltInDisplay = try c.decodeIfPresent(Bool.self, forKey: .showBuiltInDisplay) ?? true
         showContrastSlider = try c.decodeIfPresent(Bool.self, forKey: .showContrastSlider) ?? true
