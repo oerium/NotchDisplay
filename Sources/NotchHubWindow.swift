@@ -43,6 +43,14 @@ struct NowPlayingInfo: Equatable {
 
     var hasTrack: Bool { !title.isEmpty }
 
+    var thumbnailURL: URL? {
+        guard !mediaURL.isEmpty, let url = URL(string: mediaURL) else { return nil }
+        if mediaURL.hasPrefix("https://") && (mediaURL.hasSuffix(".jpg") || mediaURL.hasSuffix(".png") || mediaURL.contains("scdn.co")) {
+            return url
+        }
+        return nil
+    }
+
     static func == (lhs: NowPlayingInfo, rhs: NowPlayingInfo) -> Bool {
         lhs.title == rhs.title &&
         lhs.artist == rhs.artist &&
@@ -188,7 +196,7 @@ final class MediaControllerBridge {
         let script = """
         tell application "Spotify"
             if player state is playing or player state is paused then
-                return (player state as string) & "|||" & (name of current track) & "|||" & (artist of current track) & "|||" & (album of current track)
+                return (player state as string) & "|||" & (name of current track) & "|||" & (artist of current track) & "|||" & (album of current track) & "|||" & (artwork url of current track)
             end if
         end tell
         """
@@ -201,7 +209,7 @@ final class MediaControllerBridge {
             album: parts.count > 3 ? parts[3] : "",
             appName: "Spotify",
             bundleID: "com.spotify.client",
-            mediaURL: "",
+            mediaURL: parts.count > 4 ? parts[4] : "",
             isPlaying: parts[0].lowercased().contains("playing"),
             artwork: nil
         )
@@ -1102,6 +1110,20 @@ struct NotchHubView: View {
                         .aspectRatio(contentMode: .fill)
                         .frame(width: 82, height: 82)
                         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                } else if let thumbURL = state.nowPlaying.thumbnailURL {
+                    AsyncImage(url: thumbURL) { phase in
+                        if case .success(let img) = phase {
+                            img.resizable()
+                                .aspectRatio(contentMode: .fill)
+                                .frame(width: 82, height: 82)
+                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        } else {
+                            Image(systemName: mediaPlatformSymbol)
+                                .font(.system(size: 28, weight: .light))
+                                .foregroundColor(.white.opacity(0.92))
+                        }
+                    }
+                    .frame(width: 82, height: 82)
                 } else {
                     Image(systemName: mediaPlatformSymbol)
                         .font(.system(size: 28, weight: .light))
