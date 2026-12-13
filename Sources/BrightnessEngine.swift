@@ -323,11 +323,39 @@ final class BrightnessEngine {
         return fallback
     }
 
+    func softwareBrightness(for displayID: CGDirectDisplayID) -> Float? {
+        stateLock.lock()
+        let val = softwareLevels[displayID]
+        stateLock.unlock()
+        return val
+    }
+
+    func clearSoftwareBrightness(for displayID: CGDirectDisplayID) {
+        stateLock.lock()
+        let had = softwareLevels.removeValue(forKey: displayID) != nil
+        let params = whiteDimmingSettings[displayID] ?? WhiteDimmingParams(enabled: false)
+        let suspended = isWhiteDimmingSuspended
+        stateLock.unlock()
+        if had {
+            applyCombinedTransferTable(
+                for: displayID,
+                softwareLevel: 1.0,
+                params: suspended ? WhiteDimmingParams(enabled: false) : params
+            )
+        }
+    }
+
     func setBrightness(_ level: Float, for display: DisplayInfo, allDisplays: [DisplayInfo], useDDC: Bool = true) {
         let clamped = max(0.0, min(1.0, level))
 
         if display.isBuiltIn {
-            _ = BuiltInBrightnessBridge.shared.setBrightness(clamped, for: display.id)
+            let canHW = BuiltInBrightnessBridge.shared.canChangeBrightness(for: display.id)
+            if canHW, BuiltInBrightnessBridge.shared.setBrightness(clamped, for: display.id) {
+                clearSoftwareBrightness(for: display.id)
+                return
+            }
+            // Referans modu donanım parlaklığını kilitlediğinde yazılım kısma ile kesintisiz çalış.
+            applyGammaBrightness(max(0.10, clamped), to: display.id)
             return
         }
 

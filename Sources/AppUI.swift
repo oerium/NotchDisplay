@@ -824,7 +824,7 @@ enum ColorWorkflowPreset: String, CaseIterable, Identifiable {
             let keywords: [String]
             switch self {
             case .filmVideo: keywords = ["hdtv", "bt.709", "709", "video"]
-            case .design: keywords = ["design", "p3-600", "apple display", "p3"]
+            case .design: keywords = ["apple xdr", "apple display", "p3-600", "p3-500", "design", "p3"]
             case .photoPrint: keywords = ["photography", "print", "d50"]
             case .webDaily: keywords = ["internet", "web", "srgb"]
             }
@@ -1009,7 +1009,7 @@ struct ColorProfileGuidePopoverView: View {
                             Circle()
                                 .fill(accent)
                                 .frame(width: 5.5, height: 5.5)
-                            Text("\(lang.t("Aktif", "Active")): \(activeProfileDisplayName)")
+                            Text("\(lang.t("Aktif", "Active")): \(lang.localizeSystemName(activeProfileDisplayName))")
                                 .font(.system(size: 10, weight: .medium))
                                 .foregroundColor(accent)
                                 .lineLimit(1)
@@ -1054,7 +1054,7 @@ struct ColorProfileGuidePopoverView: View {
                                 Text(lang.t("Monitörün Kendi Profili", "Monitor's Native Profile"))
                                     .font(.system(size: 11, weight: .semibold))
                                     .foregroundColor(isNativeActive ? accent : .primary)
-                                Text(nativeName)
+                                Text(lang.localizeSystemName(nativeName))
                                     .font(.system(size: 9.5))
                                     .foregroundColor(.secondary)
                                     .lineLimit(1)
@@ -1148,7 +1148,7 @@ struct ColorProfileGuidePopoverView: View {
                                         .font(.system(size: 11, weight: .semibold))
                                         .foregroundColor(isSelected ? accent : .primary)
                                         .lineLimit(1)
-                                    Text(matched?.displayName ?? preset.shortSpec(lang))
+                                    Text(matched.map { lang.localizeSystemName($0.displayName) } ?? preset.shortSpec(lang))
                                         .font(.system(size: 9))
                                         .foregroundColor(isSelected ? .primary.opacity(0.85) : .secondary)
                                         .lineLimit(1)
@@ -1257,7 +1257,7 @@ struct ColorProfileGuidePopoverView: View {
                                             Image(systemName: isCur ? "checkmark.circle.fill" : "circle")
                                                 .font(.system(size: 10, weight: .semibold))
                                                 .foregroundColor(isCur ? accent : .secondary.opacity(0.5))
-                                            Text(refName)
+                                            Text(lang.localizeSystemName(refName))
                                                 .font(.system(size: 10.5, weight: isCur ? .semibold : .regular))
                                                 .foregroundColor(isCur ? accent : .primary)
                                                 .lineLimit(1)
@@ -1292,7 +1292,7 @@ struct ColorProfileGuidePopoverView: View {
                                                 Image(systemName: isCur ? "checkmark.circle.fill" : "circle")
                                                     .font(.system(size: 10, weight: .semibold))
                                                     .foregroundColor(isCur ? accent : .secondary.opacity(0.45))
-                                                Text(profile.name)
+                                                Text(lang.localizeSystemName(profile.name))
                                                     .font(.system(size: 10.5, weight: isCur ? .semibold : .regular))
                                                     .foregroundColor(isCur ? accent : .primary)
                                                     .lineLimit(1)
@@ -1384,7 +1384,7 @@ struct GlassDisplayCard: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .center, spacing: 6) {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(display.name)
+                    Text(lang.localizeSystemName(display.name))
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundColor(.primary.opacity(0.92))
                         .lineLimit(1)
@@ -1403,7 +1403,7 @@ struct GlassDisplayCard: View {
                             Circle()
                                 .fill(hasExplicitColorSelection ? accent : Color.secondary.opacity(0.5))
                                 .frame(width: 5.5, height: 5.5)
-                            Text(currentReferenceLabel)
+                            Text(lang.localizeSystemName(currentReferenceLabel))
                                 .font(.system(size: 10, weight: .medium))
                                 .foregroundColor(.primary.opacity(0.92))
                                 .lineLimit(1)
@@ -1438,12 +1438,19 @@ struct GlassDisplayCard: View {
                     ),
                     iconName: "sun.max",
                     showPercentage: true,
-                    isDisabled: isBrightnessLocked || isGammaProtected,
-                    disabledHint: isBrightnessLocked
-                        ? lang.t("Seçili referans modunda parlaklık kilitli.", "Brightness is locked in this reference mode.")
-                        : lang.t("Renk koruması aktif (DDC/CI gerekli).", "Color protection is active (DDC/CI required).")
+                    isDisabled: isGammaProtected,
+                    disabledHint: lang.t("Renk koruması aktif (DDC/CI gerekli).", "Color protection is active (DDC/CI required).")
                 ) { newVal in
                     manager.setBrightness(newVal, for: display)
+                }
+                if isBrightnessLocked && display.isBuiltIn {
+                    Text(lang.t(
+                        "Referans modu donanım parlaklığını kilitledi — yazılım kısma aktif.",
+                        "Reference mode locked hardware brightness — software dimming active."
+                    ))
+                    .font(.system(size: 9.5))
+                    .foregroundColor(.secondary)
+                    .padding(.leading, 30)
                 }
             }
 
@@ -1654,7 +1661,10 @@ struct GlassAudioCard: View {
     @ObservedObject var manager: DisplayAutomationManager
 
     private var activeAudioName: String {
-        manager.audioDevices.first(where: { $0.id == manager.activeAudioDeviceID })?.name ?? manager.lang.t("Ses Çıkışı", "Audio Output")
+        if let raw = manager.audioDevices.first(where: { $0.id == manager.activeAudioDeviceID })?.name {
+            return manager.lang.localizeSystemName(raw)
+        }
+        return manager.lang.t("Ses Çıkışı", "Audio Output")
     }
 
     private var volumeIconName: String {
@@ -1683,10 +1693,11 @@ struct GlassAudioCard: View {
                             Button {
                                 manager.selectAudioDevice(device)
                             } label: {
+                                let devLabel = manager.lang.localizeSystemName(device.name)
                                 if device.id == manager.activeAudioDeviceID {
-                                    Label(device.name, systemImage: "checkmark")
+                                    Label(devLabel, systemImage: "checkmark")
                                 } else {
-                                    Text(device.name)
+                                    Text(devLabel)
                                 }
                             }
                         }
@@ -1906,7 +1917,7 @@ struct EyeHealthSettingsTab: View {
                         VStack(alignment: .leading, spacing: 9) {
                             HStack {
                                 VStack(alignment: .leading, spacing: 1) {
-                                    Text(display.name)
+                                    Text(lang.localizeSystemName(display.name))
                                         .font(.subheadline.bold())
                                     Text(display.isBuiltIn ? lang.t("Dahili Ekran", "Built-in Display") : lang.t("Harici Monitör", "External Monitor"))
                                         .font(.caption2)
@@ -2673,13 +2684,13 @@ struct DisplaysSettingsTab: View {
 
                         VStack(alignment: .leading, spacing: 6) {
                             HStack {
-                                Text(display.name)
+                                Text(lang.localizeSystemName(display.name))
                                     .font(.title3.bold())
                                 Spacer()
                                 Button(lang.t("Parlaklığı %75 Yap", "Set Brightness 75%")) {
                                     manager.setBrightness(0.75, for: display)
                                 }
-                                .disabled(manager.brightnessLockedDisplays.contains(display.id) || manager.isSoftwareGammaBlocked(for: display))
+                                .disabled(manager.isSoftwareGammaBlocked(for: display))
                             }
                             Divider()
                             Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 5) {
@@ -2712,9 +2723,9 @@ struct DisplaysSettingsTab: View {
                                 }
                                 GridRow {
                                     Text(lang.t("Aktif görüntü:", "Active profile:")).foregroundColor(.secondary)
-                                    Text(display.supportsReferenceModes
+                                    Text(lang.localizeSystemName(display.supportsReferenceModes
                                          ? (display.activeReferenceMode ?? "-")
-                                         : (display.activeICCProfileName ?? "-"))
+                                         : (display.activeICCProfileName ?? "-")))
                                 }
                             }
                             .font(.callout)
@@ -3122,7 +3133,7 @@ struct TargetPicker: View {
             if !referenceModes.isEmpty {
                 Section(lang.t("Apple Referans Modları", "Apple Reference Modes")) {
                     ForEach(referenceModes, id: \.self) { mode in
-                        Text(mode).tag(ColorTarget(type: .referenceMode, value: mode, displayName: mode))
+                        Text(lang.localizeSystemName(mode)).tag(ColorTarget(type: .referenceMode, value: mode, displayName: mode))
                     }
                 }
             }
@@ -3130,7 +3141,7 @@ struct TargetPicker: View {
             if !iccProfiles.isEmpty {
                 Section(lang.t("ColorSync RGB Profilleri", "ColorSync RGB Profiles")) {
                     ForEach(iccProfiles) { profile in
-                        Text(profile.name).tag(ColorTarget(type: .iccProfile, value: profile.id, displayName: profile.name))
+                        Text(lang.localizeSystemName(profile.name)).tag(ColorTarget(type: .iccProfile, value: profile.id, displayName: profile.name))
                     }
                 }
             }

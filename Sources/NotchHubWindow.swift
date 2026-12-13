@@ -2852,7 +2852,7 @@ struct NotchHubView: View {
                         .font(.system(size: 12))
                         .foregroundColor(.white.opacity(0.78))
                         .frame(width: 18)
-                    Text(disp.name)
+                    Text(lang.localizeSystemName(disp.name))
                         .font(.system(size: 11, weight: .medium))
                         .foregroundColor(.white.opacity(0.75))
                         .lineLimit(1)

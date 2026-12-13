@@ -35,6 +35,38 @@ enum AppLanguage: String, Codable, CaseIterable, Identifiable {
     func t(_ tr: String, _ en: String) -> String {
         self == .tr ? tr : en
     }
+
+    /// macOS donanım, ses aygıtı ve Apple Referans Modu adlarını seçili uygulama diline uyarlar.
+    func localizeSystemName(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return raw }
+        let pairs: [(tr: String, en: String)] = [
+            ("Yerleşik Retina Ekran", "Built-in Retina Display"),
+            ("Yerleşik Ekran", "Built-in Display"),
+            ("MacBook Dahili Ekran", "MacBook Built-in Display"),
+            ("Renkli LCD", "Color LCD"),
+            ("Genel RGB Profili", "Generic RGB Profile"),
+            ("MacBook Pro Hoparlörü", "MacBook Pro Speakers"),
+            ("MacBook Air Hoparlörü", "MacBook Air Speakers"),
+            ("Harici Kulaklık", "External Headphones"),
+            ("Kulaklık", "Headphones"),
+            ("Tasarım ve Baskı (P3-D50)", "Design & Print (P3-D50)"),
+            ("Fotoğrafçılık (P3-D65)", "Photography (P3-D65)"),
+            ("İnternet ve Web (sRGB)", "Internet & Web (sRGB)"),
+            ("Apple XDR Ekran (P3-1600 nit)", "Apple XDR Display (P3-1600 nits)"),
+            ("Apple Ekran (P3-500 nit)", "Apple Display (P3-500 nits)"),
+            ("Dijital Sinema (P3-D65)", "Digital Cinema (P3-D65)"),
+            ("Dijital Sinema (P3-DCI)", "Digital Cinema (P3-DCI)"),
+            ("Değiştirme", "Do Not Change")
+        ]
+        for pair in pairs {
+            if trimmed.caseInsensitiveCompare(pair.tr) == .orderedSame ||
+               trimmed.caseInsensitiveCompare(pair.en) == .orderedSame {
+                return self == .tr ? pair.tr : pair.en
+            }
+        }
+        return raw
+    }
 }
 
 enum AppAccentTheme: String, Codable, CaseIterable, Identifiable {
@@ -721,7 +753,11 @@ final class DisplayAutomationManager: ObservableObject {
         // Hızlı yerel verileri ana iş parçacığında anında güncelle (sıfır disk/IPC beklemesi)
         refreshAudioState()
         for disp in displays where disp.isBuiltIn {
-            if let bVal = BuiltInBrightnessBridge.shared.getBrightness(for: disp.id) {
+            if BrightnessEngine.shared.isBrightnessLocked(for: disp) {
+                if let sw = BrightnessEngine.shared.softwareBrightness(for: disp.id) {
+                    brightnessValues[disp.id] = Double(sw)
+                }
+            } else if let bVal = BuiltInBrightnessBridge.shared.getBrightness(for: disp.id) {
                 brightnessValues[disp.id] = Double(bVal)
             }
         }
@@ -747,11 +783,19 @@ final class DisplayAutomationManager: ObservableObject {
             for disp in currentDisplays {
                 if disp.isBuiltIn {
                     nextModes[disp.id] = .appleNative
-                    if let bVal = BuiltInBrightnessBridge.shared.getBrightness(for: disp.id) {
-                        nextBrightness[disp.id] = Double(bVal)
-                    }
-                    if BrightnessEngine.shared.isBrightnessLocked(for: disp) {
+                    let isLocked = BrightnessEngine.shared.isBrightnessLocked(for: disp)
+                    if isLocked {
                         locked.insert(disp.id)
+                        if let sw = BrightnessEngine.shared.softwareBrightness(for: disp.id) {
+                            nextBrightness[disp.id] = Double(sw)
+                        } else if let bVal = BuiltInBrightnessBridge.shared.getBrightness(for: disp.id) {
+                            nextBrightness[disp.id] = Double(bVal)
+                        }
+                    } else {
+                        BrightnessEngine.shared.clearSoftwareBrightness(for: disp.id)
+                        if let bVal = BuiltInBrightnessBridge.shared.getBrightness(for: disp.id) {
+                            nextBrightness[disp.id] = Double(bVal)
+                        }
                     }
                 } else {
                     let mode = BrightnessEngine.shared.controlMode(
@@ -818,7 +862,6 @@ final class DisplayAutomationManager: ObservableObject {
     }
 
     func setBrightness(_ value: Double, for display: DisplayInfo) {
-        if brightnessLockedDisplays.contains(display.id) { return }
         if isSoftwareGammaBlocked(for: display) { return }
         let snapped = config.menuPrefs.snapSliders ? snapValue(value) : value
         brightnessValues[display.id] = snapped
