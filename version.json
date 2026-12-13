@@ -1,7 +1,7 @@
 {
   "version": "3.0.0",
-  "name": "Monitor Studio",
-  "displayNameTR": "Monitör Stüdyo",
-  "repo": "oerium/Monitor-Studyo",
+  "name": "NotchDisplay",
+  "displayNameTR": "NotchDisplay",
+  "repo": "oerium/NotchDisplay",
   "platforms": ["macos", "windows"]
 }

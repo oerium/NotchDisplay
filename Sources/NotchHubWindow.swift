@@ -116,7 +116,7 @@ final class MediaControllerBridge {
 
     private var getInfoFn: GetInfoFn?
     private var sendCmdFn: SendCmdFn?
-    private let mediaQueue = DispatchQueue(label: "com.monitorstudyo.media", qos: .utility)
+    private let mediaQueue = DispatchQueue(label: "com.notchdisplay.media", qos: .utility)
 
     private init() {
         if let handle = dlopen("/System/Library/PrivateFrameworks/MediaRemote.framework/MediaRemote", RTLD_LAZY) {

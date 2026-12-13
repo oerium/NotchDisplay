@@ -4,7 +4,7 @@ const fs = require('fs');
 const https = require('https');
 const { execFile } = require('child_process');
 
-const GITHUB_REPO = 'oerium/Monitor-Studyo';
+const GITHUB_REPO = 'oerium/NotchDisplay';
 const CREATIVE_PROCESSES = new Set(['afterfx', 'adobe premiere pro']);
 
 const PRESETS = {
@@ -26,9 +26,9 @@ let pollTimer = null;
 
 function getHelperPath() {
   if (app.isPackaged) {
-    return path.join(process.resourcesPath, 'native', 'MonitorStudyoHelper.exe');
+    return path.join(process.resourcesPath, 'native', 'NotchDisplayHelper.exe');
   }
-  return path.join(__dirname, 'native', 'MonitorStudyoHelper.exe');
+  return path.join(__dirname, 'native', 'NotchDisplayHelper.exe');
 }
 
 function getAssetPath(name) {
@@ -131,7 +131,7 @@ function updateEyeRestTimer() {
 function showEyeRestNotification() {
   const isTR = config.language !== 'en';
   new Notification({
-    title: isTR ? 'Monitör Stüdyo — 20-20-20 Göz Dinlendirme' : 'Monitor Studio — 20-20-20 Eye Rest',
+    title: isTR ? 'NotchDisplay — 20-20-20 Göz Dinlendirme' : 'NotchDisplay — 20-20-20 Eye Rest',
     body: isTR
       ? '20 saniye boyunca 6 metre uzağa bakarak gözlerini dinlendir.'
       : 'Look 20 feet (6m) away for 20 seconds to relax your eyes.'
@@ -168,7 +168,7 @@ function createWindow() {
     height: 620,
     minWidth: 720,
     minHeight: 540,
-    title: 'Monitor Studio',
+    title: 'NotchDisplay',
     icon: getAssetPath('AppIcon.ico'),
     backgroundColor: '#111420',
     autoHideMenuBar: true,
@@ -193,7 +193,7 @@ function createTray() {
   const iconPath = getAssetPath('tray-icon.png');
   const icon = fs.existsSync(iconPath) ? nativeImage.createFromPath(iconPath) : nativeImage.createEmpty();
   tray = new Tray(icon);
-  tray.setToolTip('Monitor Studio');
+  tray.setToolTip('NotchDisplay');
   tray.on('click', () => {
     if (!mainWindow) return;
     if (mainWindow.isVisible()) {
@@ -203,7 +203,7 @@ function createTray() {
     }
   });
   const menu = Menu.buildFromTemplate([
-    { label: 'Monitor Studio', click: () => mainWindow?.show() },
+    { label: 'NotchDisplay', click: () => mainWindow?.show() },
     { type: 'separator' },
     {
       label: 'Quit',
@@ -221,7 +221,7 @@ function checkGitHubUpdates() {
   return new Promise((resolve) => {
     const req = https.get(
       `https://api.github.com/repos/${GITHUB_REPO}/releases/latest`,
-      { headers: { 'User-Agent': `MonitorStudyo/${app.getVersion()}` }, timeout: 8000 },
+      { headers: { 'User-Agent': `NotchDisplay/${app.getVersion()}` }, timeout: 8000 },
       (res) => {
         let body = '';
         res.on('data', (chunk) => (body += chunk));

@@ -132,7 +132,7 @@ let purple = NSColor(red: 0.66, green: 0.33, blue: 0.97, alpha: 1.0)
 saveGIF([
     SlideSpec(
         badge: "macOS + Windows  •  v3.0.0",
-        title: "Monitor Studio — Dynamic Notch",
+        title: "NotchDisplay — Dynamic Notch",
         subtitle: "Notch Hub + File Shelf, Eye Health LUT, DDC/CI & Studio Tools",
         cards: [
             ("Dynamic Notch Hub & Drag-Drop Shelf", "Active", 0.92),
@@ -176,7 +176,7 @@ saveGIF([
 saveGIF([
     SlideSpec(
         badge: "macOS + Windows  •  v3.0.0",
-        title: "Monitör Stüdyo — Dinamik Çentik",
+        title: "NotchDisplay — Dinamik Çentik",
         subtitle: "Çentik Merkezi + Dosya Rafı, Göz Sağlığı, DDC/CI & Stüdyo Araçları",
         cards: [
             ("Dinamik Çentik & Sürükle-Bırak Dosya Rafı", "Aktif", 0.92),

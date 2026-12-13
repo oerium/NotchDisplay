@@ -4,7 +4,7 @@ import SwiftUI
 // MARK: - Main Entry Point
 
 @main
-struct MonitorStudyoMain {
+struct NotchDisplayMain {
     static func main() {
         if CommandLine.arguments.contains("--list") {
             runCLIDiagnostics()
@@ -87,7 +87,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         MediaKeyEngine.shared.start()
 
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        item.autosaveName = "com.monitorstudyo.statusitem"
+        item.autosaveName = "com.notchdisplay.statusitem"
         item.isVisible = true
         if let button = item.button {
             button.image = makePrismMenuBarImage()
@@ -2013,7 +2013,7 @@ struct DisplaysSettingsTab: View {
 
 final class CrashFeedbackManager: ObservableObject {
     static let shared = CrashFeedbackManager()
-    static let githubRepo = "oerium/Monitor-Studyo"
+    static let githubRepo = "oerium/NotchDisplay"
     static let appDisplayName = "NotchDisplay"
     static let maxLogBytes: UInt64 = 1_500_000
 
@@ -2022,13 +2022,13 @@ final class CrashFeedbackManager: ObservableObject {
     @Published var appLogPreview: String = ""
     @Published var systemCrashFiles: [String] = []
 
-    private let queue = DispatchQueue(label: "com.monitorstudyo.crashlogger", qos: .utility)
+    private let queue = DispatchQueue(label: "com.notchdisplay.crashlogger", qos: .utility)
     private var installed = false
 
     var logsDirectory: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? FileManager.default.temporaryDirectory
-        return base.appendingPathComponent("MonitorStudyo", isDirectory: true)
+        return base.appendingPathComponent("NotchDisplay", isDirectory: true)
             .appendingPathComponent("logs", isDirectory: true)
     }
 
@@ -2206,8 +2206,7 @@ final class CrashFeedbackManager: ObservableObject {
         guard let files = try? FileManager.default.contentsOfDirectory(atPath: diagURL.path) else { return [] }
         return files.filter {
             let lower = $0.lowercased()
-            return (lower.contains("notchdisplay") || lower.contains("monitorstudyo") || lower.contains("monitor_studyo"))
-                && (lower.hasSuffix(".ips") || lower.hasSuffix(".crash"))
+            return lower.contains("notchdisplay") && (lower.hasSuffix(".ips") || lower.hasSuffix(".crash"))
         }.sorted().suffix(5).map { String($0) }
     }
 

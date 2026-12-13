@@ -12,7 +12,7 @@
 
 ## NotchDisplay Nedir?
 
-NotchDisplay *(eski adıyla Monitör Stüdyo)*, macOS için geliştirilmiş **Dinamik Çentik Merkezi** ile hem macOS hem Windows için **Göz Sağlığı ve Donanım Ekran Kontrolü**nü tek hafif uygulamada birleştirir:
+NotchDisplay, macOS için geliştirilmiş **Dinamik Çentik Merkezi** ile hem macOS hem Windows için **Göz Sağlığı ve Donanım Ekran Kontrolü**nü tek hafif uygulamada birleştirir:
 
 - **Dinamik Çentik Merkezi (macOS)**: İmleci üst-orta çentiğe götürdüğünde (veya ekranın üstüne dosya sürüklediğinde) akıcı animasyonla açılır, çift ekran kurulumlarında aktif ekranı otomatik takip eder ve pencere değiştirmeden **Medya**, **Takvim**, **Dosya Rafı + AirDrop** ve **Ekran & Göz** kontrollerine anında erişim sağlar.
 - **Göz Sağlığı Beyaz Kısma (macOS + Windows)**: **4 aşamalı monotonik GPU LUT** ile koyu arayüzlere dokunmadan yalnızca göz alan parlak beyazları yumuşatır, S-eğrisiyle metin netliğini artırır ve **Adobe After Effects** veya **Adobe Premiere Pro** öne geldiğinde otomatik olarak duraklatılır.
@@ -21,7 +21,7 @@ NotchDisplay *(eski adıyla Monitör Stüdyo)*, macOS için geliştirilmiş **Di
 ## Ayrıntılı Kullanım Rehberi
 
 <p align="center">
-  <img src="docs/kurulum/usage-tr.gif" alt="Monitör Stüdyo Nasıl Kullanılır" width="760" />
+  <img src="docs/kurulum/usage-tr.gif" alt="NotchDisplay Nasıl Kullanılır" width="760" />
 </p>
 
 ### 1. Evrensel Medya ve Video Kapak Kontrolü (macOS Çentik)
@@ -104,7 +104,7 @@ NotchDisplay *(eski adıyla Monitör Stüdyo)*, macOS için geliştirilmiş **Di
   <img src="docs/kurulum/windows-install-tr.svg" alt="Windows Kurulumu" width="760" />
 </p>
 
-1. **Releases** bölümünden **`MonitorStudyo-Setup-v3.0.0.exe`** (kurulumlu) veya **`MonitorStudyo-Portable-v3.0.0.exe`** (kurulumsuz taşınabilir) dosyasını indirin.
+1. **Releases** bölümünden **`NotchDisplay-Setup-v3.0.0.exe`** (kurulumlu) veya **`NotchDisplay-Portable-v3.0.0.exe`** (kurulumsuz taşınabilir) dosyasını indirin.
 2. Windows SmartScreen uyarısı çıkarsa **Ek bilgi → Yine de çalıştır** seçeneğini kullanın.
 3. Uygulama sistem tepsisinde hafifçe çalışır ve çıkışta ekran gamasını otomatik sıfırlar.
 
@@ -117,7 +117,7 @@ NotchDisplay *(eski adıyla Monitör Stüdyo)*, macOS için geliştirilmiş **Di
 
 ### Windows
 ```powershell
-& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /optimize+ /target:exe /out:windows\native\MonitorStudyoHelper.exe windows\native\MonitorStudyoHelper.cs
+& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /optimize+ /target:exe /out:windows\native\NotchDisplayHelper.exe windows\native\NotchDisplayHelper.cs
 cd windows
 npm install
 npm run build:win

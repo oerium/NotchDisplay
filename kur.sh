@@ -27,7 +27,7 @@ cat > "$APP_LOCAL/Contents/Info.plist" <<EOF
     <key>CFBundleIconFile</key>
     <string>AppIcon</string>
     <key>CFBundleIdentifier</key>
-    <string>com.monitorstudyo.app</string>
+    <string>com.notchdisplay.app</string>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>
@@ -77,9 +77,8 @@ swiftc -O -parse-as-library \
 codesign --force --deep --sign - "$APP_LOCAL"
 codesign --verify --deep --strict --verbose "$APP_LOCAL"
 
-pkill -x MonitorStudyo 2>/dev/null || true
 pkill -x NotchDisplay 2>/dev/null || true
-rm -rf "/Applications/Monitör Stüdyo.app" "$APP_DEST"
+rm -rf "$APP_DEST"
 cp -R "$APP_LOCAL" "$APP_DEST"
 
 rm -f "$DIR/NotchDisplay-v3.0-macOS.zip"

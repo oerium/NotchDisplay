@@ -12,7 +12,7 @@
 
 ## What Is NotchDisplay?
 
-NotchDisplay *(formerly Monitor Studio)* combines a **Dynamic Notch Hub** for macOS with a **cross-platform Eye-Comfort & Hardware Display Controller** for both macOS and Windows:
+NotchDisplay combines a **Dynamic Notch Hub** for macOS with a **cross-platform Eye-Comfort & Hardware Display Controller** for both macOS and Windows:
 
 - **Dynamic Notch Control Center (macOS)**: Smoothly expands when you hover over the top-center notch (or drag files to the top edge), automatically follows your active display on multi-monitor setups, and gives instant access to **Media**, **Calendar**, **File Shelf + AirDrop**, and **Display & Eye Health** without switching windows.
 - **Eye-Comfort White Dimming (macOS + Windows)**: Uses a **4-stage monotonic GPU LUT** to soften harsh white pages while keeping dark interfaces untouched and boosting text clarity via an S-curve — automatically pausing whenever **Adobe After Effects** or **Adobe Premiere Pro** is active.
@@ -21,7 +21,7 @@ NotchDisplay *(formerly Monitor Studio)* combines a **Dynamic Notch Hub** for ma
 ## Detailed Usage Guide
 
 <p align="center">
-  <img src="docs/kurulum/usage-en.gif" alt="How to Use Monitor Studio" width="760" />
+  <img src="docs/kurulum/usage-en.gif" alt="How to Use NotchDisplay" width="760" />
 </p>
 
 ### 1. Universal Media & Video Artwork Controls (macOS Notch)
@@ -104,9 +104,9 @@ NotchDisplay *(formerly Monitor Studio)* combines a **Dynamic Notch Hub** for ma
   <img src="docs/kurulum/windows-install.svg" alt="Windows Installation" width="760" />
 </p>
 
-1. Download **`MonitorStudyo-Setup-v3.0.0.exe`** (installer) or **`MonitorStudyo-Portable-v3.0.0.exe`** (portable, no installation) from the **Releases** section.
+1. Download **`NotchDisplay-Setup-v3.0.0.exe`** (installer) or **`NotchDisplay-Portable-v3.0.0.exe`** (portable, no installation) from the **Releases** section.
 2. If Windows SmartScreen prompts on first run, click **More info → Run anyway**.
-3. Monitor Studio runs quietly in your System Tray and restores linear gamma automatically on exit.
+3. NotchDisplay runs quietly in your System Tray and restores linear gamma automatically on exit.
 
 ## Build from Source
 
@@ -117,7 +117,7 @@ NotchDisplay *(formerly Monitor Studio)* combines a **Dynamic Notch Hub** for ma
 
 ### Windows
 ```powershell
-& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /optimize+ /target:exe /out:windows\native\MonitorStudyoHelper.exe windows\native\MonitorStudyoHelper.cs
+& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /optimize+ /target:exe /out:windows\native\NotchDisplayHelper.exe windows\native\NotchDisplayHelper.cs
 cd windows
 npm install
 npm run build:win
@@ -125,7 +125,7 @@ npm run build:win
 
 ## Privacy & Security
 
-- **Local-First & Zero Telemetry**: Zero analytics, zero tracking, zero accounts. All settings, monitor rules, and preferences stay strictly on your device. (When displaying thumbnails for active web videos or songs in the macOS Notch Media tab, Monitor Studio fetches public cover artwork metadata directly from oEmbed/iTunes/OpenGraph endpoints.)
+- **Local-First & Zero Telemetry**: Zero analytics, zero tracking, zero accounts. All settings, monitor rules, and preferences stay strictly on your device. (When displaying thumbnails for active web videos or songs in the macOS Notch Media tab, NotchDisplay fetches public cover artwork metadata directly from oEmbed/iTunes/OpenGraph endpoints.)
 - **Strict Sandboxing**: Windows Electron runs with `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`, zero local HTTP ports, and argument-array native execution (`execFile`).
 - **Color Accuracy Protection**: macOS validates ICC headers (ISO 15076-1) to allow only 3-channel RGB display profiles.
 

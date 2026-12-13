@@ -497,7 +497,7 @@ final class DisplayAutomationManager: ObservableObject {
 
     private var configURL: URL {
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-        let dir = appSupport.appendingPathComponent("MonitorStudyo", isDirectory: true)
+        let dir = appSupport.appendingPathComponent("NotchDisplay", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let target = dir.appendingPathComponent("config.json")
         let legacy = appSupport.appendingPathComponent("RefSwitch/config.json")
@@ -510,7 +510,7 @@ final class DisplayAutomationManager: ObservableObject {
 
     private var launchAgentURL: URL {
         let lib = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask).first!
-        return lib.appendingPathComponent("LaunchAgents/com.monitorstudyo.app.plist")
+        return lib.appendingPathComponent("LaunchAgents/com.notchdisplay.app.plist")
     }
 
     private init() {
@@ -535,7 +535,7 @@ final class DisplayAutomationManager: ObservableObject {
     }
 
     private var saveWorkItem: DispatchWorkItem?
-    private let ioQueue = DispatchQueue(label: "com.monitorstudyo.config.io", qos: .utility)
+    private let ioQueue = DispatchQueue(label: "com.notchdisplay.config.io", qos: .utility)
     private var isHardwareRefreshInFlight = false
 
     func saveConfig() {
@@ -609,7 +609,7 @@ final class DisplayAutomationManager: ObservableObject {
             try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
             let executablePath = Bundle.main.executablePath ?? "/Applications/NotchDisplay.app/Contents/MacOS/NotchDisplay"
             let plist: [String: Any] = [
-                "Label": "com.monitorstudyo.app",
+                "Label": "com.notchdisplay.app",
                 "ProgramArguments": [executablePath],
                 "RunAtLoad": true,
                 "KeepAlive": false

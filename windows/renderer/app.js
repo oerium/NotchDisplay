@@ -1,6 +1,6 @@
 const I18N = {
   tr: {
-    brand: 'Monitör Stüdyo',
+    brand: 'NotchDisplay',
     tabDisplays: 'Ekranlar',
     tabEyeHealth: 'Göz Sağlığı',
     tabStudio: 'Stüdyo',
@@ -45,7 +45,7 @@ const I18N = {
     pausedBanner: ' aktif — renk doğruluğu için Beyaz Kısma geçici olarak duraklatıldı.'
   },
   en: {
-    brand: 'Monitor Studio',
+    brand: 'NotchDisplay',
     tabDisplays: 'Displays',
     tabEyeHealth: 'Eye Health',
     tabStudio: 'Studio',
@@ -164,9 +164,9 @@ function renderDisplays() {
         e.target.nextElementSibling.textContent = `${val}%`;
         const idx = Number(e.target.dataset.idx);
         if (e.target.dataset.ddc === 'brightness') {
-          window.monitorStudyo.setBrightness(idx, val);
+          window.notchDisplay.setBrightness(idx, val);
         } else {
-          window.monitorStudyo.setContrast(idx, val);
+          window.notchDisplay.setContrast(idx, val);
         }
       });
     });
@@ -220,7 +220,7 @@ function renderEyeHealth() {
     chk.addEventListener('change', () => {
       const next = { ...getProfile(d.deviceName), enabled: chk.checked };
       config.profiles[d.deviceName] = next;
-      window.monitorStudyo.applyProfile(d.deviceName, next);
+      window.notchDisplay.applyProfile(d.deviceName, next);
     });
 
     card.querySelectorAll('input[data-field]').forEach((inp) => {
@@ -235,7 +235,7 @@ function renderEyeHealth() {
         else if (field === 'clarity') valEl.textContent = `+${raw}%`;
         else if (field === 'warmth') valEl.textContent = `${raw}`;
         else valEl.textContent = `${raw}%`;
-        window.monitorStudyo.applyProfile(d.deviceName, next);
+        window.notchDisplay.applyProfile(d.deviceName, next);
       });
     });
 
@@ -244,10 +244,10 @@ function renderEyeHealth() {
 }
 
 async function init() {
-  const info = await window.monitorStudyo.getAppInfo();
+  const info = await window.notchDisplay.getAppInfo();
   document.getElementById('versionPill').textContent = `v${info.version}`;
-  config = await window.monitorStudyo.getConfig();
-  displays = await window.monitorStudyo.getDisplays();
+  config = await window.notchDisplay.getConfig();
+  displays = await window.notchDisplay.getDisplays();
 
   document.getElementById('selLanguage').value = config.language || 'tr';
   document.getElementById('chkLaunchAtLogin').checked = Boolean(config.launchAtLogin);
@@ -259,7 +259,7 @@ async function init() {
   renderDisplays();
   renderEyeHealth();
 
-  window.monitorStudyo.onPauseStateChanged(({ paused, appName }) => {
+  window.notchDisplay.onPauseStateChanged(({ paused, appName }) => {
     updatePauseBanner(paused, appName);
   });
 
@@ -273,54 +273,54 @@ async function init() {
   });
 
   document.getElementById('btnRefresh').addEventListener('click', async () => {
-    displays = await window.monitorStudyo.getDisplays();
+    displays = await window.notchDisplay.getDisplays();
     renderDisplays();
     renderEyeHealth();
   });
 
   document.getElementById('btnPresetEyeHealth').addEventListener('click', async () => {
-    config = await window.monitorStudyo.applyPresetAll('eyeHealth');
+    config = await window.notchDisplay.applyPresetAll('eyeHealth');
     renderEyeHealth();
   });
 
   document.getElementById('btnPresetNight').addEventListener('click', async () => {
-    config = await window.monitorStudyo.applyPresetAll('nightReading');
+    config = await window.notchDisplay.applyPresetAll('nightReading');
     renderEyeHealth();
   });
 
   document.getElementById('btnDisableAll').addEventListener('click', async () => {
-    config = await window.monitorStudyo.disableDimmingAll();
+    config = await window.notchDisplay.disableDimmingAll();
     renderEyeHealth();
   });
 
   document.getElementById('chkPauseCreative').addEventListener('change', async (e) => {
-    config = await window.monitorStudyo.saveConfig({ pauseInCreativeApps: e.target.checked });
+    config = await window.notchDisplay.saveConfig({ pauseInCreativeApps: e.target.checked });
   });
 
   document.getElementById('chkEyeRest').addEventListener('change', async (e) => {
-    config = await window.monitorStudyo.saveConfig({ eyeRestReminderEnabled: e.target.checked });
+    config = await window.notchDisplay.saveConfig({ eyeRestReminderEnabled: e.target.checked });
   });
 
   document.getElementById('btnTestEyeRest').addEventListener('click', () => {
-    window.monitorStudyo.testEyeRest();
+    window.notchDisplay.testEyeRest();
   });
 
   document.getElementById('selLanguage').addEventListener('change', async (e) => {
-    config = await window.monitorStudyo.saveConfig({ language: e.target.value });
+    config = await window.notchDisplay.saveConfig({ language: e.target.value });
     applyTranslations();
     renderDisplays();
     renderEyeHealth();
   });
 
   document.getElementById('chkLaunchAtLogin').addEventListener('change', async (e) => {
-    config = await window.monitorStudyo.saveConfig({ launchAtLogin: e.target.checked });
+    config = await window.notchDisplay.saveConfig({ launchAtLogin: e.target.checked });
   });
 
   document.getElementById('btnCheckUpdates').addEventListener('click', async () => {
     const status = document.getElementById('updateStatus');
     const dlBtn = document.getElementById('btnDownloadUpdate');
     dlBtn.classList.add('hidden');
-    const res = await window.monitorStudyo.checkUpdates();
+    const res = await window.notchDisplay.checkUpdates();
     if (!res.ok) {
       status.textContent = t('updateError');
     } else if (res.hasUpdate) {
@@ -333,7 +333,7 @@ async function init() {
   });
 
   document.getElementById('btnDownloadUpdate').addEventListener('click', () => {
-    if (latestUrl) window.monitorStudyo.openExternal(latestUrl);
+    if (latestUrl) window.notchDisplay.openExternal(latestUrl);
   });
 
   let pomoSeconds = 25 * 60;
@@ -364,7 +364,7 @@ async function init() {
           pomoSeconds = pomoBreak ? 5 * 60 : 25 * 60;
           btnPomoToggle.textContent = t('start');
           renderPomo();
-          window.monitorStudyo.testEyeRest();
+          window.notchDisplay.testEyeRest();
         }
       }, 1000);
     }

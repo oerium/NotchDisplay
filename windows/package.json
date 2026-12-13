@@ -1,7 +1,7 @@
 {
-  "name": "monitor-studyo",
+  "name": "notchdisplay",
   "version": "3.0.0",
-  "description": "Monitor Studio — Eye-comfort white dimming, clarity curve, hardware DDC/CI brightness & contrast control for Windows",
+  "description": "NotchDisplay — Eye-comfort white dimming, clarity curve, hardware DDC/CI brightness & contrast control for Windows",
   "main": "main.js",
   "author": "Okan Erdağı (oerium)",
   "license": "MIT",
@@ -14,8 +14,8 @@
     "electron-builder": "^25.1.8"
   },
   "build": {
-    "appId": "com.monitorstudyo.app",
-    "productName": "Monitor Studio",
+    "appId": "com.notchdisplay.app",
+    "productName": "NotchDisplay",
     "directories": {
       "output": "dist"
     },
@@ -27,8 +27,8 @@
     ],
     "extraResources": [
       {
-        "from": "native/MonitorStudyoHelper.exe",
-        "to": "native/MonitorStudyoHelper.exe"
+        "from": "native/NotchDisplayHelper.exe",
+        "to": "native/NotchDisplayHelper.exe"
       },
       {
         "from": "../assets/AppIcon.ico",
@@ -55,10 +55,10 @@
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
-      "artifactName": "MonitorStudyo-Setup-v${version}.${ext}"
+      "artifactName": "NotchDisplay-Setup-v${version}.${ext}"
     },
     "portable": {
-      "artifactName": "MonitorStudyo-Portable-v${version}.${ext}"
+      "artifactName": "NotchDisplay-Portable-v${version}.${ext}"
     }
   }
 }

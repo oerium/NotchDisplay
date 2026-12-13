@@ -1,6 +1,6 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
-contextBridge.exposeInMainWorld('monitorStudyo', {
+contextBridge.exposeInMainWorld('notchDisplay', {
   getAppInfo: () => ipcRenderer.invoke('get-app-info'),
   getDisplays: () => ipcRenderer.invoke('get-displays'),
   getConfig: () => ipcRenderer.invoke('get-config'),

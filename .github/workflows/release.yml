@@ -50,7 +50,7 @@ jobs:
               <key>CFBundleIconFile</key>
               <string>AppIcon</string>
               <key>CFBundleIdentifier</key>
-              <string>com.monitorstudyo.app</string>
+              <string>com.notchdisplay.app</string>
               <key>CFBundleInfoDictionaryVersion</key>
               <string>6.0</string>
               <key>CFBundleName</key>
@@ -119,7 +119,7 @@ jobs:
         shell: pwsh
         run: |
           $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
-          & $csc /nologo /optimize+ /target:exe /out:windows\native\MonitorStudyoHelper.exe windows\native\MonitorStudyoHelper.cs
+          & $csc /nologo /optimize+ /target:exe /out:windows\native\NotchDisplayHelper.exe windows\native\NotchDisplayHelper.cs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Install dependencies and build Windows packages
@@ -134,8 +134,8 @@ jobs:
         with:
           name: windows-artifacts
           path: |
-            windows/dist/MonitorStudyo-Setup-*.exe
-            windows/dist/MonitorStudyo-Portable-*.exe
+            windows/dist/NotchDisplay-Setup-*.exe
+            windows/dist/NotchDisplay-Portable-*.exe
 
   release:
     name: Publish GitHub Release
