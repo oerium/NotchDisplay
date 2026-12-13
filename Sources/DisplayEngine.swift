@@ -1,0 +1,447 @@
+import Cocoa
+import CoreGraphics
+import ColorSync
+import Foundation
+
+// MARK: - Data Models
+
+struct DisplayInfo: Identifiable, Hashable {
+    let id: CGDirectDisplayID
+    let uniqueKey: String
+    let name: String
+    let isBuiltIn: Bool
+    let logicalWidth: Int
+    let logicalHeight: Int
+    let pixelWidth: Int
+    let pixelHeight: Int
+    let refreshRateHz: Int
+    let isHiDPI: Bool
+    let supportsReferenceModes: Bool
+    let availableReferenceModes: [String]
+    let activeReferenceMode: String?
+    let activeICCProfileName: String?
+
+    var resolutionSummary: String {
+        if isHiDPI {
+            return "\(logicalWidth)×\(logicalHeight) (\(pixelWidth)×\(pixelHeight) HiDPI)"
+        }
+        return "\(pixelWidth)×\(pixelHeight) (1x)"
+    }
+
+    var qualityNote: String? {
+        if !isBuiltIn && refreshRateHz > 0 && refreshRateHz < 50 {
+            return "Yenileme hızı düşük (\(refreshRateHz) Hz) — USB-C/DP kablo veya bağlantı ayarını kontrol edin."
+        }
+        if !isBuiltIn && !isHiDPI && pixelWidth >= 2560 {
+            return "HiDPI (Retina) kapalı — en net yazı ve arayüz için Sistem Ayarları > Ekranlar'dan HiDPI ölçek seçin."
+        }
+        return nil
+    }
+}
+
+struct ICCProfileInfo: Identifiable, Hashable {
+    let id: String
+    let name: String
+    let url: URL
+}
+
+enum ColorTargetType: String, Codable, Hashable {
+    case none
+    case referenceMode
+    case iccProfile
+}
+
+struct ColorTarget: Codable, Hashable {
+    var type: ColorTargetType
+    var value: String
+    var displayName: String
+
+    static let none = ColorTarget(type: .none, value: "", displayName: "Değiştirme")
+}
+
+// MARK: - Private MonitorPanel.framework Bridge (Dynamic, Header-Free, Memory-Safe)
+
+final class MonitorPanelBridge {
+    static let shared = MonitorPanelBridge()
+    private var isLoaded = false
+
+    private typealias SetActivePresetIMP = @convention(c) (AnyObject, Selector, AnyObject) -> ObjCBool
+
+    private init() {
+        let path = "/System/Library/PrivateFrameworks/MonitorPanel.framework"
+        if let bundle = Bundle(path: path) {
+            isLoaded = bundle.load()
+        }
+    }
+
+    func snapshotMPDisplays() -> [CGDirectDisplayID: NSObject] {
+        guard isLoaded,
+              let cls = NSClassFromString("MPDisplayMgr") as? NSObject.Type else {
+            return [:]
+        }
+        let mgr = cls.init()
+        guard mgr.responds(to: NSSelectorFromString("displays")),
+              let list = mgr.value(forKey: "displays") as? [NSObject] else {
+            return [:]
+        }
+        var map: [CGDirectDisplayID: NSObject] = [:]
+        for disp in list {
+            if disp.responds(to: NSSelectorFromString("displayID")),
+               let num = disp.value(forKey: "displayID") as? NSNumber {
+                map[num.uint32Value] = disp
+            }
+        }
+        return map
+    }
+
+    func supportsReferenceModes(mpDisplay: NSObject?) -> Bool {
+        guard let disp = mpDisplay,
+              disp.responds(to: NSSelectorFromString("hasPresets")),
+              let has = disp.value(forKey: "hasPresets") as? NSNumber else {
+            return false
+        }
+        return has.boolValue
+    }
+
+    func availableReferenceModes(mpDisplay: NSObject?) -> [String] {
+        guard let disp = mpDisplay,
+              disp.responds(to: NSSelectorFromString("presets")),
+              let presets = disp.value(forKey: "presets") as? [NSObject] else {
+            return []
+        }
+        var names: [String] = []
+        for preset in presets {
+            if preset.responds(to: NSSelectorFromString("isValid")),
+               let valid = preset.value(forKey: "isValid") as? NSNumber,
+               !valid.boolValue {
+                continue
+            }
+            if preset.responds(to: NSSelectorFromString("presetName")),
+               let name = preset.value(forKey: "presetName") as? String,
+               !name.isEmpty {
+                names.append(name)
+            }
+        }
+        return names
+    }
+
+    func activeReferenceMode(mpDisplay: NSObject?) -> String? {
+        guard let disp = mpDisplay,
+              disp.responds(to: NSSelectorFromString("activePreset")),
+              let active = disp.value(forKey: "activePreset") as? NSObject,
+              active.responds(to: NSSelectorFromString("presetName")) else {
+            return nil
+        }
+        return active.value(forKey: "presetName") as? String
+    }
+
+    func displayName(mpDisplay: NSObject?) -> String? {
+        guard let disp = mpDisplay,
+              disp.responds(to: NSSelectorFromString("displayName")) else {
+            return nil
+        }
+        return disp.value(forKey: "displayName") as? String
+    }
+
+    @discardableResult
+    func setReferenceMode(named targetName: String, for displayID: CGDirectDisplayID) -> Bool {
+        guard let disp = snapshotMPDisplays()[displayID],
+              disp.responds(to: NSSelectorFromString("presets")),
+              let presets = disp.value(forKey: "presets") as? [NSObject] else {
+            return false
+        }
+
+        guard let match = presets.first(where: { preset in
+            guard preset.responds(to: NSSelectorFromString("presetName")),
+                  let name = preset.value(forKey: "presetName") as? String else {
+                return false
+            }
+            return name == targetName
+        }) else {
+            return false
+        }
+
+        let sel = NSSelectorFromString("setActivePreset:")
+        guard disp.responds(to: sel), let imp = disp.method(for: sel) else {
+            return false
+        }
+        let fn = unsafeBitCast(imp, to: SetActivePresetIMP.self)
+        let success = fn(disp, sel, match).boolValue
+
+        DistributedNotificationCenter.default().post(
+            name: NSNotification.Name("com.apple.ControlCenter.DisplayChanged"),
+            object: nil
+        )
+        return success
+    }
+}
+
+// MARK: - Night Shift Control (CoreBrightness.framework via Safe IMP)
+
+final class NightShiftBridge {
+    static let shared = NightShiftBridge()
+    private var client: NSObject?
+
+    private typealias SetEnabledIMP = @convention(c) (AnyObject, Selector, ObjCBool) -> ObjCBool
+
+    private init() {
+        let path = "/System/Library/PrivateFrameworks/CoreBrightness.framework"
+        if let bundle = Bundle(path: path), bundle.load(),
+           let cls = NSClassFromString("CBBlueLightClient") as? NSObject.Type {
+            client = cls.init()
+        }
+    }
+
+    var isAvailable: Bool {
+        client != nil
+    }
+
+    @discardableResult
+    func setEnabled(_ enabled: Bool) -> Bool {
+        guard let client = client else { return false }
+        let sel = NSSelectorFromString("setEnabled:")
+        guard client.responds(to: sel), let imp = client.method(for: sel) else {
+            return false
+        }
+        let fn = unsafeBitCast(imp, to: SetEnabledIMP.self)
+        return fn(client, sel, ObjCBool(enabled)).boolValue
+    }
+}
+
+// MARK: - Public ColorSync ICC Profile Controller (Strict RGB Display Validation)
+
+final class ColorSyncBridge {
+    static let shared = ColorSyncBridge()
+    private let cacheLock = NSLock()
+    private var cachedProfiles: [ICCProfileInfo]? = nil
+    private init() {}
+
+    /// Yalnızca macOS WindowServer için güvenli, 3 kanallı RGB monitör/renk uzayı ICC profillerini kabul eder.
+    /// GRAY, CMYK, Lab, XYZ veya yazıcı (prtr) profillerini kesinlikle reddeder.
+    func isSafeRGBDisplayProfile(at url: URL) -> Bool {
+        return validatedRGBProfileName(at: url) != nil
+    }
+
+    private func validatedRGBProfileName(at url: URL) -> String? {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? handle.close() }
+        guard let header = try? handle.read(upToCount: 24), header.count >= 20 else {
+            return nil
+        }
+
+        let profileClass = String(bytes: header[12..<16], encoding: .ascii)
+        let colorSpace = String(bytes: header[16..<20], encoding: .ascii)
+
+        let allowedClasses: Set<String> = ["mntr", "spac"]
+        guard let cls = profileClass, allowedClasses.contains(cls), colorSpace == "RGB " else {
+            return nil
+        }
+
+        var unmanagedError: Unmanaged<CFError>?
+        guard let profile = ColorSyncProfileCreateWithURL(url as CFURL, &unmanagedError)?.takeRetainedValue() else {
+            return nil
+        }
+        let desc = ColorSyncProfileCopyDescriptionString(profile)?.takeRetainedValue() as String?
+        return (desc?.isEmpty == false ? desc : nil) ?? url.deletingPathExtension().lastPathComponent
+    }
+
+    func installedICCProfiles(forceRefresh: Bool = false) -> [ICCProfileInfo] {
+        if !forceRefresh {
+            cacheLock.lock()
+            let hit = cachedProfiles
+            cacheLock.unlock()
+            if let hit = hit { return hit }
+        }
+
+        let searchPaths = [
+            "/System/Library/ColorSync/Profiles",
+            "/Library/ColorSync/Profiles",
+            (NSHomeDirectory() as NSString).appendingPathComponent("Library/ColorSync/Profiles")
+        ]
+
+        var results: [ICCProfileInfo] = []
+        var seenPaths = Set<String>()
+        let fm = FileManager.default
+
+        for basePath in searchPaths {
+            let baseURL = URL(fileURLWithPath: basePath)
+            guard let enumerator = fm.enumerator(
+                at: baseURL,
+                includingPropertiesForKeys: [.isRegularFileKey],
+                options: [.skipsHiddenFiles]
+            ) else { continue }
+
+            for case let fileURL as URL in enumerator {
+                let ext = fileURL.pathExtension.lowercased()
+                guard ext == "icc" || ext == "icm" else { continue }
+                let canonical = fileURL.standardizedFileURL.path
+                guard !seenPaths.contains(canonical) else { continue }
+
+                guard let profileName = validatedRGBProfileName(at: fileURL) else { continue }
+                seenPaths.insert(canonical)
+                results.append(ICCProfileInfo(id: canonical, name: profileName, url: fileURL))
+            }
+        }
+
+        let sorted = results.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        cacheLock.lock()
+        cachedProfiles = sorted
+        cacheLock.unlock()
+        return sorted
+    }
+
+    private func readProfileDescription(at url: URL) -> String? {
+        var unmanagedError: Unmanaged<CFError>?
+        guard let profile = ColorSyncProfileCreateWithURL(url as CFURL, &unmanagedError)?.takeRetainedValue() else {
+            return nil
+        }
+        return ColorSyncProfileCopyDescriptionString(profile)?.takeRetainedValue() as String?
+    }
+
+    func activeICCProfileName(for displayID: CGDirectDisplayID) -> String? {
+        guard let uuid = CGDisplayCreateUUIDFromDisplayID(displayID)?.takeRetainedValue() else {
+            return nil
+        }
+        let deviceClass = kColorSyncDisplayDeviceClass.takeUnretainedValue()
+        guard let info = ColorSyncDeviceCopyDeviceInfo(deviceClass, uuid)?.takeRetainedValue() as? [String: Any] else {
+            return nil
+        }
+
+        let customKey = kColorSyncCustomProfiles.takeUnretainedValue() as String
+        let factoryKey = kColorSyncFactoryProfiles.takeUnretainedValue() as String
+        let defaultScope = kColorSyncDeviceDefaultProfileID.takeUnretainedValue() as String
+
+        if let customProfiles = info[customKey] as? [String: Any],
+           let url = customProfiles[defaultScope] as? URL {
+            return readProfileDescription(at: url) ?? url.deletingPathExtension().lastPathComponent
+        }
+
+        if let factoryProfiles = info[factoryKey] as? [String: Any],
+           let defaultDict = factoryProfiles[defaultScope] as? [String: Any],
+           let url = defaultDict[kColorSyncDeviceProfileURL.takeUnretainedValue() as String] as? URL {
+            return readProfileDescription(at: url) ?? url.deletingPathExtension().lastPathComponent
+        }
+
+        return nil
+    }
+
+    @discardableResult
+    func setICCProfile(at path: String, for displayID: CGDirectDisplayID) -> Bool {
+        let url = URL(fileURLWithPath: path)
+        guard FileManager.default.fileExists(atPath: path),
+              isSafeRGBDisplayProfile(at: url) else {
+            return false
+        }
+        guard let uuid = CGDisplayCreateUUIDFromDisplayID(displayID)?.takeRetainedValue() else {
+            return false
+        }
+        let deviceClass = kColorSyncDisplayDeviceClass.takeUnretainedValue()
+        let scope = kColorSyncDeviceDefaultProfileID.takeUnretainedValue()
+        let dict: CFDictionary = [scope: url as CFURL] as CFDictionary
+        return ColorSyncDeviceSetCustomProfiles(deviceClass, uuid, dict)
+    }
+}
+
+// MARK: - Display Discovery & Image Quality Inspector
+
+final class DisplayEngine {
+    static let shared = DisplayEngine()
+    private init() {}
+
+    func connectedDisplays() -> [DisplayInfo] {
+        var displayCount: UInt32 = 0
+        guard CGGetOnlineDisplayList(0, nil, &displayCount) == .success, displayCount > 0 else {
+            return []
+        }
+
+        var ids = [CGDirectDisplayID](repeating: 0, count: Int(displayCount))
+        guard CGGetOnlineDisplayList(displayCount, &ids, &displayCount) == .success else {
+            return []
+        }
+
+        // MPDisplayMgr anlık görüntüsünü tek seferde al (WindowServer IPC yükünü en aza indir)
+        let mpMap = MonitorPanelBridge.shared.snapshotMPDisplays()
+
+        let screensByID: [CGDirectDisplayID: NSScreen] = Dictionary(
+            uniqueKeysWithValues: NSScreen.screens.compactMap { screen in
+                guard let num = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber else {
+                    return nil
+                }
+                return (num.uint32Value, screen)
+            }
+        )
+
+        return ids.compactMap { id in
+            let isBuiltIn = CGDisplayIsBuiltin(id) != 0
+            let vendor = CGDisplayVendorNumber(id)
+            let model = CGDisplayModelNumber(id)
+            let serial = CGDisplaySerialNumber(id)
+
+            let uniqueKey: String
+            if isBuiltIn {
+                uniqueKey = "BUILTIN-\(vendor)-\(model)"
+            } else if serial != 0 {
+                uniqueKey = "EXT-\(vendor)-\(model)-\(serial)"
+            } else if let uuid = CGDisplayCreateUUIDFromDisplayID(id)?.takeRetainedValue(),
+                      let uuidStr = CFUUIDCreateString(nil, uuid) as String? {
+                uniqueKey = "EXT-\(vendor)-\(model)-\(uuidStr)"
+            } else {
+                uniqueKey = "EXT-\(vendor)-\(model)"
+            }
+
+            let mpObj = mpMap[id]
+            let screenName = screensByID[id]?.localizedName
+                ?? MonitorPanelBridge.shared.displayName(mpDisplay: mpObj)
+                ?? (isBuiltIn ? "MacBook Dahili Ekran" : "Harici Monitör (\(vendor):\(model))")
+
+            let cgMode = CGDisplayCopyDisplayMode(id)
+            let logicalW = cgMode?.width ?? Int(CGDisplayPixelsWide(id))
+            let logicalH = cgMode?.height ?? Int(CGDisplayPixelsHigh(id))
+            let pixelW = cgMode?.pixelWidth ?? logicalW
+            let pixelH = cgMode?.pixelHeight ?? logicalH
+            let hz = Int((cgMode?.refreshRate ?? 0).rounded())
+            let isHiDPI = (logicalW > 0 && pixelW >= logicalW * 2)
+                || ((screensByID[id]?.backingScaleFactor ?? 1.0) >= 2.0)
+
+            let hasRef = MonitorPanelBridge.shared.supportsReferenceModes(mpDisplay: mpObj)
+            let refModes = hasRef ? MonitorPanelBridge.shared.availableReferenceModes(mpDisplay: mpObj) : []
+            let activeRef = hasRef ? MonitorPanelBridge.shared.activeReferenceMode(mpDisplay: mpObj) : nil
+            let activeICC = ColorSyncBridge.shared.activeICCProfileName(for: id)
+
+            return DisplayInfo(
+                id: id,
+                uniqueKey: uniqueKey,
+                name: screenName,
+                isBuiltIn: isBuiltIn,
+                logicalWidth: logicalW,
+                logicalHeight: logicalH,
+                pixelWidth: pixelW,
+                pixelHeight: pixelH,
+                refreshRateHz: hz,
+                isHiDPI: isHiDPI,
+                supportsReferenceModes: hasRef,
+                availableReferenceModes: refModes,
+                activeReferenceMode: activeRef,
+                activeICCProfileName: activeICC
+            )
+        }
+        .sorted { lhs, rhs in
+            if lhs.isBuiltIn != rhs.isBuiltIn { return lhs.isBuiltIn }
+            return lhs.name < rhs.name
+        }
+    }
+
+    @discardableResult
+    func apply(target: ColorTarget, to displayID: CGDirectDisplayID) -> Bool {
+        switch target.type {
+        case .none:
+            return true
+        case .referenceMode:
+            guard !target.value.isEmpty else { return false }
+            return MonitorPanelBridge.shared.setReferenceMode(named: target.value, for: displayID)
+        case .iccProfile:
+            guard !target.value.isEmpty else { return false }
+            return ColorSyncBridge.shared.setICCProfile(at: target.value, for: displayID)
+        }
+    }
+}

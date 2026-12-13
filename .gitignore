@@ -1,0 +1,21 @@
+# macOS build & local bundles
+.DS_Store
+*.app/
+*.dmg
+*.zip
+*.pkg
+.build/
+
+# Windows / Node build artifacts
+windows/node_modules/
+windows/dist/
+windows/native/*.exe
+*.exe
+*.msi
+*.log
+npm-debug.log*
+
+# IDE / OS junk
+.vscode/
+.idea/
+Thumbs.db

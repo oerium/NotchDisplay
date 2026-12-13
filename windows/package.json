@@ -1,0 +1,64 @@
+{
+  "name": "monitor-studyo",
+  "version": "2.1.0",
+  "description": "Monitor Studio — Eye-comfort white dimming, clarity curve, hardware DDC/CI brightness & contrast control for Windows",
+  "main": "main.js",
+  "author": "Okan Erdağı (oerium)",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "build:win": "electron-builder --win nsis portable --x64"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.monitorstudyo.app",
+    "productName": "Monitor Studio",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "renderer/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "native/MonitorStudyoHelper.exe",
+        "to": "native/MonitorStudyoHelper.exe"
+      },
+      {
+        "from": "../assets/AppIcon.ico",
+        "to": "assets/AppIcon.ico"
+      },
+      {
+        "from": "../assets/tray-icon.png",
+        "to": "assets/tray-icon.png"
+      }
+    ],
+    "win": {
+      "icon": "../assets/AppIcon.ico",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        },
+        {
+          "target": "portable",
+          "arch": ["x64"]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "MonitorStudyo-Setup-v${version}.${ext}"
+    },
+    "portable": {
+      "artifactName": "MonitorStudyo-Portable-v${version}.${ext}"
+    }
+  }
+}

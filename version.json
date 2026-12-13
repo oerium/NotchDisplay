@@ -1,0 +1,7 @@
+{
+  "version": "2.1.0",
+  "name": "Monitor Studio",
+  "displayNameTR": "Monitör Stüdyo",
+  "repo": "oerium/Monitor-Studyo",
+  "platforms": ["macos", "windows"]
+}

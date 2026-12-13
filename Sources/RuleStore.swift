@@ -1,0 +1,893 @@
+import AudioToolbox
+import Cocoa
+import Combine
+import CoreAudio
+import CoreGraphics
+import Foundation
+
+// MARK: - Rule & Settings Models
+
+struct MonitorRule: Identifiable, Codable, Hashable {
+    var id: UUID = UUID()
+    var name: String
+    var monitorKey: String
+    var monitorDisplayName: String
+    var builtInTargetOnConnect: ColorTarget
+    var externalTargetOnConnect: ColorTarget
+    var builtInBrightnessOnConnect: Double? = nil
+    var externalBrightnessOnConnect: Double? = nil
+    var audioOutputUIDOnConnect: String? = nil
+    var audioVolumeOnConnect: Double? = nil
+    var isEnabled: Bool = true
+
+    static let anyExternalKey = "ANY_EXTERNAL"
+}
+
+struct MenuPreferences: Codable {
+    var showDockIcon: Bool = true
+    var showBrightnessSlider: Bool = true
+    var showBuiltInDisplay: Bool = true
+    var showContrastSlider: Bool = true
+    var showVolumeSlider: Bool = true
+    var showReferenceModePicker: Bool = true
+    var showAudioChannelPicker: Bool = true
+    var showPercentage: Bool = false
+    var snapSliders: Bool = false
+
+    enum CodingKeys: String, CodingKey {
+        case showDockIcon, showBrightnessSlider, showBuiltInDisplay,
+             showContrastSlider, showVolumeSlider, showReferenceModePicker,
+             showAudioChannelPicker, showPercentage, snapSliders
+    }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        showDockIcon = try c.decodeIfPresent(Bool.self, forKey: .showDockIcon) ?? true
+        showBrightnessSlider = try c.decodeIfPresent(Bool.self, forKey: .showBrightnessSlider) ?? true
+        showBuiltInDisplay = try c.decodeIfPresent(Bool.self, forKey: .showBuiltInDisplay) ?? true
+        showContrastSlider = try c.decodeIfPresent(Bool.self, forKey: .showContrastSlider) ?? true
+        showVolumeSlider = try c.decodeIfPresent(Bool.self, forKey: .showVolumeSlider) ?? true
+        showReferenceModePicker = try c.decodeIfPresent(Bool.self, forKey: .showReferenceModePicker) ?? true
+        showAudioChannelPicker = try c.decodeIfPresent(Bool.self, forKey: .showAudioChannelPicker) ?? true
+        showPercentage = try c.decodeIfPresent(Bool.self, forKey: .showPercentage) ?? false
+        snapSliders = try c.decodeIfPresent(Bool.self, forKey: .snapSliders) ?? false
+    }
+}
+
+enum WhiteDimmingPreset: String, Codable, CaseIterable, Identifiable {
+    case eyeHealth = "Göz Sağlığı"
+    case nightReading = "Gece / Okuma"
+    case sharp = "Net Beyaz"
+    case paper = "Yumuşak Kağıt"
+    case studio = "Stüdyo"
+    case custom = "Özel"
+
+    var id: String { rawValue }
+
+    var defaultThreshold: Double {
+        switch self {
+        case .eyeHealth: return 0.65
+        case .nightReading: return 0.55
+        case .sharp: return 0.75
+        case .paper: return 0.68
+        case .studio: return 0.70
+        case .custom: return 0.65
+        }
+    }
+
+    var defaultWarmth: Double {
+        switch self {
+        case .eyeHealth: return 0.35
+        case .nightReading: return 0.55
+        case .sharp: return 0.0
+        case .paper: return 0.62
+        case .studio: return 0.0
+        case .custom: return 0.25
+        }
+    }
+
+    var defaultStrength: Double {
+        switch self {
+        case .eyeHealth: return 0.72
+        case .nightReading: return 0.88
+        case .sharp: return 0.55
+        case .paper: return 0.68
+        case .studio: return 0.80
+        case .custom: return 0.72
+        }
+    }
+
+    var defaultOverallDim: Double {
+        switch self {
+        case .eyeHealth: return 0.18
+        case .nightReading: return 0.28
+        case .sharp: return 0.08
+        case .paper: return 0.14
+        case .studio: return 0.12
+        case .custom: return 0.18
+        }
+    }
+
+    var defaultClarity: Double {
+        switch self {
+        case .eyeHealth: return 0.55
+        case .nightReading: return 0.65
+        case .sharp: return 0.50
+        case .paper: return 0.42
+        case .studio: return 0.50
+        case .custom: return 0.55
+        }
+    }
+}
+
+struct WhiteDimmingProfile: Codable, Equatable {
+    var enabled: Bool = false
+    var preset: WhiteDimmingPreset = .eyeHealth
+    var strength: Double = 0.72
+    var overallDim: Double = 0.18
+    var clarity: Double = 0.55
+    var threshold: Double = 0.65
+    var warmth: Double = 0.35
+
+    enum CodingKeys: String, CodingKey {
+        case enabled, preset, strength, overallDim, clarity, threshold, warmth
+    }
+
+    init(
+        enabled: Bool = false,
+        preset: WhiteDimmingPreset = .eyeHealth,
+        strength: Double = 0.72,
+        overallDim: Double = 0.18,
+        clarity: Double = 0.55,
+        threshold: Double = 0.65,
+        warmth: Double = 0.35
+    ) {
+        self.enabled = enabled
+        self.preset = preset
+        self.strength = strength
+        self.overallDim = overallDim
+        self.clarity = clarity
+        self.threshold = threshold
+        self.warmth = warmth
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? false
+        preset = try c.decodeIfPresent(WhiteDimmingPreset.self, forKey: .preset) ?? .eyeHealth
+        strength = try c.decodeIfPresent(Double.self, forKey: .strength) ?? preset.defaultStrength
+        overallDim = try c.decodeIfPresent(Double.self, forKey: .overallDim) ?? preset.defaultOverallDim
+        clarity = try c.decodeIfPresent(Double.self, forKey: .clarity) ?? preset.defaultClarity
+        threshold = try c.decodeIfPresent(Double.self, forKey: .threshold) ?? preset.defaultThreshold
+        warmth = try c.decodeIfPresent(Double.self, forKey: .warmth) ?? preset.defaultWarmth
+    }
+
+    func resolvedParams() -> WhiteDimmingParams {
+        let effThreshold = preset == .custom ? threshold : preset.defaultThreshold
+        let effWarmth = preset == .custom ? warmth : preset.defaultWarmth
+        let effOverall = preset == .custom ? overallDim : preset.defaultOverallDim
+        let effClarity = preset == .custom ? clarity : preset.defaultClarity
+        return WhiteDimmingParams(
+            enabled: enabled,
+            strength: Float(strength),
+            overallDim: Float(effOverall),
+            clarity: Float(effClarity),
+            threshold: Float(effThreshold),
+            warmth: Float(effWarmth)
+        )
+    }
+}
+
+struct AppConfig: Codable {
+    var autoSwitchEnabled: Bool = true
+    var useDDCForExternal: Bool = true
+    /// Tasarımcı / video kurgucu renk koruması: GPU gama tablosunu bozmadan yalnızca donanım parlaklığı kullan.
+    var avoidGammaManipulation: Bool = true
+    /// Harici monitör bağlandığında beyaz dengesini bozan Night Shift'i otomatik kapat.
+    var disableNightShiftOnConnect: Bool = true
+    var builtInTargetOnDisconnect: ColorTarget = .none
+    var audioOutputUIDOnDisconnect: String? = nil
+    var menuPrefs: MenuPreferences = MenuPreferences()
+    var rules: [MonitorRule] = []
+    /// Ekran bazlı Beyaz Kısma profilleri
+    var whiteDimmingProfilesByKey: [String: WhiteDimmingProfile] = [:]
+    /// ⌘+Tab uygulama geçiş ekranında Beyaz Kısma'yı duraklatma (göz yormaması için kapalı)
+    var pauseWhiteDimmingInAppSwitcher: Bool = false
+    /// After Effects ve Premiere Pro aktifken Beyaz Kısma'yı otomatik duraklat (varsayılan açık)
+    var pauseWhiteDimmingInCreativeApps: Bool = true
+    /// 20-20-20 göz dinlendirme hatırlatıcısı (her 20 dakikada bir ekranda nazik HUD uyarısı)
+    var eyeRestReminderEnabled: Bool = false
+
+    enum CodingKeys: String, CodingKey {
+        case autoSwitchEnabled, useDDCForExternal, avoidGammaManipulation,
+             disableNightShiftOnConnect, builtInTargetOnDisconnect,
+             audioOutputUIDOnDisconnect, menuPrefs, rules,
+             whiteDimmingProfilesByKey, pauseWhiteDimmingInAppSwitcher,
+             excludeAdobeVideoApps, eyeRestReminderEnabled,
+             whiteDimmingEnabledByKey, whiteDimmingStrengthByKey
+    }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        autoSwitchEnabled = try c.decodeIfPresent(Bool.self, forKey: .autoSwitchEnabled) ?? true
+        useDDCForExternal = try c.decodeIfPresent(Bool.self, forKey: .useDDCForExternal) ?? true
+        avoidGammaManipulation = try c.decodeIfPresent(Bool.self, forKey: .avoidGammaManipulation) ?? true
+        disableNightShiftOnConnect = try c.decodeIfPresent(Bool.self, forKey: .disableNightShiftOnConnect) ?? true
+        builtInTargetOnDisconnect = try c.decodeIfPresent(ColorTarget.self, forKey: .builtInTargetOnDisconnect) ?? .none
+        audioOutputUIDOnDisconnect = try c.decodeIfPresent(String.self, forKey: .audioOutputUIDOnDisconnect)
+        menuPrefs = try c.decodeIfPresent(MenuPreferences.self, forKey: .menuPrefs) ?? MenuPreferences()
+        rules = try c.decodeIfPresent([MonitorRule].self, forKey: .rules) ?? []
+        pauseWhiteDimmingInAppSwitcher = false
+        pauseWhiteDimmingInCreativeApps = try c.decodeIfPresent(Bool.self, forKey: .excludeAdobeVideoApps) ?? true
+        eyeRestReminderEnabled = try c.decodeIfPresent(Bool.self, forKey: .eyeRestReminderEnabled) ?? false
+
+        if let profiles = try c.decodeIfPresent([String: WhiteDimmingProfile].self, forKey: .whiteDimmingProfilesByKey) {
+            whiteDimmingProfilesByKey = profiles
+        } else {
+            let legacyEnabled = try c.decodeIfPresent([String: Bool].self, forKey: .whiteDimmingEnabledByKey) ?? [:]
+            let legacyStrength = try c.decodeIfPresent([String: Double].self, forKey: .whiteDimmingStrengthByKey) ?? [:]
+            var migrated: [String: WhiteDimmingProfile] = [:]
+            for key in Set(legacyEnabled.keys).union(legacyStrength.keys) {
+                migrated[key] = WhiteDimmingProfile(
+                    enabled: legacyEnabled[key] ?? false,
+                    preset: .sharp,
+                    strength: legacyStrength[key] ?? 0.55,
+                    threshold: WhiteDimmingPreset.sharp.defaultThreshold,
+                    warmth: WhiteDimmingPreset.sharp.defaultWarmth
+                )
+            }
+            whiteDimmingProfilesByKey = migrated
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(autoSwitchEnabled, forKey: .autoSwitchEnabled)
+        try c.encode(useDDCForExternal, forKey: .useDDCForExternal)
+        try c.encode(avoidGammaManipulation, forKey: .avoidGammaManipulation)
+        try c.encode(disableNightShiftOnConnect, forKey: .disableNightShiftOnConnect)
+        try c.encode(builtInTargetOnDisconnect, forKey: .builtInTargetOnDisconnect)
+        try c.encodeIfPresent(audioOutputUIDOnDisconnect, forKey: .audioOutputUIDOnDisconnect)
+        try c.encode(menuPrefs, forKey: .menuPrefs)
+        try c.encode(rules, forKey: .rules)
+        try c.encode(whiteDimmingProfilesByKey, forKey: .whiteDimmingProfilesByKey)
+        try c.encode(pauseWhiteDimmingInAppSwitcher, forKey: .pauseWhiteDimmingInAppSwitcher)
+        try c.encode(pauseWhiteDimmingInCreativeApps, forKey: .excludeAdobeVideoApps)
+        try c.encode(eyeRestReminderEnabled, forKey: .eyeRestReminderEnabled)
+    }
+}
+
+struct ActivityLogEntry: Identifiable {
+    let id = UUID()
+    let timestamp: Date
+    let message: String
+}
+
+// MARK: - CoreGraphics C Callback
+
+private let cgDisplayReconfigCallback: CGDisplayReconfigurationCallBack = { _, flags, userInfo in
+    guard let userInfo = userInfo else { return }
+    if flags.contains(.beginConfigurationFlag) { return }
+
+    let interestingFlags: CGDisplayChangeSummaryFlags = [
+        .addFlag, .removeFlag, .enabledFlag, .disabledFlag, .desktopShapeChangedFlag
+    ]
+    if !flags.intersection(interestingFlags).isEmpty {
+        let manager = Unmanaged<DisplayAutomationManager>.fromOpaque(userInfo).takeUnretainedValue()
+        DispatchQueue.main.async {
+            manager.scheduleReevaluation(reason: "Ekran bağlantısı değişti")
+        }
+    }
+}
+
+// MARK: - Automation & State Manager
+
+final class DisplayAutomationManager: ObservableObject {
+    static let shared = DisplayAutomationManager()
+
+    @Published var displays: [DisplayInfo] = []
+    @Published var iccProfiles: [ICCProfileInfo] = []
+    @Published var brightnessValues: [CGDirectDisplayID: Double] = [:]
+    @Published var contrastValues: [CGDirectDisplayID: Double] = [:]
+    @Published var controlModes: [CGDirectDisplayID: BrightnessControlMode] = [:]
+    @Published var brightnessLockedDisplays: Set<CGDirectDisplayID> = []
+    @Published var nightShiftDisabledByApp: Bool = false
+
+    @Published var audioDevices: [AudioOutputDevice] = []
+    @Published var activeAudioDeviceID: AudioDeviceID = 0
+    @Published var masterVolume: Double = 0.5
+    @Published var isMuted: Bool = false
+
+    @Published var config: AppConfig = AppConfig()
+    @Published var logs: [ActivityLogEntry] = []
+    @Published var launchAtLogin: Bool = false
+    @Published var isWhiteDimmingTemporarilyPaused: Bool = false
+    @Published var pausedAppName: String? = nil
+
+    private var debounceWorkItem: DispatchWorkItem?
+    private var lastAppliedExternalKeys: Set<String> = []
+    private var isCallbackRegistered = false
+    private var isAppSwitcherActive: Bool = false
+    private var isCreativeAppActive: Bool = false
+    private var eyeRestTimer: Timer?
+    private var preMuteVolume: Double = 0.5
+    private let hardwareQueue = DispatchQueue(label: "com.refswitch.hw.refresh", qos: .userInitiated)
+
+    private var configURL: URL {
+        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+        let dir = appSupport.appendingPathComponent("MonitorStudyo", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let target = dir.appendingPathComponent("config.json")
+        let legacy = appSupport.appendingPathComponent("RefSwitch/config.json")
+        if !FileManager.default.fileExists(atPath: target.path),
+           FileManager.default.fileExists(atPath: legacy.path) {
+            try? FileManager.default.copyItem(at: legacy, to: target)
+        }
+        return target
+    }
+
+    private var launchAgentURL: URL {
+        let lib = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask).first!
+        return lib.appendingPathComponent("LaunchAgents/com.monitorstudyo.app.plist")
+    }
+
+    private init() {
+        loadConfig()
+        launchAtLogin = FileManager.default.fileExists(atPath: launchAgentURL.path)
+        refreshHardwareState()
+        startMonitoring()
+    }
+
+    deinit {
+        stopMonitoring()
+    }
+
+    // MARK: - Persistence
+
+    func loadConfig() {
+        guard let data = try? Data(contentsOf: configURL),
+              let decoded = try? JSONDecoder().decode(AppConfig.self, from: data) else {
+            return
+        }
+        config = decoded
+    }
+
+    private var saveWorkItem: DispatchWorkItem?
+    private let ioQueue = DispatchQueue(label: "com.monitorstudyo.config.io", qos: .utility)
+    private var isHardwareRefreshInFlight = false
+
+    func saveConfig() {
+        saveWorkItem?.cancel()
+        let snapshot = config
+        let targetURL = configURL
+        let item = DispatchWorkItem { [weak self] in
+            self?.ioQueue.async {
+                guard let data = try? JSONEncoder().encode(snapshot) else { return }
+                try? data.write(to: targetURL, options: .atomic)
+            }
+        }
+        saveWorkItem = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: item)
+    }
+
+    func flushConfigNow() {
+        saveWorkItem?.cancel()
+        saveWorkItem = nil
+        let snapshot = config
+        let targetURL = configURL
+        ioQueue.sync {
+            guard let data = try? JSONEncoder().encode(snapshot) else { return }
+            try? data.write(to: targetURL, options: .atomic)
+        }
+    }
+
+    func resetAllSettings() {
+        config = AppConfig()
+        saveConfig()
+        syncDockIconVisibility()
+        BrightnessEngine.shared.resetGamma()
+        refreshHardwareState()
+        appendLog("Tüm ayarlar varsayılana sıfırlandı.")
+    }
+
+    func syncDockIconVisibility() {
+        DispatchQueue.main.async {
+            let policy: NSApplication.ActivationPolicy = self.config.menuPrefs.showDockIcon ? .regular : .accessory
+            if NSApp.activationPolicy() != policy {
+                NSApp.setActivationPolicy(policy)
+            }
+        }
+    }
+
+    // MARK: - Launch at Login
+
+    func setLaunchAtLogin(_ enabled: Bool) {
+        launchAtLogin = enabled
+        let fm = FileManager.default
+        let legacyPlist = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask).first!
+            .appendingPathComponent("LaunchAgents/com.refswitch.app.plist")
+        try? fm.removeItem(at: legacyPlist)
+
+        if enabled {
+            let dir = launchAgentURL.deletingLastPathComponent()
+            try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+            let executablePath = Bundle.main.executablePath ?? "/Applications/Monitör Stüdyo.app/Contents/MacOS/MonitorStudyo"
+            let plist: [String: Any] = [
+                "Label": "com.monitorstudyo.app",
+                "ProgramArguments": [executablePath],
+                "RunAtLoad": true,
+                "KeepAlive": false
+            ]
+            if let data = try? PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0) {
+                try? data.write(to: launchAgentURL, options: .atomic)
+                appendLog("Mac açılışında otomatik başlatma açıldı.")
+            }
+        } else {
+            try? fm.removeItem(at: launchAgentURL)
+            appendLog("Mac açılışında otomatik başlatma kapatıldı.")
+        }
+    }
+
+    // MARK: - Hardware Monitoring
+
+    func startMonitoring() {
+        guard !isCallbackRegistered else { return }
+        let pointer = Unmanaged.passUnretained(self).toOpaque()
+        let result = CGDisplayRegisterReconfigurationCallback(cgDisplayReconfigCallback, pointer)
+        if result == .success {
+            isCallbackRegistered = true
+        }
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleScreenParamsChanged),
+            name: NSApplication.didChangeScreenParametersNotification,
+            object: nil
+        )
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self,
+            selector: #selector(handleWorkspaceAppActivated(_:)),
+            name: NSWorkspace.didActivateApplicationNotification,
+            object: nil
+        )
+        evaluateFrontmostApp(NSWorkspace.shared.frontmostApplication)
+        updateEyeRestTimer()
+    }
+
+    func stopMonitoring() {
+        eyeRestTimer?.invalidate()
+        eyeRestTimer = nil
+        if isCallbackRegistered {
+            let pointer = Unmanaged.passUnretained(self).toOpaque()
+            CGDisplayRemoveReconfigurationCallback(cgDisplayReconfigCallback, pointer)
+            isCallbackRegistered = false
+        }
+        NotificationCenter.default.removeObserver(self)
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
+    }
+
+    func updateEyeRestTimer() {
+        eyeRestTimer?.invalidate()
+        eyeRestTimer = nil
+        guard config.eyeRestReminderEnabled else { return }
+        eyeRestTimer = Timer.scheduledTimer(withTimeInterval: 20 * 60, repeats: true) { _ in
+            OSDHUDController.shared.showEyeRestReminder()
+        }
+    }
+
+    @objc private func handleScreenParamsChanged() {
+        scheduleReevaluation(reason: "Ekran yapılandırması güncellendi")
+    }
+
+    @objc private func handleWorkspaceAppActivated(_ notification: Notification) {
+        let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+        evaluateFrontmostApp(app)
+    }
+
+    private func evaluateFrontmostApp(_ app: NSRunningApplication?) {
+        let bid = (app?.bundleIdentifier ?? "").lowercased()
+        let name = (app?.localizedName ?? "").lowercased()
+        let exec = (app?.executableURL?.lastPathComponent ?? "").lowercased()
+        let isAE = bid.contains("aftereffects") || name.contains("after effects") || exec.contains("after effects")
+        let isPR = bid.contains("premierepro") || name.contains("premiere pro") || exec.contains("premiere")
+        let isCreative = isAE || isPR
+        pausedAppName = isAE ? "After Effects" : (isPR ? "Premiere Pro" : nil)
+        if isCreative != isCreativeAppActive {
+            isCreativeAppActive = isCreative
+            updateWhiteDimmingSuspension()
+        }
+    }
+
+    func setAppSwitcherActive(_ active: Bool) {
+        isAppSwitcherActive = active
+    }
+
+    func updateWhiteDimmingSuspension() {
+        let shouldSuspend = config.pauseWhiteDimmingInCreativeApps && isCreativeAppActive
+        if isWhiteDimmingTemporarilyPaused != shouldSuspend {
+            isWhiteDimmingTemporarilyPaused = shouldSuspend
+        }
+        BrightnessEngine.shared.setWhiteDimmingSuspended(shouldSuspend, displayIDs: displays.map { $0.id })
+    }
+
+    func refreshHardwareState() {
+        // Hızlı yerel verileri ana iş parçacığında anında güncelle (sıfır disk/IPC beklemesi)
+        refreshAudioState()
+        for disp in displays where disp.isBuiltIn {
+            if let bVal = BuiltInBrightnessBridge.shared.getBrightness(for: disp.id) {
+                brightnessValues[disp.id] = Double(bVal)
+            }
+        }
+
+        guard !isHardwareRefreshInFlight else { return }
+        isHardwareRefreshInFlight = true
+
+        let useDDC = config.useDDCForExternal
+        let existingContrast = contrastValues
+        let activeAudioID = activeAudioDeviceID
+        let activeAudioNeedsDDC = AudioEngine.shared.getSystemVolumeInstant(for: activeAudioID) == nil
+
+        hardwareQueue.async { [weak self] in
+            let currentDisplays = DisplayEngine.shared.connectedDisplays()
+            let profiles = ColorSyncBridge.shared.installedICCProfiles()
+            BrightnessEngine.shared.refreshDisplays()
+
+            var locked = Set<CGDirectDisplayID>()
+            var nextModes: [CGDirectDisplayID: BrightnessControlMode] = [:]
+            var nextBrightness: [CGDirectDisplayID: Double] = [:]
+            var nextContrast: [CGDirectDisplayID: Double] = [:]
+
+            for disp in currentDisplays {
+                if disp.isBuiltIn {
+                    nextModes[disp.id] = .appleNative
+                    if let bVal = BuiltInBrightnessBridge.shared.getBrightness(for: disp.id) {
+                        nextBrightness[disp.id] = Double(bVal)
+                    }
+                    if BrightnessEngine.shared.isBrightnessLocked(for: disp) {
+                        locked.insert(disp.id)
+                    }
+                } else {
+                    let mode = BrightnessEngine.shared.controlMode(
+                        for: disp,
+                        allDisplays: currentDisplays,
+                        useDDC: useDDC
+                    )
+                    nextModes[disp.id] = mode
+                    nextBrightness[disp.id] = Double(
+                        BrightnessEngine.shared.getBrightness(
+                            for: disp,
+                            allDisplays: currentDisplays,
+                            useDDC: useDDC
+                        )
+                    )
+                    if mode == .ddcHardware {
+                        if let cVal = BrightnessEngine.shared.getContrast(for: disp, allDisplays: currentDisplays) {
+                            nextContrast[disp.id] = Double(cVal)
+                        } else {
+                            nextContrast[disp.id] = existingContrast[disp.id] ?? 0.5
+                        }
+                    }
+                }
+            }
+
+            let ddcVol: Double? = activeAudioNeedsDDC
+                ? AudioEngine.shared.readDDCVolumeBackground().map { Double($0) }
+                : nil
+
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                self.isHardwareRefreshInFlight = false
+                self.displays = currentDisplays
+                self.iccProfiles = profiles
+                self.brightnessLockedDisplays = locked
+                for (id, mode) in nextModes { self.controlModes[id] = mode }
+                for (id, b) in nextBrightness { self.brightnessValues[id] = b }
+                for (id, c) in nextContrast { self.contrastValues[id] = c }
+                if let ddcVol = ddcVol {
+                    self.masterVolume = ddcVol
+                }
+                self.applySavedWhiteDimming(for: currentDisplays)
+            }
+        }
+    }
+
+    func refreshAudioState() {
+        audioDevices = AudioEngine.shared.outputDevices()
+        if let activeID = AudioEngine.shared.defaultOutputDeviceID() {
+            activeAudioDeviceID = activeID
+            if let sysVol = AudioEngine.shared.getSystemVolumeInstant(for: activeID) {
+                masterVolume = Double(sysVol)
+            }
+            isMuted = AudioEngine.shared.isMuted(for: activeID)
+        }
+    }
+
+    // MARK: - Live Controls
+
+    func isSoftwareGammaBlocked(for display: DisplayInfo) -> Bool {
+        guard !display.isBuiltIn else { return false }
+        let mode = controlModes[display.id] ?? .softwareGamma
+        return mode == .softwareGamma && config.avoidGammaManipulation
+    }
+
+    func setBrightness(_ value: Double, for display: DisplayInfo) {
+        if brightnessLockedDisplays.contains(display.id) { return }
+        if isSoftwareGammaBlocked(for: display) { return }
+        let snapped = config.menuPrefs.snapSliders ? snapValue(value) : value
+        brightnessValues[display.id] = snapped
+        BrightnessEngine.shared.setBrightness(
+            Float(snapped),
+            for: display,
+            allDisplays: displays,
+            useDDC: config.useDDCForExternal
+        )
+    }
+
+    func setContrast(_ value: Double, for display: DisplayInfo) {
+        let snapped = config.menuPrefs.snapSliders ? snapValue(value) : value
+        contrastValues[display.id] = snapped
+        BrightnessEngine.shared.setContrast(Float(snapped), for: display, allDisplays: displays)
+    }
+
+    func whiteDimmingProfile(for display: DisplayInfo) -> WhiteDimmingProfile {
+        config.whiteDimmingProfilesByKey[display.uniqueKey] ?? WhiteDimmingProfile()
+    }
+
+    func updateWhiteDimmingProfile(_ profile: WhiteDimmingProfile, for display: DisplayInfo) {
+        config.whiteDimmingProfilesByKey[display.uniqueKey] = profile
+        saveConfig()
+        BrightnessEngine.shared.setWhiteDimming(profile.resolvedParams(), for: display.id)
+        updateWhiteDimmingSuspension()
+    }
+
+    func applySavedWhiteDimming(for currentDisplays: [DisplayInfo]) {
+        for disp in currentDisplays {
+            let profile = whiteDimmingProfile(for: disp)
+            if profile.enabled {
+                BrightnessEngine.shared.setWhiteDimming(profile.resolvedParams(), for: disp.id)
+            }
+        }
+        updateWhiteDimmingSuspension()
+    }
+
+    func applyEyeHealthPresetToAll(_ preset: WhiteDimmingPreset) {
+        let recommended = WhiteDimmingProfile(
+            enabled: true,
+            preset: preset,
+            strength: preset.defaultStrength,
+            overallDim: preset.defaultOverallDim,
+            clarity: preset.defaultClarity,
+            threshold: preset.defaultThreshold,
+            warmth: preset.defaultWarmth
+        )
+        config.pauseWhiteDimmingInAppSwitcher = false
+        config.pauseWhiteDimmingInCreativeApps = true
+        for disp in displays {
+            config.whiteDimmingProfilesByKey[disp.uniqueKey] = recommended
+            BrightnessEngine.shared.setWhiteDimming(recommended.resolvedParams(), for: disp.id)
+        }
+        saveConfig()
+        updateWhiteDimmingSuspension()
+        appendLog("\(preset.rawValue) modu tüm ekranlara uygulandı (After Effects & Premiere Pro hariç).")
+    }
+
+    func applyEyeHealthRecommendedToAll() {
+        applyEyeHealthPresetToAll(.eyeHealth)
+    }
+
+    func disableWhiteDimmingAll() {
+        for disp in displays {
+            var p = whiteDimmingProfile(for: disp)
+            p.enabled = false
+            config.whiteDimmingProfilesByKey[disp.uniqueKey] = p
+            BrightnessEngine.shared.setWhiteDimming(p.resolvedParams(), for: disp.id)
+        }
+        saveConfig()
+        appendLog("Tüm ekranlarda Beyaz Kısma kapatıldı.")
+    }
+
+    func selectAudioDevice(_ device: AudioOutputDevice) {
+        if AudioEngine.shared.setDefaultOutputDevice(id: device.id) {
+            activeAudioDeviceID = device.id
+            if let sysVol = AudioEngine.shared.getSystemVolumeInstant(for: device.id) {
+                masterVolume = Double(sysVol)
+            }
+            isMuted = AudioEngine.shared.isMuted(for: device.id)
+            appendLog("Ses kanalı → \(device.name)")
+        }
+    }
+
+    func setMasterVolume(_ value: Double) {
+        let snapped = config.menuPrefs.snapSliders ? snapValue(value) : value
+        masterVolume = snapped
+        if snapped > 0.005 {
+            preMuteVolume = snapped
+            if isMuted {
+                isMuted = false
+                if activeAudioDeviceID != 0 {
+                    _ = AudioEngine.shared.setMute(false, for: activeAudioDeviceID)
+                }
+            }
+        }
+        guard activeAudioDeviceID != 0 else { return }
+        _ = AudioEngine.shared.setVolume(Float(snapped), for: activeAudioDeviceID)
+    }
+
+    func toggleMute() {
+        guard activeAudioDeviceID != 0 else { return }
+        let nextMute = !isMuted
+        let hasSystemVolume = AudioEngine.shared.getSystemVolumeInstant(for: activeAudioDeviceID) != nil
+
+        if hasSystemVolume {
+            if AudioEngine.shared.setMute(nextMute, for: activeAudioDeviceID) {
+                isMuted = nextMute
+            }
+            return
+        }
+
+        // Harici DDC monitörler (örn. MateView): VCP 0x8D donanım kilidine sokabildiği için
+        // yalnızca DDC ses seviyesini (VCP 0x62) 0'a indirip açarken önceki seviyeyi geri yükle.
+        if nextMute {
+            if masterVolume > 0.01 {
+                preMuteVolume = masterVolume
+            }
+            isMuted = true
+            _ = AudioEngine.shared.setVolume(0.0, for: activeAudioDeviceID)
+        } else {
+            let restore = preMuteVolume > 0.01 ? preMuteVolume : 0.4
+            isMuted = false
+            masterVolume = restore
+            _ = AudioEngine.shared.setVolume(Float(restore), for: activeAudioDeviceID)
+        }
+    }
+
+    func disableNightShiftNow() {
+        if NightShiftBridge.shared.setEnabled(false) {
+            nightShiftDisabledByApp = true
+            appendLog("Renk doğruluğu için Night Shift kapatıldı.")
+        }
+    }
+
+    private func snapValue(_ v: Double) -> Double {
+        let stops: [Double] = [0.0, 0.25, 0.5, 0.75, 1.0]
+        for stop in stops where abs(v - stop) < 0.03 {
+            return stop
+        }
+        return v
+    }
+
+    // MARK: - Automatic Rule Evaluation
+
+    func scheduleReevaluation(reason: String, delay: TimeInterval = 1.5) {
+        debounceWorkItem?.cancel()
+        let item = DispatchWorkItem { [weak self] in
+            self?.evaluateAndApply(force: false, reason: reason)
+        }
+        debounceWorkItem = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: item)
+    }
+
+    func evaluateAndApply(force: Bool, reason: String) {
+        let currentDisplays = DisplayEngine.shared.connectedDisplays()
+        displays = currentDisplays
+
+        let externalDisplays = currentDisplays.filter { !$0.isBuiltIn }
+        let builtInDisplay = currentDisplays.first(where: { $0.isBuiltIn })
+        let currentExternalKeys = Set(externalDisplays.map { $0.uniqueKey })
+
+        guard config.autoSwitchEnabled || force else {
+            lastAppliedExternalKeys = currentExternalKeys
+            refreshHardwareState()
+            return
+        }
+
+        if !force && currentExternalKeys == lastAppliedExternalKeys {
+            return
+        }
+
+        lastAppliedExternalKeys = currentExternalKeys
+
+        if externalDisplays.isEmpty {
+            if let builtIn = builtInDisplay, config.builtInTargetOnDisconnect.type != .none {
+                let ok = DisplayEngine.shared.apply(target: config.builtInTargetOnDisconnect, to: builtIn.id)
+                appendLog("\(reason): Harici monitör çıkarıldı → \(builtIn.name): '\(config.builtInTargetOnDisconnect.displayName)' \(ok ? "uygulandı" : "uygulanamadı").")
+            }
+            if let fallbackAudioUID = config.audioOutputUIDOnDisconnect, !fallbackAudioUID.isEmpty {
+                if AudioEngine.shared.setDefaultOutputDevice(uid: fallbackAudioUID) {
+                    appendLog("Ses kanalı varsayılana döndürüldü.")
+                }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+                self?.refreshHardwareState()
+            }
+            return
+        }
+
+        // Harici monitör bağlandı: Renk doğruluğu için istenirse Night Shift'i kapat
+        if config.disableNightShiftOnConnect && NightShiftBridge.shared.isAvailable {
+            if NightShiftBridge.shared.setEnabled(false) {
+                nightShiftDisabledByApp = true
+                appendLog("Harici monitör bağlandı → Renk doğruluğu için Night Shift kapatıldı.")
+            }
+        }
+
+        var appliedAny = false
+        for ext in externalDisplays {
+            let matchedRule = config.rules.first(where: { $0.isEnabled && $0.monitorKey == ext.uniqueKey })
+                ?? config.rules.first(where: { $0.isEnabled && $0.monitorKey == MonitorRule.anyExternalKey })
+
+            guard let rule = matchedRule else { continue }
+            appliedAny = true
+
+            if let builtIn = builtInDisplay, rule.builtInTargetOnConnect.type != .none {
+                let ok = DisplayEngine.shared.apply(target: rule.builtInTargetOnConnect, to: builtIn.id)
+                appendLog("\(ext.name) bağlandı → \(builtIn.name): '\(rule.builtInTargetOnConnect.displayName)' \(ok ? "uygulandı" : "uygulanamadı").")
+            }
+
+            if rule.externalTargetOnConnect.type != .none {
+                let ok = DisplayEngine.shared.apply(target: rule.externalTargetOnConnect, to: ext.id)
+                appendLog("\(ext.name) bağlandı → \(ext.name): '\(rule.externalTargetOnConnect.displayName)' \(ok ? "uygulandı" : "uygulanamadı").")
+            }
+
+            if let builtIn = builtInDisplay, let bBright = rule.builtInBrightnessOnConnect {
+                setBrightness(bBright, for: builtIn)
+            }
+
+            if let eBright = rule.externalBrightnessOnConnect {
+                setBrightness(eBright, for: ext)
+            }
+
+            if let audioUID = rule.audioOutputUIDOnConnect, !audioUID.isEmpty {
+                if AudioEngine.shared.setDefaultOutputDevice(uid: audioUID) {
+                    let devName = audioDevices.first(where: { $0.uid == audioUID })?.name ?? "Ses Aygıtı"
+                    appendLog("\(ext.name) bağlandı → Ses kanalı: \(devName)")
+                }
+            }
+
+            if let vol = rule.audioVolumeOnConnect, let activeID = AudioEngine.shared.defaultOutputDeviceID() {
+                _ = AudioEngine.shared.setVolume(Float(vol), for: activeID)
+            }
+        }
+
+        if !appliedAny {
+            appendLog("\(reason): Bağlı harici monitör için aktif kural bulunamadı.")
+        }
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+            self?.refreshHardwareState()
+        }
+    }
+
+    func applyManualTarget(_ target: ColorTarget, to display: DisplayInfo) {
+        let ok = DisplayEngine.shared.apply(target: target, to: display.id)
+        appendLog("Manuel geçiş → \(display.name): '\(target.displayName)' \(ok ? "uygulandı" : "uygulanamadı").")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+            self?.refreshHardwareState()
+        }
+    }
+
+    func upsertRule(_ rule: MonitorRule) {
+        if let idx = config.rules.firstIndex(where: { $0.id == rule.id }) {
+            config.rules[idx] = rule
+        } else {
+            config.rules.append(rule)
+        }
+        saveConfig()
+    }
+
+    func deleteRule(id: UUID) {
+        config.rules.removeAll { $0.id == id }
+        saveConfig()
+    }
+
+    func appendLog(_ message: String) {
+        let entry = ActivityLogEntry(timestamp: Date(), message: message)
+        logs.insert(entry, at: 0)
+        if logs.count > 40 {
+            logs.removeLast(logs.count - 40)
+        }
+    }
+}

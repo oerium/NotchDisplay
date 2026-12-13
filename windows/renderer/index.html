@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self';" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Monitör Stüdyo</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="top-bar">
+      <div class="brand">
+        <svg class="prism-icon" viewBox="0 0 24 24" width="22" height="22" fill="none">
+          <defs>
+            <linearGradient id="pGrad" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#ffffff" />
+              <stop offset="55%" stop-color="#67e8f9" />
+              <stop offset="100%" stop-color="#c084fc" />
+            </linearGradient>
+          </defs>
+          <path d="M12 3.5L3.2 19.2H20.8L12 3.5Z" stroke="url(#pGrad)" stroke-width="1.8" stroke-linejoin="round" />
+          <path d="M12 3.8L14 19" stroke="url(#pGrad)" stroke-width="1.2" opacity="0.85" />
+          <path d="M16.5 12L21.5 13.8" stroke="#c084fc" stroke-width="1.4" stroke-linecap="round" />
+        </svg>
+        <span class="brand-title" id="brandTitle">Monitör Stüdyo</span>
+        <span class="version-pill" id="versionPill">v—</span>
+      </div>
+
+      <nav class="tabs" id="tabNav">
+        <button class="tab-btn active" data-tab="displays" data-i18n="tabDisplays">Ekranlar</button>
+        <button class="tab-btn" data-tab="eyeHealth" data-i18n="tabEyeHealth">Göz Sağlığı İçin Uygun</button>
+        <button class="tab-btn" data-tab="settings" data-i18n="tabSettings">Ayarlar</button>
+      </nav>
+    </header>
+
+    <div class="pause-banner hidden" id="pauseBanner"></div>
+
+    <main class="content">
+      <section class="tab-panel active" id="panel-displays">
+        <div class="section-header">
+          <h2 data-i18n="connectedDisplays">Bağlı Ekranlar</h2>
+          <button class="btn-ghost" id="btnRefresh" data-i18n="refresh">Yenile</button>
+        </div>
+        <div class="cards-grid" id="displaysList"></div>
+      </section>
+
+      <section class="tab-panel" id="panel-eyeHealth">
+        <div class="glass-card hero-card">
+          <h2 data-i18n="eyeHealthTitle">Göz Sağlığı İçin Uygun Mod</h2>
+          <p class="muted" data-i18n="eyeHealthDesc">Parlak beyazları güçlü şekilde kısarken metin ve kenar netliğini S-eğrisiyle artırır. After Effects ve Premiere Pro aktifken otomatik duraklatılır.</p>
+          <div class="btn-row">
+            <button class="btn-primary" id="btnPresetEyeHealth" data-i18n="applyEyeHealth">Göz Sağlığı Modu Uygula</button>
+            <button class="btn-ghost" id="btnPresetNight" data-i18n="applyNight">Gece / Okuma</button>
+            <button class="btn-ghost" id="btnDisableAll" data-i18n="disableAll">Kapat</button>
+          </div>
+        </div>
+
+        <div id="eyeHealthMonitors" class="stack"></div>
+
+        <div class="glass-card">
+          <h3 data-i18n="smartRulesTitle">Akıllı İstisnalar & Göz Dinlendirme</h3>
+          <label class="toggle-row">
+            <input type="checkbox" id="chkPauseCreative" />
+            <span data-i18n="pauseCreativeLabel">After Effects ve Premiere Pro aktifken Beyaz Kısma'yı otomatik duraklat</span>
+          </label>
+          <div class="divider"></div>
+          <div class="toggle-between">
+            <label class="toggle-row">
+              <input type="checkbox" id="chkEyeRest" />
+              <span data-i18n="eyeRestLabel">20-20-20 Göz Dinlendirme Hatırlatıcısı (her 20 dk'da 20 sn uzağa bak)</span>
+            </label>
+            <button class="btn-ghost" id="btnTestEyeRest" data-i18n="test">Test Et</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="tab-panel" id="panel-settings">
+        <div class="glass-card">
+          <h3 data-i18n="generalSettings">Genel Ayarlar</h3>
+          <div class="setting-row">
+            <span data-i18n="languageLabel">Arayüz Dili / Language</span>
+            <select id="selLanguage" class="glass-select">
+              <option value="tr">Türkçe</option>
+              <option value="en">English</option>
+            </select>
+          </div>
+          <div class="divider"></div>
+          <label class="toggle-row">
+            <input type="checkbox" id="chkLaunchAtLogin" />
+            <span data-i18n="launchAtLogin">Windows başlangıcında otomatik çalıştır</span>
+          </label>
+        </div>
+
+        <div class="glass-card">
+          <h3 data-i18n="updatesTitle">Güncellemeler & Hakkında</h3>
+          <p class="muted" id="aboutSummary"></p>
+          <div class="btn-row">
+            <button class="btn-ghost" id="btnCheckUpdates" data-i18n="checkUpdates">Güncellemeleri Kontrol Et</button>
+            <button class="btn-primary hidden" id="btnDownloadUpdate" data-i18n="downloadUpdate">Yeni Sürümü İndir</button>
+          </div>
+          <p class="status-text" id="updateStatus"></p>
+        </div>
+      </section>
+    </main>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>
