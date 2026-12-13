@@ -19,7 +19,7 @@ struct MonitorStudyoMain {
 
     private static func runCLIDiagnostics() {
         let displays = DisplayEngine.shared.connectedDisplays()
-        print("=== Monitör Stüdyo — Ekran & Ses Tanılama ===")
+        print("=== NotchDisplay — Ekran & Ses Tanılama ===")
         for d in displays {
             let mode = BrightnessEngine.shared.controlMode(for: d, allDisplays: displays)
             print("\n• \(d.name) [\(d.isBuiltIn ? "Dahili" : "Harici")] — \(mode.rawValue)")
@@ -41,7 +41,7 @@ struct MonitorStudyoMain {
     }
 }
 
-// MARK: - Custom Minimalist Prism Menu Bar Icon
+// MARK: - Custom Minimalist NotchDisplay (Logo D) Menu Bar Icon
 
 private func makePrismMenuBarImage() -> NSImage {
     let size = NSSize(width: 18, height: 18)
@@ -49,30 +49,19 @@ private func makePrismMenuBarImage() -> NSImage {
         NSColor.labelColor.setStroke()
         NSColor.labelColor.setFill()
 
-        // Geometrik prizma üçgeni
-        let prism = NSBezierPath()
-        prism.move(to: NSPoint(x: 9.0, y: 15.2))
-        prism.line(to: NSPoint(x: 2.8, y: 3.6))
-        prism.line(to: NSPoint(x: 15.2, y: 3.6))
-        prism.close()
-        prism.lineWidth = 1.65
-        prism.lineJoinStyle = .round
-        prism.stroke()
+        // Yuvarlatılmış Mac ekran çerçevesi
+        let frame = NSBezierPath(roundedRect: NSRect(x: 1.8, y: 2.6, width: 14.4, height: 12.8), xRadius: 3.2, yRadius: 3.2)
+        frame.lineWidth = 1.45
+        frame.stroke()
 
-        // Prizma iç ışık kırılma çizgisi
-        let facet = NSBezierPath()
-        facet.move(to: NSPoint(x: 9.0, y: 14.8))
-        facet.line(to: NSPoint(x: 10.6, y: 3.8))
-        facet.lineWidth = 1.2
-        facet.stroke()
+        // Üst ortada Dinamik Çentik kapsülü
+        let pill = NSBezierPath(roundedRect: NSRect(x: 6.2, y: 12.0, width: 5.6, height: 2.1), xRadius: 1.05, yRadius: 1.05)
+        pill.fill()
 
-        // Prizmadan çıkan ince ışık huzmesi
-        let ray = NSBezierPath()
-        ray.move(to: NSPoint(x: 12.6, y: 9.2))
-        ray.line(to: NSPoint(x: 16.5, y: 10.6))
-        ray.lineWidth = 1.3
-        ray.lineCapStyle = .round
-        ray.stroke()
+        // Merkezde parlaklık güneş halkası
+        let sun = NSBezierPath(ovalIn: NSRect(x: 7.5, y: 5.7, width: 3.0, height: 3.0))
+        sun.lineWidth = 1.25
+        sun.stroke()
 
         return true
     }
@@ -103,7 +92,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         if let button = item.button {
             button.image = makePrismMenuBarImage()
             button.imagePosition = .imageOnly
-            button.toolTip = "Monitör Stüdyo"
+            button.toolTip = "NotchDisplay"
             button.action = #selector(togglePopover(_:))
             button.target = self
         }
@@ -141,12 +130,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let mainMenu = NSMenu()
         let appMenuItem = NSMenuItem()
         mainMenu.addItem(appMenuItem)
-        let appMenu = NSMenu(title: "Monitör Stüdyo")
+        let appMenu = NSMenu(title: "NotchDisplay")
         let settingsItem = NSMenuItem(title: "Ayarlar…", action: #selector(openSettingsFromMenu), keyEquivalent: ",")
         settingsItem.target = self
         appMenu.addItem(settingsItem)
         appMenu.addItem(NSMenuItem.separator())
-        appMenu.addItem(NSMenuItem(title: "Monitör Stüdyo'dan Çık", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+        appMenu.addItem(NSMenuItem(title: "NotchDisplay'den Çık", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         appMenuItem.submenu = appMenu
         NSApp.mainMenu = mainMenu
     }
@@ -223,7 +212,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
         let hosting = NSHostingController(rootView: rootView)
         let window = NSWindow(contentViewController: hosting)
-        window.title = "Monitör Stüdyo"
+        window.title = "NotchDisplay"
         window.styleMask = [.titled, .closable, .miniaturizable]
         window.setContentSize(NSSize(width: 344, height: 500))
         window.isReleasedWhenClosed = false
@@ -286,7 +275,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
         let hosting = NSHostingController(rootView: PreferencesWindowView(manager: manager))
         let window = NSWindow(contentViewController: hosting)
-        window.title = "Monitör Stüdyo — Ayarlar"
+        window.title = "NotchDisplay — Ayarlar"
         window.styleMask = [.titled, .closable, .miniaturizable]
         window.setContentSize(NSSize(width: 780, height: 590))
         window.center()
@@ -330,20 +319,35 @@ struct PrismEmblemView: View {
     var body: some View {
         let theme = manager.config.accentTheme
         ZStack {
-            Image(systemName: "triangle")
-                .font(.system(size: size, weight: .light))
-                .foregroundStyle(
+            RoundedRectangle(cornerRadius: size * 0.24, style: .continuous)
+                .fill(
                     LinearGradient(
-                        colors: [.white, theme.swiftUIColor.opacity(0.92), theme.secondarySwiftUIColor.opacity(0.88)],
+                        colors: [Color(white: 0.22), Color(white: 0.10)],
                         startPoint: .top,
-                        endPoint: .bottomTrailing
+                        endPoint: .bottom
                     )
                 )
-            Image(systemName: "sparkle")
-                .font(.system(size: size * 0.42, weight: .medium))
-                .foregroundColor(.white.opacity(0.92))
-                .offset(x: size * 0.34, y: -size * 0.14)
+                .overlay(
+                    RoundedRectangle(cornerRadius: size * 0.24, style: .continuous)
+                        .strokeBorder(
+                            LinearGradient(
+                                colors: [Color.white.opacity(0.75), theme.swiftUIColor.opacity(0.55)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            ),
+                            lineWidth: max(1.0, size * 0.08)
+                        )
+                )
+            Capsule()
+                .fill(Color.black)
+                .frame(width: size * 0.42, height: max(2.2, size * 0.15))
+                .offset(y: -size * 0.29)
+            Circle()
+                .stroke(Color.white.opacity(0.95), lineWidth: max(1.1, size * 0.09))
+                .frame(width: size * 0.28, height: size * 0.28)
+                .offset(y: size * 0.06)
         }
+        .frame(width: size, height: size)
     }
 }
 
@@ -503,7 +507,7 @@ struct MenuBarPopoverView: View {
             // Üst Minimalist Cam Başlık
             HStack(spacing: 6) {
                 PrismEmblemView(size: 15)
-                Text("Monitör Stüdyo")
+                Text("NotchDisplay")
                     .font(.system(size: 13.5, weight: .semibold))
                     .foregroundColor(.primary.opacity(0.92))
 
@@ -2010,7 +2014,7 @@ struct DisplaysSettingsTab: View {
 final class CrashFeedbackManager: ObservableObject {
     static let shared = CrashFeedbackManager()
     static let githubRepo = "oerium/Monitor-Studyo"
-    static let appDisplayName = "Monitör Stüdyo"
+    static let appDisplayName = "NotchDisplay"
     static let maxLogBytes: UInt64 = 1_500_000
 
     @Published var hasCrashLog: Bool = false
@@ -2144,7 +2148,7 @@ final class CrashFeedbackManager: ObservableObject {
     func exportReportPanel(userNote: String) {
         let panel = NSSavePanel()
         panel.title = "Tanılama ve Çökme Raporunu Dışa Aktar"
-        panel.nameFieldStringValue = "MonitorStudyo-Rapor-\(Self.fileDateStamp()).txt"
+        panel.nameFieldStringValue = "NotchDisplay-Rapor-\(Self.fileDateStamp()).txt"
         panel.canCreateDirectories = true
         if panel.runModal() == .OK, let dest = panel.url {
             let report = buildDiagnosticReport(userNote: userNote)
@@ -2202,7 +2206,7 @@ final class CrashFeedbackManager: ObservableObject {
         guard let files = try? FileManager.default.contentsOfDirectory(atPath: diagURL.path) else { return [] }
         return files.filter {
             let lower = $0.lowercased()
-            return (lower.contains("monitorstudyo") || lower.contains("monitor_studyo"))
+            return (lower.contains("notchdisplay") || lower.contains("monitorstudyo") || lower.contains("monitor_studyo"))
                 && (lower.hasSuffix(".ips") || lower.hasSuffix(".crash"))
         }.sorted().suffix(5).map { String($0) }
     }
@@ -2336,38 +2340,22 @@ struct AboutSettingsTab: View {
     var body: some View {
         VStack(spacing: 14) {
             Spacer()
-            ZStack {
-                RoundedRectangle(cornerRadius: 24, style: .continuous)
-                    .fill(
-                        LinearGradient(
-                            colors: [
-                                Color(red: 0.10, green: 0.14, blue: 0.24),
-                                Color(red: 0.16, green: 0.12, blue: 0.26)
-                            ],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 24, style: .continuous)
-                            .strokeBorder(
-                                LinearGradient(
-                                    colors: [Color.white.opacity(0.38), Color.white.opacity(0.08)],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                ),
-                                lineWidth: 1.2
-                            )
-                    )
-                    .frame(width: 82, height: 82)
-                    .shadow(color: .black.opacity(0.28), radius: 14, x: 0, y: 6)
-
-                PrismEmblemView(size: 36)
+            Group {
+                if let appIcon = NSApp.applicationIconImage {
+                    Image(nsImage: appIcon)
+                        .resizable()
+                        .interpolation(.high)
+                        .aspectRatio(contentMode: .fit)
+                        .frame(width: 88, height: 88)
+                        .shadow(color: .black.opacity(0.28), radius: 12, x: 0, y: 5)
+                } else {
+                    PrismEmblemView(size: 64)
+                }
             }
 
-            Text("Monitör Stüdyo")
+            Text("NotchDisplay")
                 .font(.title.bold())
-            Text("Sürüm v\(appVersion) — Dinamik Çentik & Stüdyo")
+            Text("Sürüm v\(appVersion) — Dinamik Çentik & Monitör Kontrolü")
                 .font(.callout)
                 .foregroundColor(.secondary)
             Text("Dinamik Çentik Merkezi (Evrensel Medya, Takvim, AirDrop Dosya Rafı), Göz Sağlığı Beyaz Kısma, Donanım DDC/CI parlaklık/kontrast kontrolü ve otomatik monitör kuralları.")

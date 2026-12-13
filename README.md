@@ -1,18 +1,18 @@
-# Monitor Studio (Monitör Stüdyo)
+# NotchDisplay
 
-**Dynamic Notch Control Center (Universal Media & Video Artwork, Daily/Weekly/Monthly Calendar, AirDrop File Shelf, Inline HUD, Pomodoro & Color Eyedropper), Eye-Comfort White Dimming, Hardware DDC/CI Brightness & Contrast Control, Monitor Automation Rules, and Adobe AE/Premiere Auto-Pause — for macOS and Windows.**
+**Dynamic Notch Control Center (Adaptive MacBook Hardware-Notch Layouts, Universal Media & Video Artwork, Daily/Weekly/Monthly Calendar, AirDrop File Shelf, Inline HUD, Pomodoro & Color Eyedropper), Eye-Comfort White Dimming, Hardware DDC/CI Brightness & Contrast Control, Monitor Automation Rules, and Adobe AE/Premiere Auto-Pause — for macOS and Windows.**
 
 [Türkçe Dokümantasyon (README.tr.md)](README.tr.md)
 
 **Platform:** macOS (Apple Silicon, macOS 13+) & Windows (10 / 11 x64) | **Version:** `3.0.0` | **License:** MIT
 
 <p align="center">
-  <img src="docs/kurulum/demo-en.gif" alt="Monitor Studio v3.0 Overview" width="760" />
+  <img src="docs/kurulum/demo-en.gif" alt="NotchDisplay v3.0 Overview" width="760" />
 </p>
 
-## What Is Monitor Studio?
+## What Is NotchDisplay?
 
-Monitor Studio combines a **Dynamic Notch Hub** for macOS with a **cross-platform Eye-Comfort & Hardware Display Controller** for both macOS and Windows:
+NotchDisplay *(formerly Monitor Studio)* combines a **Dynamic Notch Hub** for macOS with a **cross-platform Eye-Comfort & Hardware Display Controller** for both macOS and Windows:
 
 - **Dynamic Notch Control Center (macOS)**: Smoothly expands when you hover over the top-center notch (or drag files to the top edge), automatically follows your active display on multi-monitor setups, and gives instant access to **Media**, **Calendar**, **File Shelf + AirDrop**, and **Display & Eye Health** without switching windows.
 - **Eye-Comfort White Dimming (macOS + Windows)**: Uses a **4-stage monotonic GPU LUT** to soften harsh white pages while keeping dark interfaces untouched and boosting text clarity via an S-curve — automatically pausing whenever **Adobe After Effects** or **Adobe Premiere Pro** is active.
@@ -93,10 +93,10 @@ Monitor Studio combines a **Dynamic Notch Hub** for macOS with a **cross-platfor
   <img src="docs/kurulum/macos-install.svg" alt="macOS Installation" width="760" />
 </p>
 
-1. Download **`MonitorStudyo-v3.0.0-macOS.dmg`** (or **`MonitorStudyo-v3.0.0-macOS.zip`**) from the **Releases** section of this repository.
-2. Drag **`Monitör Stüdyo.app`** into `/Applications`.
+1. Download **`NotchDisplay-v3.0.0-macOS.dmg`** (or **`NotchDisplay-v3.0.0-macOS.zip`**) from the **Releases** section of this repository.
+2. Drag **`NotchDisplay.app`** into `/Applications`.
 3. On first launch, if macOS asks for confirmation, open **System Settings → Privacy & Security** and click **Open Anyway**.
-4. *(Optional, for F1/F2 & F10–F12 media keys)* Open **System Settings → Privacy & Security → Accessibility** and add `/Applications/Monitör Stüdyo.app`.
+4. *(Optional, for F1/F2 & F10–F12 media keys)* Open **System Settings → Privacy & Security → Accessibility** and add `/Applications/NotchDisplay.app`.
 
 ### Windows (Windows 10 / 11 x64)
 

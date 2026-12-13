@@ -897,7 +897,7 @@ final class NotchHubState: ObservableObject {
     func requestCalendarAccess() {
         let status = EKEventStore.authorizationStatus(for: .event)
         if status == .denied || status == .restricted {
-            calendarStatusMessage = "İzin daha önce reddedilmiş. Açılan Sistem Ayarları'ndan Monitör Stüdyo'ya Tam Erişim ver."
+            calendarStatusMessage = "İzin daha önce reddedilmiş. Açılan Sistem Ayarları'ndan NotchDisplay'e Tam Erişim ver."
             openCalendarPrivacySettings()
             return
         }
@@ -1646,7 +1646,7 @@ struct NotchHubView: View {
                         Circle()
                             .fill(manager.isWhiteDimmingTemporarilyPaused ? Color.orange : themeAccent.opacity(0.9))
                             .frame(width: 5.5, height: 5.5)
-                        Text("Monitör Stüdyo")
+                        Text("NotchDisplay")
                             .font(.system(size: 10, weight: .medium))
                             .foregroundColor(.white.opacity(0.72))
                             .lineLimit(1)
@@ -1704,7 +1704,7 @@ struct NotchHubView: View {
                         Circle()
                             .fill(manager.isWhiteDimmingTemporarilyPaused ? Color.orange : themeAccent.opacity(0.9))
                             .frame(width: 5, height: 5)
-                        Text("Monitör Stüdyo")
+                        Text("NotchDisplay")
                             .font(.system(size: 9.5, weight: .medium))
                             .foregroundColor(.white.opacity(0.72))
                         Spacer()
@@ -1864,7 +1864,7 @@ struct NotchHubView: View {
                     Circle()
                         .fill(manager.isWhiteDimmingTemporarilyPaused ? Color.orange : themeAccent.opacity(0.88))
                         .frame(width: 5.5, height: 5.5)
-                    Text("Monitör Stüdyo")
+                    Text("NotchDisplay")
                         .font(.system(size: 10, weight: .medium))
                         .foregroundColor(.white.opacity(0.68))
                     Spacer()

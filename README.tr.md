@@ -1,18 +1,18 @@
-# Monitör Stüdyo
+# NotchDisplay
 
-**Dinamik Çentik Merkezi (Evrensel Medya & Video Kapak Görseli, Günlük/Haftalık/Aylık Takvim, AirDrop Dosya Rafı, Çentik İçi HUD, Pomodoro & Renk Seçici), Göz Sağlığı Beyaz Kısma, Donanım DDC/CI Parlaklık & Kontrast Kontrolü, Otomatik Monitör Kuralları ve Adobe AE/Premiere Otomatik Renk Koruması — macOS ve Windows için.**
+**Dinamik Çentik Merkezi (Uyarlanabilir MacBook Donanım Çentiği Düzenleri, Evrensel Medya & Video Kapak Görseli, Günlük/Haftalık/Aylık Takvim, AirDrop Dosya Rafı, Çentik İçi HUD, Pomodoro & Renk Seçici), Göz Sağlığı Beyaz Kısma, Donanım DDC/CI Parlaklık & Kontrast Kontrolü, Otomatik Monitör Kuralları ve Adobe AE/Premiere Otomatik Renk Koruması — macOS ve Windows için.**
 
 [English Documentation (README.md)](README.md)
 
 **Platform:** macOS (Apple Silicon, macOS 13+) ve Windows (10 / 11 x64) | **Sürüm:** `3.0.0` | **Lisans:** MIT
 
 <p align="center">
-  <img src="docs/kurulum/demo-tr.gif" alt="Monitör Stüdyo v3.0 Tanıtım" width="760" />
+  <img src="docs/kurulum/demo-tr.gif" alt="NotchDisplay v3.0 Tanıtım" width="760" />
 </p>
 
-## Monitör Stüdyo Nedir?
+## NotchDisplay Nedir?
 
-Monitör Stüdyo, macOS için geliştirilmiş **Dinamik Çentik Merkezi** ile hem macOS hem Windows için **Göz Sağlığı ve Donanım Ekran Kontrolü**nü tek hafif uygulamada birleştirir:
+NotchDisplay *(eski adıyla Monitör Stüdyo)*, macOS için geliştirilmiş **Dinamik Çentik Merkezi** ile hem macOS hem Windows için **Göz Sağlığı ve Donanım Ekran Kontrolü**nü tek hafif uygulamada birleştirir:
 
 - **Dinamik Çentik Merkezi (macOS)**: İmleci üst-orta çentiğe götürdüğünde (veya ekranın üstüne dosya sürüklediğinde) akıcı animasyonla açılır, çift ekran kurulumlarında aktif ekranı otomatik takip eder ve pencere değiştirmeden **Medya**, **Takvim**, **Dosya Rafı + AirDrop** ve **Ekran & Göz** kontrollerine anında erişim sağlar.
 - **Göz Sağlığı Beyaz Kısma (macOS + Windows)**: **4 aşamalı monotonik GPU LUT** ile koyu arayüzlere dokunmadan yalnızca göz alan parlak beyazları yumuşatır, S-eğrisiyle metin netliğini artırır ve **Adobe After Effects** veya **Adobe Premiere Pro** öne geldiğinde otomatik olarak duraklatılır.
@@ -93,10 +93,10 @@ Monitör Stüdyo, macOS için geliştirilmiş **Dinamik Çentik Merkezi** ile he
   <img src="docs/kurulum/macos-install-tr.svg" alt="macOS Kurulumu" width="760" />
 </p>
 
-1. Bu deponun **Releases** bölümünden **`MonitorStudyo-v3.0.0-macOS.dmg`** (veya **`MonitorStudyo-v3.0.0-macOS.zip`**) dosyasını indirin.
-2. **`Monitör Stüdyo.app`** uygulamasını `/Applications` klasörüne sürükleyin.
+1. Bu deponun **Releases** bölümünden **`NotchDisplay-v3.0.0-macOS.dmg`** (veya **`NotchDisplay-v3.0.0-macOS.zip`**) dosyasını indirin.
+2. **`NotchDisplay.app`** uygulamasını `/Applications` klasörüne sürükleyin.
 3. İlk açılışta macOS onay isterse **Sistem Ayarları → Gizlilik ve Güvenlik** ekranından **Yine de Aç** seçeneğini kullanın.
-4. *(İsteğe bağlı, F1/F2 ve F10–F12 medya tuşları için)* Uygulama kapalıyken **Sistem Ayarları → Gizlilik ve Güvenlik → Erişilebilirlik** ekranından `/Applications/Monitör Stüdyo.app` dosyasını ekleyip açın.
+4. *(İsteğe bağlı, F1/F2 ve F10–F12 medya tuşları için)* Uygulama kapalıyken **Sistem Ayarları → Gizlilik ve Güvenlik → Erişilebilirlik** ekranından `/Applications/NotchDisplay.app` dosyasını ekleyip açın.
 
 ### Windows (Windows 10 / 11 x64)
 

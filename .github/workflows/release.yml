@@ -1,4 +1,4 @@
-name: Release Monitor Studio (macOS + Windows)
+name: Release NotchDisplay (macOS + Windows)
 
 on:
   push:
@@ -26,13 +26,13 @@ jobs:
       - name: Generate AppIcon.icns if needed
         run: |
           if [ ! -f assets/AppIcon.icns ]; then
-            swift scripts/generate_assets.swift
+            swift scripts/generate_appicon.swift
           fi
 
       - name: Build macOS Universal/Apple Silicon App Bundle
         run: |
           VER="${{ steps.ver.outputs.version }}"
-          APP="dist-macos/Monitör Stüdyo.app"
+          APP="dist-macos/NotchDisplay.app"
           mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
           cp assets/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 
@@ -44,9 +44,9 @@ jobs:
               <key>CFBundleDevelopmentRegion</key>
               <string>tr</string>
               <key>CFBundleDisplayName</key>
-              <string>Monitör Stüdyo</string>
+              <string>NotchDisplay</string>
               <key>CFBundleExecutable</key>
-              <string>MonitorStudyo</string>
+              <string>NotchDisplay</string>
               <key>CFBundleIconFile</key>
               <string>AppIcon</string>
               <key>CFBundleIdentifier</key>
@@ -54,7 +54,7 @@ jobs:
               <key>CFBundleInfoDictionaryVersion</key>
               <string>6.0</string>
               <key>CFBundleName</key>
-              <string>Monitör Stüdyo</string>
+              <string>NotchDisplay</string>
               <key>CFBundlePackageType</key>
               <string>APPL</string>
               <key>CFBundleShortVersionString</key>
@@ -68,11 +68,11 @@ jobs:
               <key>NSHighResolutionCapable</key>
               <true/>
               <key>NSCalendarsUsageDescription</key>
-              <string>Monitör Stüdyo Dinamik Çentik içinde yaklaşan takvim etkinliklerinizi göstermek için takvim erişimi ister.</string>
+              <string>NotchDisplay Dinamik Çentik içinde yaklaşan takvim etkinliklerinizi göstermek için takvim erişimi ister.</string>
               <key>NSCalendarsFullAccessUsageDescription</key>
-              <string>Monitör Stüdyo Dinamik Çentik içinde yaklaşan takvim etkinliklerinizi göstermek için takvim erişimi ister.</string>
+              <string>NotchDisplay Dinamik Çentik içinde yaklaşan takvim etkinliklerinizi göstermek için takvim erişimi ister.</string>
               <key>NSAppleEventsUsageDescription</key>
-              <string>Monitör Stüdyo Dinamik Çentik üzerinde YouTube, Facebook, Spotify ve Apple Music oynatma bilgilerini göstermek için tarayıcı ve müzik uygulamalarıyla iletişim kurar.</string>
+              <string>NotchDisplay Dinamik Çentik üzerinde YouTube, Facebook, Spotify ve Apple Music oynatma bilgilerini göstermek için tarayıcı ve müzik uygulamalarıyla iletişim kurar.</string>
           </dict>
           </plist>
           EOF
@@ -83,17 +83,17 @@ jobs:
             Sources/DisplayEngine.swift Sources/BrightnessEngine.swift Sources/AudioEngine.swift \
             Sources/OSDHUDWindow.swift Sources/NotchHubWindow.swift Sources/MediaKeyEngine.swift \
             Sources/RuleStore.swift Sources/AppUI.swift \
-            -o "$APP/Contents/MacOS/MonitorStudyo"
+            -o "$APP/Contents/MacOS/NotchDisplay"
 
           codesign --force --deep --sign - "$APP"
           codesign --verify --deep --strict --verbose "$APP"
 
-          ditto -c -k --sequesterRsrc --keepParent "$APP" "dist-macos/MonitorStudyo-v${VER}-macOS.zip"
+          ditto -c -k --sequesterRsrc --keepParent "$APP" "dist-macos/NotchDisplay-v${VER}-macOS.zip"
 
           mkdir -p dmg-stage
           cp -R "$APP" dmg-stage/
           ln -s /Applications dmg-stage/Applications
-          hdiutil create -volname "Monitör Stüdyo" -srcfolder dmg-stage -ov -format UDZO "dist-macos/MonitorStudyo-v${VER}-macOS.dmg"
+          hdiutil create -volname "NotchDisplay" -srcfolder dmg-stage -ov -format UDZO "dist-macos/NotchDisplay-v${VER}-macOS.dmg"
 
       - name: Upload macOS artifacts
         uses: actions/upload-artifact@v4

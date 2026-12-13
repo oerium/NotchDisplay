@@ -607,7 +607,7 @@ final class DisplayAutomationManager: ObservableObject {
         if enabled {
             let dir = launchAgentURL.deletingLastPathComponent()
             try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
-            let executablePath = Bundle.main.executablePath ?? "/Applications/Monitör Stüdyo.app/Contents/MacOS/MonitorStudyo"
+            let executablePath = Bundle.main.executablePath ?? "/Applications/NotchDisplay.app/Contents/MacOS/NotchDisplay"
             let plist: [String: Any] = [
                 "Label": "com.monitorstudyo.app",
                 "ProgramArguments": [executablePath],
