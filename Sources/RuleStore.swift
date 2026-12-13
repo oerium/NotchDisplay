@@ -131,11 +131,30 @@ enum NotchScreenMode: String, Codable, CaseIterable, Identifiable {
     }
 }
 
+enum NotchVisualStyle: String, Codable, CaseIterable, Identifiable {
+    case ambientGlow = "ambientGlow"
+    case prismVinyl = "prismVinyl"
+    case cinematicSplit = "cinematicSplit"
+    case minimal = "minimal"
+
+    var id: String { rawValue }
+
+    func label(_ lang: AppLanguage) -> String {
+        switch self {
+        case .ambientGlow: return lang.t("A — Mini Kapak + Ortam Parıltısı", "A — Mini Cover + Ambient Glow")
+        case .prismVinyl: return lang.t("B — Prizma Çerçeve + Dönen Vinil", "B — Prism Border + Spinning Vinyl")
+        case .cinematicSplit: return lang.t("C — Sinematik Çift Kanat", "C — Cinematic Split Wings")
+        case .minimal: return lang.t("Klasik (Minimal)", "Classic (Minimal)")
+        }
+    }
+}
+
 struct MenuPreferences: Codable {
     var showDockIcon: Bool = true
     var notchHubEnabled: Bool = true
     var notchHUDEnabled: Bool = true
     var notchScreenMode: NotchScreenMode = .followActive
+    var notchVisualStyle: NotchVisualStyle = .ambientGlow
     var notchOpenOnHover: Bool = true
     var notchOpenDelay: Double = 0.18
     var notchCloseDelay: Double = 0.45
@@ -150,7 +169,7 @@ struct MenuPreferences: Codable {
 
     enum CodingKeys: String, CodingKey {
         case showDockIcon, notchHubEnabled, notchHUDEnabled, notchScreenMode,
-             notchOpenOnHover, notchOpenDelay, notchCloseDelay,
+             notchVisualStyle, notchOpenOnHover, notchOpenDelay, notchCloseDelay,
              showBrightnessSlider, showBuiltInDisplay,
              showContrastSlider, showVolumeSlider, showReferenceModePicker,
              showAudioChannelPicker, showPercentage, snapSliders
@@ -164,6 +183,7 @@ struct MenuPreferences: Codable {
         notchHubEnabled = try c.decodeIfPresent(Bool.self, forKey: .notchHubEnabled) ?? true
         notchHUDEnabled = try c.decodeIfPresent(Bool.self, forKey: .notchHUDEnabled) ?? true
         notchScreenMode = try c.decodeIfPresent(NotchScreenMode.self, forKey: .notchScreenMode) ?? .followActive
+        notchVisualStyle = try c.decodeIfPresent(NotchVisualStyle.self, forKey: .notchVisualStyle) ?? .ambientGlow
         notchOpenOnHover = try c.decodeIfPresent(Bool.self, forKey: .notchOpenOnHover) ?? true
         notchOpenDelay = try c.decodeIfPresent(Double.self, forKey: .notchOpenDelay) ?? 0.18
         notchCloseDelay = try c.decodeIfPresent(Double.self, forKey: .notchCloseDelay) ?? 0.45

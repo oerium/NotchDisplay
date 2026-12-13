@@ -1126,6 +1126,164 @@ final class NotchHubState: ObservableObject {
     }
 }
 
+// MARK: - Animated Equalizer & Edge-Fade Marquee Components
+
+struct NotchEqualizerBars: View {
+    let isPlaying: Bool
+    let primary: Color
+    let secondary: Color
+    var barCount: Int = 4
+    var multicolor: Bool = false
+    var maxHeight: CGFloat = 13
+
+    private let spectrumColors: [Color] = [.cyan, .blue, .purple, .pink, .orange]
+
+    var body: some View {
+        if isPlaying {
+            TimelineView(.periodic(from: .now, by: 0.16)) { context in
+                let t = context.date.timeIntervalSinceReferenceDate
+                HStack(spacing: 2) {
+                    ForEach(0..<barCount, id: \.self) { idx in
+                        let phase = t * (4.4 + Double(idx) * 1.15) + Double(idx) * 1.3
+                        let norm = 0.28 + 0.72 * abs(sin(phase))
+                        let h = max(3, maxHeight * CGFloat(norm))
+                        Capsule()
+                            .fill(
+                                multicolor
+                                    ? AnyShapeStyle(spectrumColors[idx % spectrumColors.count])
+                                    : AnyShapeStyle(LinearGradient(colors: [primary, secondary], startPoint: .top, endPoint: .bottom))
+                            )
+                            .frame(width: 2.3, height: h)
+                    }
+                }
+                .frame(height: maxHeight, alignment: .center)
+                .animation(.easeInOut(duration: 0.15), value: Int(t * 6))
+            }
+        } else {
+            HStack(spacing: 2) {
+                ForEach(0..<barCount, id: \.self) { idx in
+                    Capsule()
+                        .fill(Color.white.opacity(0.32))
+                        .frame(width: 2.3, height: idx % 2 == 0 ? 4.5 : 6.5)
+                }
+            }
+            .frame(height: maxHeight, alignment: .center)
+        }
+    }
+}
+
+struct NotchMarqueeText: View {
+    let text: String
+    let isPlaying: Bool
+    let fontSize: CGFloat
+    @State private var offset: CGFloat = 0
+
+    var body: some View {
+        GeometryReader { geo in
+            let approxWidth = CGFloat(text.count) * (fontSize * 0.56)
+            let needsScroll = isPlaying && approxWidth > geo.size.width + 6
+            ZStack(alignment: .leading) {
+                if needsScroll {
+                    HStack(spacing: 28) {
+                        Text(text)
+                            .font(.system(size: fontSize, weight: .medium))
+                            .foregroundColor(.white.opacity(0.92))
+                            .fixedSize(horizontal: true, vertical: false)
+                        Text(text)
+                            .font(.system(size: fontSize, weight: .medium))
+                            .foregroundColor(.white.opacity(0.92))
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                    .offset(x: offset)
+                    .onAppear { startScroll(distance: approxWidth + 28) }
+                    .onChange(of: text) { _, _ in
+                        offset = 0
+                        startScroll(distance: approxWidth + 28)
+                    }
+                } else {
+                    Text(text)
+                        .font(.system(size: fontSize, weight: .medium))
+                        .foregroundColor(.white.opacity(0.90))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+            }
+            .frame(width: geo.size.width, height: geo.size.height, alignment: .leading)
+            .clipped()
+            .mask(
+                LinearGradient(
+                    stops: [
+                        .init(color: .clear, location: 0.0),
+                        .init(color: .black, location: needsScroll ? 0.06 : 0.0),
+                        .init(color: .black, location: 0.92),
+                        .init(color: .clear, location: 1.0)
+                    ],
+                    startPoint: .leading,
+                    endPoint: .trailing
+                )
+            )
+        }
+        .frame(height: 16)
+    }
+
+    private func startScroll(distance: CGFloat) {
+        offset = 0
+        let duration = max(5.0, Double(distance) / 28.0)
+        withAnimation(.linear(duration: duration).repeatForever(autoreverses: false)) {
+            offset = -distance
+        }
+    }
+}
+
+struct SpinningVinylArtwork: View {
+    let image: NSImage?
+    let isPlaying: Bool
+    let accent: Color
+    let fallbackSymbol: String
+    @State private var angle: Double = 0
+
+    var body: some View {
+        ZStack {
+            if let art = image {
+                Image(nsImage: art)
+                    .resizable()
+                    .aspectRatio(contentMode: .fill)
+                    .frame(width: 22, height: 22)
+                    .clipShape(Circle())
+            } else {
+                Circle()
+                    .fill(LinearGradient(colors: [accent.opacity(0.85), Color.purple.opacity(0.65)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .frame(width: 22, height: 22)
+                    .overlay(
+                        Image(systemName: fallbackSymbol)
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundColor(.white)
+                    )
+            }
+            Circle()
+                .fill(Color.black)
+                .frame(width: 5, height: 5)
+                .overlay(Circle().strokeBorder(Color.white.opacity(0.45), lineWidth: 0.6))
+        }
+        .overlay(Circle().strokeBorder(Color.white.opacity(0.28), lineWidth: 0.7))
+        .rotationEffect(.degrees(angle))
+        .onAppear { updateSpin() }
+        .onChange(of: isPlaying) { _, _ in updateSpin() }
+    }
+
+    private func updateSpin() {
+        if isPlaying {
+            withAnimation(.linear(duration: 7.5).repeatForever(autoreverses: false)) {
+                angle += 360
+            }
+        } else {
+            withAnimation(.easeOut(duration: 0.35)) {
+                angle = angle.truncatingRemainder(dividingBy: 360)
+            }
+        }
+    }
+}
+
 // MARK: - Dynamic Notch Hub SwiftUI View
 
 struct NotchHubView: View {
@@ -1135,6 +1293,7 @@ struct NotchHubView: View {
     let onHoverChanged: (Bool) -> Void
 
     private var lang: AppLanguage { manager.lang }
+    private var visualStyle: NotchVisualStyle { manager.config.menuPrefs.notchVisualStyle }
 
     private var themeAccent: Color {
         let c = manager.config.accentTheme.rgb
@@ -1149,7 +1308,14 @@ struct NotchHubView: View {
     private var pillWidth: CGFloat {
         if state.isExpanded { return 580 }
         if state.hudVisible { return 340 }
-        if state.nowPlaying.hasTrack { return 290 }
+        if state.nowPlaying.hasTrack {
+            switch visualStyle {
+            case .ambientGlow: return 316
+            case .prismVinyl: return 320
+            case .cinematicSplit: return 376
+            case .minimal: return 290
+            }
+        }
         return 204
     }
 
@@ -1161,6 +1327,13 @@ struct NotchHubView: View {
             return 200
         }
         if state.hudVisible { return 46 }
+        if state.nowPlaying.hasTrack {
+            switch visualStyle {
+            case .ambientGlow, .prismVinyl: return 35
+            case .cinematicSplit: return 38
+            case .minimal: return 32
+            }
+        }
         return 32
     }
 
@@ -1168,37 +1341,83 @@ struct NotchHubView: View {
         manager.displays.first(where: { !$0.isBuiltIn }) ?? manager.displays.first
     }
 
+    private var pillShape: UnevenRoundedRectangle {
+        UnevenRoundedRectangle(
+            topLeadingRadius: 0,
+            bottomLeadingRadius: state.isExpanded ? 22 : (visualStyle == .cinematicSplit && state.nowPlaying.hasTrack ? 17 : 15),
+            bottomTrailingRadius: state.isExpanded ? 22 : (visualStyle == .cinematicSplit && state.nowPlaying.hasTrack ? 17 : 15),
+            topTrailingRadius: 0,
+            style: .continuous
+        )
+    }
+
     var body: some View {
+        let isPrismCollapsed = !state.isExpanded && !state.hudVisible && state.nowPlaying.hasTrack && visualStyle == .prismVinyl
+        let isAmbientCollapsed = !state.isExpanded && !state.hudVisible && state.nowPlaying.hasTrack && visualStyle == .ambientGlow
+        let isSplitCollapsed = !state.isExpanded && !state.hudVisible && state.nowPlaying.hasTrack && visualStyle == .cinematicSplit
+
         ZStack(alignment: .top) {
-            UnevenRoundedRectangle(
-                topLeadingRadius: 0,
-                bottomLeadingRadius: state.isExpanded ? 22 : 14,
-                bottomTrailingRadius: state.isExpanded ? 22 : 14,
-                topTrailingRadius: 0,
-                style: .continuous
-            )
-            .fill(Color.black)
-            .overlay(
-                UnevenRoundedRectangle(
-                    topLeadingRadius: 0,
-                    bottomLeadingRadius: state.isExpanded ? 22 : 14,
-                    bottomTrailingRadius: state.isExpanded ? 22 : 14,
-                    topTrailingRadius: 0,
-                    style: .continuous
+            pillShape
+                .fill(Color.black)
+                .overlay {
+                    if isAmbientCollapsed {
+                        // Konsept A: Mini kapaktan yayılan ambiyans parıltısı + alt ince parlayan çizgi
+                        ZStack(alignment: .bottom) {
+                            LinearGradient(
+                                colors: [
+                                    themeAccent.opacity(state.nowPlaying.isPlaying ? 0.24 : 0.10),
+                                    themeSecondary.opacity(state.nowPlaying.isPlaying ? 0.10 : 0.03),
+                                    Color.clear
+                                ],
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            )
+                            Capsule()
+                                .fill(
+                                    LinearGradient(
+                                        colors: [Color.clear, themeAccent.opacity(0.85), themeSecondary.opacity(0.75), Color.clear],
+                                        startPoint: .leading,
+                                        endPoint: .trailing
+                                    )
+                                )
+                                .frame(height: 1.5)
+                                .padding(.horizontal, 26)
+                                .padding(.bottom, 1)
+                        }
+                        .clipShape(pillShape)
+                    } else if isSplitCollapsed {
+                        // Konsept C: Üstten alta ince cam parlaklığı
+                        LinearGradient(
+                            colors: [Color.white.opacity(0.11), Color.clear, themeAccent.opacity(0.08)],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                        .clipShape(pillShape)
+                    }
+                }
+                .overlay(
+                    pillShape
+                        .strokeBorder(
+                            LinearGradient(
+                                colors: state.isDropTargeted
+                                    ? [themeAccent.opacity(0.95), themeSecondary.opacity(0.8)]
+                                    : (isPrismCollapsed
+                                        ? [themeAccent.opacity(0.85), themeSecondary.opacity(0.75), themeAccent.opacity(0.55)]
+                                        : (isSplitCollapsed
+                                            ? [Color.white.opacity(0.24), themeAccent.opacity(0.28)]
+                                            : [Color.white.opacity(state.isExpanded ? 0.22 : 0.12), Color.white.opacity(0.06)])),
+                                startPoint: isPrismCollapsed ? .leading : .top,
+                                endPoint: isPrismCollapsed ? .trailing : .bottom
+                            ),
+                            lineWidth: state.isDropTargeted ? 1.5 : (isPrismCollapsed ? 1.25 : 0.85)
+                        )
                 )
-                .strokeBorder(
-                    LinearGradient(
-                        colors: [
-                            state.isDropTargeted ? themeAccent.opacity(0.95) : Color.white.opacity(state.isExpanded ? 0.22 : 0.10),
-                            Color.white.opacity(0.06)
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    ),
-                    lineWidth: state.isDropTargeted ? 1.5 : 0.8
+                .shadow(
+                    color: isPrismCollapsed ? themeAccent.opacity(0.22) : .black.opacity(state.isExpanded || state.hudVisible ? 0.45 : 0.22),
+                    radius: isPrismCollapsed ? 10 : 14,
+                    x: 0,
+                    y: 5
                 )
-            )
-            .shadow(color: .black.opacity(state.isExpanded || state.hudVisible ? 0.45 : 0.18), radius: 14, x: 0, y: 6)
 
             if state.isExpanded {
                 expandedContent
@@ -1216,6 +1435,7 @@ struct NotchHubView: View {
         .animation(.spring(response: 0.26, dampingFraction: 0.84), value: state.isExpanded)
         .animation(.spring(response: 0.22, dampingFraction: 0.84), value: state.hudVisible)
         .animation(.spring(response: 0.22, dampingFraction: 0.86), value: state.calendarScope)
+        .animation(.spring(response: 0.24, dampingFraction: 0.85), value: visualStyle)
         .onHover { hovering in
             onHoverChanged(hovering)
         }
@@ -1237,6 +1457,9 @@ struct NotchHubView: View {
         .onChange(of: state.nowPlaying.hasTrack) { _, _ in
             NotchHubController.shared.repositionCurrentPanel()
         }
+        .onChange(of: manager.config.menuPrefs.notchVisualStyle) { _, _ in
+            NotchHubController.shared.repositionCurrentPanel()
+        }
         .onChange(of: state.selectedTab) { _, _ in
             NotchHubController.shared.repositionCurrentPanel()
         }
@@ -1248,42 +1471,183 @@ struct NotchHubView: View {
         }
     }
 
-    // MARK: - Collapsed Pill (Live Music + Shelf Count + Pomodoro)
+    // MARK: - Collapsed Pill (A / B / C / Klasik)
 
-    private var collapsedContent: some View {
-        HStack(spacing: 8) {
-            if state.nowPlaying.hasTrack {
-                Image(systemName: state.nowPlaying.isPlaying ? "waveform" : "music.note")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundColor(state.nowPlaying.isPlaying ? .green : .white.opacity(0.6))
-                Text(state.nowPlaying.title)
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundColor(.white.opacity(0.88))
-                    .lineLimit(1)
-                    .truncationMode(.tail)
+    @ViewBuilder
+    private var collapsedMiniThumbnail: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(LinearGradient(colors: mediaPlatformGradient, startPoint: .topLeading, endPoint: .bottomTrailing))
+                .frame(width: 22, height: 22)
+            if let art = state.nowPlaying.artwork {
+                Image(nsImage: art)
+                    .resizable()
+                    .aspectRatio(contentMode: .fill)
+                    .frame(width: 22, height: 22)
+                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
             } else {
-                Circle()
-                    .fill(manager.isWhiteDimmingTemporarilyPaused ? Color.orange : Color.cyan.opacity(0.8))
-                    .frame(width: 5.5, height: 5.5)
-                Text("Monitör Stüdyo")
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundColor(.white.opacity(0.65))
-            }
-
-            Spacer()
-
-            if !state.shelfItems.isEmpty {
-                Label("\(state.shelfItems.count)", systemImage: "tray.fill")
-                    .font(.system(size: 9.5, weight: .bold).monospacedDigit())
-                    .foregroundColor(.cyan)
-            }
-            if state.pomodoroRunning {
-                Text(state.pomodoroFormatted)
-                    .font(.system(size: 9.5, weight: .semibold).monospacedDigit())
-                    .foregroundColor(.green)
+                Image(systemName: mediaPlatformSymbol)
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundColor(.white.opacity(0.92))
             }
         }
-        .padding(.horizontal, 14)
+        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Color.white.opacity(0.22), lineWidth: 0.6))
+        .shadow(color: themeAccent.opacity(state.nowPlaying.isPlaying ? 0.55 : 0.15), radius: 5, x: 0, y: 0)
+    }
+
+    private var collapsedContent: some View {
+        Group {
+            if state.nowPlaying.hasTrack {
+                switch visualStyle {
+                case .ambientGlow:
+                    // Konsept A: Mini Kapak + Ortam Parıltısı + Kayan Başlık + 4 Barlı Ekolayzer
+                    HStack(spacing: 9) {
+                        collapsedMiniThumbnail
+                        NotchMarqueeText(
+                            text: state.nowPlaying.title,
+                            isPlaying: state.nowPlaying.isPlaying,
+                            fontSize: 10.5
+                        )
+                        if !state.shelfItems.isEmpty {
+                            Label("\(state.shelfItems.count)", systemImage: "tray.fill")
+                                .font(.system(size: 9, weight: .bold).monospacedDigit())
+                                .foregroundColor(themeAccent)
+                        }
+                        if state.pomodoroRunning {
+                            Text(state.pomodoroFormatted)
+                                .font(.system(size: 9, weight: .semibold).monospacedDigit())
+                                .foregroundColor(.green)
+                        }
+                        NotchEqualizerBars(
+                            isPlaying: state.nowPlaying.isPlaying,
+                            primary: themeAccent,
+                            secondary: themeSecondary,
+                            barCount: 4,
+                            maxHeight: 13
+                        )
+                    }
+                    .padding(.horizontal, 12)
+
+                case .prismVinyl:
+                    // Konsept B: Prizma Çerçeve + Dönen Vinil + Kayan Başlık + Canlı Nokta & Dalga
+                    HStack(spacing: 9) {
+                        SpinningVinylArtwork(
+                            image: state.nowPlaying.artwork,
+                            isPlaying: state.nowPlaying.isPlaying,
+                            accent: themeAccent,
+                            fallbackSymbol: mediaPlatformSymbol
+                        )
+                        NotchMarqueeText(
+                            text: state.nowPlaying.title,
+                            isPlaying: state.nowPlaying.isPlaying,
+                            fontSize: 10.5
+                        )
+                        Circle()
+                            .fill(state.nowPlaying.isPlaying ? themeAccent : Color.white.opacity(0.3))
+                            .frame(width: 5, height: 5)
+                            .shadow(color: state.nowPlaying.isPlaying ? themeAccent : .clear, radius: 4)
+                        NotchEqualizerBars(
+                            isPlaying: state.nowPlaying.isPlaying,
+                            primary: themeAccent,
+                            secondary: themeSecondary,
+                            barCount: 4,
+                            maxHeight: 11
+                        )
+                    }
+                    .padding(.horizontal, 12)
+
+                case .cinematicSplit:
+                    // Konsept C: Sinematik Split — Sol Geniş Mini Önizleme + Sağ Spektrum & Başlık
+                    HStack(spacing: 10) {
+                        ZStack(alignment: .bottomTrailing) {
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .fill(LinearGradient(colors: mediaPlatformGradient, startPoint: .topLeading, endPoint: .bottomTrailing))
+                                .frame(width: 34, height: 22)
+                            if let art = state.nowPlaying.artwork {
+                                Image(nsImage: art)
+                                    .resizable()
+                                    .aspectRatio(contentMode: .fill)
+                                    .frame(width: 34, height: 22)
+                                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            } else {
+                                Image(systemName: mediaPlatformSymbol)
+                                    .font(.system(size: 10, weight: .semibold))
+                                    .foregroundColor(.white)
+                            }
+                        }
+                        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Color.white.opacity(0.28), lineWidth: 0.7))
+                        .shadow(color: themeAccent.opacity(0.35), radius: 5)
+
+                        NotchEqualizerBars(
+                            isPlaying: state.nowPlaying.isPlaying,
+                            primary: themeAccent,
+                            secondary: themeSecondary,
+                            barCount: 5,
+                            multicolor: true,
+                            maxHeight: 14
+                        )
+
+                        NotchMarqueeText(
+                            text: state.nowPlaying.title,
+                            isPlaying: state.nowPlaying.isPlaying,
+                            fontSize: 10.5
+                        )
+
+                        if state.pomodoroRunning {
+                            Text(state.pomodoroFormatted)
+                                .font(.system(size: 9, weight: .semibold).monospacedDigit())
+                                .foregroundColor(.green)
+                        }
+                    }
+                    .padding(.horizontal, 13)
+
+                case .minimal:
+                    HStack(spacing: 8) {
+                        Image(systemName: state.nowPlaying.isPlaying ? "waveform" : "music.note")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundColor(state.nowPlaying.isPlaying ? themeAccent : .white.opacity(0.6))
+                        Text(state.nowPlaying.title)
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundColor(.white.opacity(0.88))
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                        Spacer()
+                        if !state.shelfItems.isEmpty {
+                            Label("\(state.shelfItems.count)", systemImage: "tray.fill")
+                                .font(.system(size: 9.5, weight: .bold).monospacedDigit())
+                                .foregroundColor(themeAccent)
+                        }
+                        if state.pomodoroRunning {
+                            Text(state.pomodoroFormatted)
+                                .font(.system(size: 9.5, weight: .semibold).monospacedDigit())
+                                .foregroundColor(.green)
+                        }
+                    }
+                    .padding(.horizontal, 14)
+                }
+            } else {
+                HStack(spacing: 8) {
+                    Circle()
+                        .fill(manager.isWhiteDimmingTemporarilyPaused ? Color.orange : themeAccent.opacity(0.88))
+                        .frame(width: 5.5, height: 5.5)
+                    Text("Monitör Stüdyo")
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundColor(.white.opacity(0.68))
+                    Spacer()
+                    if !state.shelfItems.isEmpty {
+                        Label("\(state.shelfItems.count)", systemImage: "tray.fill")
+                            .font(.system(size: 9.5, weight: .bold).monospacedDigit())
+                            .foregroundColor(themeAccent)
+                    }
+                    if state.pomodoroRunning {
+                        Text(state.pomodoroFormatted)
+                            .font(.system(size: 9.5, weight: .semibold).monospacedDigit())
+                            .foregroundColor(.green)
+                    }
+                }
+                .padding(.horizontal, 14)
+            }
+        }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
@@ -1411,6 +1775,21 @@ struct NotchHubView: View {
                             NotchHubController.shared.repositionCurrentPanel()
                         }
                         Divider()
+                        Menu(lang.t("Çentik Görünümü", "Notch Style")) {
+                            ForEach(NotchVisualStyle.allCases) { style in
+                                Button {
+                                    manager.config.menuPrefs.notchVisualStyle = style
+                                    manager.saveConfig()
+                                    NotchHubController.shared.repositionCurrentPanel()
+                                } label: {
+                                    if manager.config.menuPrefs.notchVisualStyle == style {
+                                        Label(style.label(lang), systemImage: "checkmark")
+                                    } else {
+                                        Text(style.label(lang))
+                                    }
+                                }
+                            }
+                        }
                         Menu(lang.t("Çentik Hassasiyeti", "Notch Sensitivity")) {
                             Button(lang.t("Anında Aç (0 ms)", "Instant (0 ms)")) {
                                 manager.config.menuPrefs.notchOpenOnHover = true
@@ -2240,7 +2619,14 @@ final class NotchHubController {
             return NSSize(width: 580, height: h)
         }
         if state.hudVisible { return NSSize(width: 340, height: 46) }
-        if state.nowPlaying.hasTrack { return NSSize(width: 290, height: 32) }
+        if state.nowPlaying.hasTrack {
+            switch DisplayAutomationManager.shared.config.menuPrefs.notchVisualStyle {
+            case .ambientGlow: return NSSize(width: 316, height: 35)
+            case .prismVinyl: return NSSize(width: 320, height: 35)
+            case .cinematicSplit: return NSSize(width: 376, height: 38)
+            case .minimal: return NSSize(width: 290, height: 32)
+            }
+        }
         return NSSize(width: 204, height: 32)
     }
 

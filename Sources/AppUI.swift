@@ -1737,6 +1737,26 @@ struct MenuSettingsTab: View {
                 }
                 .disabled(!manager.config.menuPrefs.notchHubEnabled)
 
+                HStack {
+                    Text(lang.t("Çentik Görünüm Stili:", "Notch Visual Style:"))
+                    Spacer()
+                    Picker("", selection: Binding(
+                        get: { manager.config.menuPrefs.notchVisualStyle },
+                        set: {
+                            manager.config.menuPrefs.notchVisualStyle = $0
+                            manager.saveConfig()
+                            NotchHubController.shared.repositionCurrentPanel()
+                        }
+                    )) {
+                        ForEach(NotchVisualStyle.allCases) { style in
+                            Text(style.label(lang)).tag(style)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(width: 260)
+                }
+                .disabled(!manager.config.menuPrefs.notchHubEnabled)
+
                 Toggle(lang.t("Fare üzerine gelince çentiği otomatik aç (kapalıysa sadece tıklayınca açılır)", "Open notch automatically on hover (click-only when off)"), isOn: Binding(
                     get: { manager.config.menuPrefs.notchOpenOnHover },
                     set: {
