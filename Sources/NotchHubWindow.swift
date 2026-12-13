@@ -1,4 +1,5 @@
 import Cocoa
+import CoreAudio
 import EventKit
 import IOKit.ps
 import SwiftUI
@@ -35,10 +36,23 @@ struct NowPlayingInfo: Equatable {
     var artist: String = ""
     var album: String = ""
     var appName: String = ""
+    var bundleID: String = ""
+    var mediaURL: String = ""
     var isPlaying: Bool = false
     var artwork: NSImage? = nil
 
     var hasTrack: Bool { !title.isEmpty }
+
+    static func == (lhs: NowPlayingInfo, rhs: NowPlayingInfo) -> Bool {
+        lhs.title == rhs.title &&
+        lhs.artist == rhs.artist &&
+        lhs.album == rhs.album &&
+        lhs.appName == rhs.appName &&
+        lhs.bundleID == rhs.bundleID &&
+        lhs.mediaURL == rhs.mediaURL &&
+        lhs.isPlaying == rhs.isPlaying &&
+        ((lhs.artwork == nil) == (rhs.artwork == nil))
+    }
 }
 
 enum NotchTab: String, CaseIterable, Identifiable {
@@ -82,6 +96,23 @@ final class MediaControllerBridge {
         }
     }
 
+    private struct BrowserSpec {
+        let bundleID: String
+        let appName: String
+        let isSafari: Bool
+    }
+
+    private let supportedBrowsers: [BrowserSpec] = [
+        BrowserSpec(bundleID: "com.google.Chrome", appName: "Google Chrome", isSafari: false),
+        BrowserSpec(bundleID: "com.apple.Safari", appName: "Safari", isSafari: true),
+        BrowserSpec(bundleID: "company.thebrowser.Browser", appName: "Arc", isSafari: false),
+        BrowserSpec(bundleID: "com.brave.Browser", appName: "Brave Browser", isSafari: false),
+        BrowserSpec(bundleID: "com.microsoft.edgemac", appName: "Microsoft Edge", isSafari: false),
+        BrowserSpec(bundleID: "com.vivaldi.Vivaldi", appName: "Vivaldi", isSafari: false),
+        BrowserSpec(bundleID: "com.operasoftware.Opera", appName: "Opera", isSafari: false),
+        BrowserSpec(bundleID: "com.google.Chrome.canary", appName: "Google Chrome Canary", isSafari: false)
+    ]
+
     func fetchNowPlaying(completion: @escaping (NowPlayingInfo) -> Void) {
         if let getInfo = getInfoFn {
             getInfo(mediaQueue) { dict in
@@ -99,109 +130,383 @@ final class MediaControllerBridge {
                         artist: artist,
                         album: album,
                         appName: "Medya",
+                        bundleID: "",
+                        mediaURL: "",
                         isPlaying: rate > 0.01,
                         artwork: img
                     )
                     DispatchQueue.main.async { completion(info) }
                     return
                 }
-                self.fetchViaAppleScript(completion: completion)
+                self.fetchUniversalFallback(completion: completion)
             }
         } else {
             mediaQueue.async {
-                self.fetchViaAppleScript(completion: completion)
+                self.fetchUniversalFallback(completion: completion)
             }
         }
     }
 
-    private func fetchViaAppleScript(completion: @escaping (NowPlayingInfo) -> Void) {
-        let running = NSWorkspace.shared.runningApplications.compactMap { $0.bundleIdentifier }
-        if running.contains("com.spotify.client") {
-            let script = """
-            tell application "Spotify"
-                if player state is playing or player state is paused then
-                    return (player state as string) & "|||" & (name of current track) & "|||" & (artist of current track) & "|||" & (album of current track)
-                end if
-            end tell
-            """
-            if let info = runMediaScript(script, appName: "Spotify") {
-                DispatchQueue.main.async { completion(info) }
+    private func fetchUniversalFallback(completion: @escaping (NowPlayingInfo) -> Void) {
+        let runningApps = NSWorkspace.shared.runningApplications
+        let runningIDs = Set(runningApps.compactMap { $0.bundleIdentifier })
+        let audioActive = isSystemAudioRunning()
+
+        // 1) Aktif çalan Spotify veya Apple Music öncelikli
+        var pausedNative: NowPlayingInfo? = nil
+        if runningIDs.contains("com.spotify.client"), let sp = querySpotify() {
+            if sp.isPlaying {
+                DispatchQueue.main.async { completion(sp) }
                 return
             }
+            pausedNative = sp
         }
-        if running.contains("com.apple.Music") {
-            let script = """
-            tell application "Music"
-                if player state is playing or player state is paused then
-                    return (player state as string) & "|||" & (name of current track) & "|||" & (artist of current track) & "|||" & (album of current track)
-                end if
-            end tell
-            """
-            if let info = runMediaScript(script, appName: "Apple Music") {
-                DispatchQueue.main.async { completion(info) }
+        if runningIDs.contains("com.apple.Music"), let am = queryAppleMusic() {
+            if am.isPlaying {
+                DispatchQueue.main.async { completion(am) }
                 return
             }
+            if pausedNative == nil { pausedNative = am }
         }
+
+        // 2) Tarayıcılarda YouTube, Facebook, Twitch, Netflix, Instagram, X, Vimeo, SoundCloud vb.
+        if let browserMedia = queryRunningBrowsers(runningIDs: runningIDs, audioActive: audioActive) {
+            DispatchQueue.main.async { completion(browserMedia) }
+            return
+        }
+
+        // 3) Duraklatılmış Spotify/Apple Music varsa onu göster
+        if let paused = pausedNative {
+            DispatchQueue.main.async { completion(paused) }
+            return
+        }
+
         DispatchQueue.main.async { completion(NowPlayingInfo()) }
     }
 
-    private func runMediaScript(_ source: String, appName: String) -> NowPlayingInfo? {
-        guard let appleScript = NSAppleScript(source: source) else { return nil }
-        var err: NSDictionary?
-        let out = appleScript.executeAndReturnError(&err)
-        guard err == nil, let str = out.stringValue else { return nil }
+    private func querySpotify() -> NowPlayingInfo? {
+        let script = """
+        tell application "Spotify"
+            if player state is playing or player state is paused then
+                return (player state as string) & "|||" & (name of current track) & "|||" & (artist of current track) & "|||" & (album of current track)
+            end if
+        end tell
+        """
+        guard let str = runAppleScript(script) else { return nil }
         let parts = str.components(separatedBy: "|||")
-        guard parts.count >= 3 else { return nil }
+        guard parts.count >= 3, !parts[1].isEmpty else { return nil }
         return NowPlayingInfo(
             title: parts[1],
             artist: parts[2],
             album: parts.count > 3 ? parts[3] : "",
-            appName: appName,
+            appName: "Spotify",
+            bundleID: "com.spotify.client",
+            mediaURL: "",
             isPlaying: parts[0].lowercased().contains("playing"),
             artwork: nil
         )
     }
 
-    func togglePlayPause() {
-        // kMRTogglePlayPause = 2
-        if let send = sendCmdFn, send(2, nil) { return }
-        mediaQueue.async {
-            let running = NSWorkspace.shared.runningApplications.compactMap { $0.bundleIdentifier }
-            if running.contains("com.spotify.client") {
-                _ = NSAppleScript(source: "tell application \"Spotify\" to playpause")?.executeAndReturnError(nil)
-            } else if running.contains("com.apple.Music") {
-                _ = NSAppleScript(source: "tell application \"Music\" to playpause")?.executeAndReturnError(nil)
+    private func queryAppleMusic() -> NowPlayingInfo? {
+        let script = """
+        tell application "Music"
+            if player state is playing or player state is paused then
+                return (player state as string) & "|||" & (name of current track) & "|||" & (artist of current track) & "|||" & (album of current track)
+            end if
+        end tell
+        """
+        guard let str = runAppleScript(script) else { return nil }
+        let parts = str.components(separatedBy: "|||")
+        guard parts.count >= 3, !parts[1].isEmpty else { return nil }
+        return NowPlayingInfo(
+            title: parts[1],
+            artist: parts[2],
+            album: parts.count > 3 ? parts[3] : "",
+            appName: "Apple Music",
+            bundleID: "com.apple.Music",
+            mediaURL: "",
+            isPlaying: parts[0].lowercased().contains("playing"),
+            artwork: nil
+        )
+    }
+
+    private func queryRunningBrowsers(runningIDs: Set<String>, audioActive: Bool) -> NowPlayingInfo? {
+        let frontBundleID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? ""
+        let ordered = supportedBrowsers
+            .filter { runningIDs.contains($0.bundleID) }
+            .sorted { ($0.bundleID == frontBundleID ? 0 : 1) < ($1.bundleID == frontBundleID ? 0 : 1) }
+
+        for browser in ordered {
+            let script: String
+            if browser.isSafari {
+                script = """
+                tell application "Safari"
+                    if (count of windows) is 0 then return ""
+                    set output to ""
+                    try
+                        set curTab to current tab of front window
+                        set output to (name of curTab) & "|||" & (URL of curTab)
+                    end try
+                    set wLimit to count of windows
+                    if wLimit > 3 then set wLimit to 3
+                    repeat with wi from 1 to wLimit
+                        try
+                            set tList to tabs of window wi
+                            repeat with t in tList
+                                set u to URL of t
+                                set n to name of t
+                                if u is not missing value then
+                                    set output to output & "\n" & n & "|||" & u
+                                end if
+                            end repeat
+                        end try
+                    end repeat
+                    return output
+                end tell
+                """
+            } else {
+                script = """
+                tell application "\(browser.appName)"
+                    if (count of windows) is 0 then return ""
+                    set output to ""
+                    try
+                        set curTab to active tab of front window
+                        set output to (title of curTab) & "|||" & (URL of curTab)
+                    end try
+                    set wLimit to count of windows
+                    if wLimit > 3 then set wLimit to 3
+                    repeat with wi from 1 to wLimit
+                        try
+                            set tList to tabs of window wi
+                            repeat with t in tList
+                                set u to URL of t
+                                set n to title of t
+                                if u is not missing value then
+                                    set output to output & "\n" & n & "|||" & u
+                                end if
+                            end repeat
+                        end try
+                    end repeat
+                    return output
+                end tell
+                """
             }
+
+            guard let raw = runAppleScript(script), !raw.isEmpty else { continue }
+            let lines = raw.components(separatedBy: .newlines).filter { !$0.isEmpty }
+            for line in lines {
+                let parts = line.components(separatedBy: "|||")
+                guard parts.count >= 2 else { continue }
+                let rawTitle = parts[0].trimmingCharacters(in: .whitespacesAndNewlines)
+                let urlStr = parts[1].trimmingCharacters(in: .whitespacesAndNewlines)
+                if let info = buildBrowserMediaInfo(
+                    rawTitle: rawTitle,
+                    urlStr: urlStr,
+                    browserName: browser.appName,
+                    bundleID: browser.bundleID,
+                    audioActive: audioActive
+                ) {
+                    return info
+                }
+            }
+        }
+        return nil
+    }
+
+    private func buildBrowserMediaInfo(
+        rawTitle: String,
+        urlStr: String,
+        browserName: String,
+        bundleID: String,
+        audioActive: Bool
+    ) -> NowPlayingInfo? {
+        let lowerURL = urlStr.lowercased()
+        guard let platform = detectMediaPlatform(urlLower: lowerURL, title: rawTitle) else {
+            return nil
+        }
+
+        let cleanedTitle = cleanMediaTitle(rawTitle)
+        guard !cleanedTitle.isEmpty else { return nil }
+
+        return NowPlayingInfo(
+            title: cleanedTitle,
+            artist: "\(platform) · \(browserName)",
+            album: platform,
+            appName: browserName,
+            bundleID: bundleID,
+            mediaURL: urlStr,
+            isPlaying: audioActive,
+            artwork: nil
+        )
+    }
+
+    private func detectMediaPlatform(urlLower: String, title: String) -> String? {
+        if urlLower.contains("music.youtube.com") { return "YouTube Music" }
+        if urlLower.contains("youtube.com/watch") || urlLower.contains("youtube.com/shorts") ||
+           urlLower.contains("youtube.com/live") || urlLower.contains("youtu.be/") {
+            return "YouTube"
+        }
+        if urlLower.contains("facebook.com/watch") || urlLower.contains("facebook.com/reel") ||
+           urlLower.contains("facebook.com/share/v") || urlLower.contains("facebook.com/share/r") ||
+           urlLower.contains("fb.watch") || (urlLower.contains("facebook.com") && urlLower.contains("videos")) {
+            return "Facebook"
+        }
+        if urlLower.contains("instagram.com/reel") || urlLower.contains("instagram.com/p/") { return "Instagram" }
+        if urlLower.contains("twitch.tv/") && !urlLower.hasSuffix("twitch.tv/") { return "Twitch" }
+        if urlLower.contains("kick.com/") && !urlLower.hasSuffix("kick.com/") { return "Kick" }
+        if urlLower.contains("netflix.com/watch") { return "Netflix" }
+        if urlLower.contains("vimeo.com/") { return "Vimeo" }
+        if urlLower.contains("soundcloud.com/") { return "SoundCloud" }
+        if urlLower.contains("open.spotify.com/") { return "Spotify Web" }
+        if urlLower.contains("music.apple.com/") { return "Apple Music Web" }
+        if urlLower.contains("tiktok.com/") && urlLower.contains("video") { return "TikTok" }
+        if urlLower.contains("dailymotion.com/video") { return "Dailymotion" }
+        if urlLower.contains("primevideo.com/detail") || urlLower.contains("disneyplus.com/video") ||
+           urlLower.contains("blutv.com") || urlLower.contains("exxen.com") || urlLower.contains("gain.tv") {
+            return "Video"
+        }
+        if (urlLower.contains("x.com/") || urlLower.contains("twitter.com/")) && urlLower.contains("status") {
+            return "X"
+        }
+        if urlLower.contains("facebook.com") && title.lowercased().contains("watch") {
+            return "Facebook"
+        }
+        return nil
+    }
+
+    private func cleanMediaTitle(_ raw: String) -> String {
+        var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let regex = try? NSRegularExpression(pattern: "^\\(\\d+\\+?\\)\\s*", options: []) {
+            let range = NSRange(s.startIndex..<s.endIndex, in: s)
+            s = regex.stringByReplacingMatches(in: s, options: [], range: range, withTemplate: "")
+        }
+        let suffixes = [
+            " - YouTube Music", " - YouTube", " | Facebook", " - Facebook",
+            " - Twitch", " | Netflix", " - Netflix", " on Vimeo", " - Vimeo",
+            " | SoundCloud", " - SoundCloud", " - Google Chrome", " — Mozilla Firefox"
+        ]
+        for suf in suffixes {
+            if s.hasSuffix(suf) {
+                s = String(s.dropLast(suf.count))
+            }
+        }
+        return s.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private func isSystemAudioRunning() -> Bool {
+        var deviceID = AudioDeviceID(0)
+        var propSize = UInt32(MemoryLayout<AudioDeviceID>.size)
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyDefaultOutputDevice,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        let status = AudioObjectGetPropertyData(
+            AudioObjectID(kAudioObjectSystemObject),
+            &address,
+            0,
+            nil,
+            &propSize,
+            &deviceID
+        )
+        guard status == noErr, deviceID != 0 else { return false }
+
+        var isRunning: UInt32 = 0
+        var runSize = UInt32(MemoryLayout<UInt32>.size)
+        var runAddr = AudioObjectPropertyAddress(
+            mSelector: kAudioDevicePropertyDeviceIsRunningSomewhere,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        let runStatus = AudioObjectGetPropertyData(deviceID, &runAddr, 0, nil, &runSize, &isRunning)
+        return runStatus == noErr && isRunning != 0
+    }
+
+    private func runAppleScript(_ source: String) -> String? {
+        guard let appleScript = NSAppleScript(source: source) else { return nil }
+        var err: NSDictionary?
+        let out = appleScript.executeAndReturnError(&err)
+        guard err == nil else { return nil }
+        return out.stringValue
+    }
+
+    private func postSystemMediaKey(_ keyCode: Int32) {
+        // NX_KEYTYPE_PLAY = 16, NX_KEYTYPE_NEXT = 17, NX_KEYTYPE_PREVIOUS = 18
+        let keyDownData1 = Int((keyCode << 16) | (0x0A << 8))
+        let keyUpData1 = Int((keyCode << 16) | (0x0B << 8))
+
+        if let down = NSEvent.otherEvent(
+            with: .systemDefined,
+            location: .zero,
+            modifierFlags: NSEvent.ModifierFlags(rawValue: 0xA00),
+            timestamp: 0,
+            windowNumber: 0,
+            context: nil,
+            subtype: 8,
+            data1: keyDownData1,
+            data2: -1
+        )?.cgEvent {
+            down.post(tap: .cgSessionEventTap)
+        }
+        if let up = NSEvent.otherEvent(
+            with: .systemDefined,
+            location: .zero,
+            modifierFlags: NSEvent.ModifierFlags(rawValue: 0xB00),
+            timestamp: 0,
+            windowNumber: 0,
+            context: nil,
+            subtype: 8,
+            data1: keyUpData1,
+            data2: -1
+        )?.cgEvent {
+            up.post(tap: .cgSessionEventTap)
         }
     }
 
-    func nextTrack() {
-        // kMRNextTrack = 4
-        if let send = sendCmdFn, send(4, nil) { return }
-        mediaQueue.async {
-            let running = NSWorkspace.shared.runningApplications.compactMap { $0.bundleIdentifier }
-            if running.contains("com.spotify.client") {
-                _ = NSAppleScript(source: "tell application \"Spotify\" to next track")?.executeAndReturnError(nil)
-            } else if running.contains("com.apple.Music") {
-                _ = NSAppleScript(source: "tell application \"Music\" to next track")?.executeAndReturnError(nil)
-            }
+    func togglePlayPause(currentBundleID: String = "") {
+        if currentBundleID == "com.spotify.client" {
+            mediaQueue.async { _ = self.runAppleScript("tell application \"Spotify\" to playpause") }
+            return
         }
+        if currentBundleID == "com.apple.Music" {
+            mediaQueue.async { _ = self.runAppleScript("tell application \"Music\" to playpause") }
+            return
+        }
+        postSystemMediaKey(16)
+        _ = sendCmdFn?(2, nil)
     }
 
-    func previousTrack() {
-        // kMRPreviousTrack = 5
-        if let send = sendCmdFn, send(5, nil) { return }
-        mediaQueue.async {
-            let running = NSWorkspace.shared.runningApplications.compactMap { $0.bundleIdentifier }
-            if running.contains("com.spotify.client") {
-                _ = NSAppleScript(source: "tell application \"Spotify\" to previous track")?.executeAndReturnError(nil)
-            } else if running.contains("com.apple.Music") {
-                _ = NSAppleScript(source: "tell application \"Music\" to previous track")?.executeAndReturnError(nil)
-            }
+    func nextTrack(currentBundleID: String = "") {
+        if currentBundleID == "com.spotify.client" {
+            mediaQueue.async { _ = self.runAppleScript("tell application \"Spotify\" to next track") }
+            return
         }
+        if currentBundleID == "com.apple.Music" {
+            mediaQueue.async { _ = self.runAppleScript("tell application \"Music\" to next track") }
+            return
+        }
+        postSystemMediaKey(17)
+        _ = sendCmdFn?(4, nil)
     }
 
-    func openMusicApp() {
+    func previousTrack(currentBundleID: String = "") {
+        if currentBundleID == "com.spotify.client" {
+            mediaQueue.async { _ = self.runAppleScript("tell application \"Spotify\" to previous track") }
+            return
+        }
+        if currentBundleID == "com.apple.Music" {
+            mediaQueue.async { _ = self.runAppleScript("tell application \"Music\" to previous track") }
+            return
+        }
+        postSystemMediaKey(18)
+        _ = sendCmdFn?(5, nil)
+    }
+
+    func openSourceOrMusicApp(bundleID: String = "") {
+        if !bundleID.isEmpty, let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
+            NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
+            return
+        }
         if let spotify = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.spotify.client") {
             NSWorkspace.shared.openApplication(at: spotify, configuration: NSWorkspace.OpenConfiguration())
         } else if let music = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Music") {
@@ -291,9 +596,19 @@ final class NotchHubState: ObservableObject {
 
     func refreshMedia() {
         MediaControllerBridge.shared.fetchNowPlaying { [weak self] info in
-            if self?.nowPlaying != info {
-                self?.nowPlaying = info
+            guard let self = self else { return }
+            if self.nowPlaying != info {
+                self.nowPlaying = info
             }
+        }
+    }
+
+    func applyArtwork(_ image: NSImage, forURL urlString: String) {
+        guard nowPlaying.hasTrack else { return }
+        if nowPlaying.mediaURL == urlString || nowPlaying.mediaURL.contains("youtu") {
+            var updated = nowPlaying
+            updated.artwork = image
+            nowPlaying = updated
         }
     }
 
@@ -748,13 +1063,34 @@ struct NotchHubView: View {
 
     // MARK: - Tab 1: Medya & Playlist Oynatma
 
+    private var mediaPlatformGradient: [Color] {
+        let p = state.nowPlaying.album.lowercased()
+        if p.contains("youtube") { return [Color.red.opacity(0.75), Color.orange.opacity(0.45)] }
+        if p.contains("facebook") { return [Color.blue.opacity(0.75), Color.cyan.opacity(0.45)] }
+        if p.contains("twitch") { return [Color.purple.opacity(0.80), Color.indigo.opacity(0.50)] }
+        if p.contains("netflix") { return [Color.red.opacity(0.85), Color.black.opacity(0.80)] }
+        if p.contains("spotify") || state.nowPlaying.appName == "Spotify" {
+            return [Color.green.opacity(0.70), Color.teal.opacity(0.45)]
+        }
+        return [Color.purple.opacity(0.45), Color.cyan.opacity(0.35)]
+    }
+
+    private var mediaPlatformSymbol: String {
+        let p = state.nowPlaying.album.lowercased()
+        if p.contains("youtube") || p.contains("facebook") || p.contains("netflix") ||
+           p.contains("twitch") || p.contains("vimeo") || p.contains("video") {
+            return state.nowPlaying.isPlaying ? "play.rectangle.fill" : "play.tv"
+        }
+        return state.nowPlaying.isPlaying ? "waveform" : "music.note.list"
+    }
+
     private var mediaTabContent: some View {
         HStack(spacing: 14) {
             ZStack {
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .fill(
                         LinearGradient(
-                            colors: [Color.purple.opacity(0.45), Color.cyan.opacity(0.35)],
+                            colors: mediaPlatformGradient,
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
                         )
@@ -767,9 +1103,9 @@ struct NotchHubView: View {
                         .frame(width: 82, height: 82)
                         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 } else {
-                    Image(systemName: state.nowPlaying.isPlaying ? "waveform" : "music.note.list")
+                    Image(systemName: mediaPlatformSymbol)
                         .font(.system(size: 28, weight: .light))
-                        .foregroundColor(.white.opacity(0.88))
+                        .foregroundColor(.white.opacity(0.92))
                 }
             }
 
@@ -787,7 +1123,7 @@ struct NotchHubView: View {
                     Text("Şu an oynatılan medya yok")
                         .font(.system(size: 13.5, weight: .semibold))
                         .foregroundColor(.white.opacity(0.9))
-                    Text("Spotify, Apple Music veya tarayıcıdan bir parça/playlist başlat.")
+                    Text("YouTube, Facebook, Spotify veya Apple Music'te bir video/parça başlat.")
                         .font(.system(size: 11))
                         .foregroundColor(.white.opacity(0.58))
                         .lineLimit(2)
@@ -795,7 +1131,7 @@ struct NotchHubView: View {
 
                 HStack(spacing: 14) {
                     Button {
-                        MediaControllerBridge.shared.previousTrack()
+                        MediaControllerBridge.shared.previousTrack(currentBundleID: state.nowPlaying.bundleID)
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { state.refreshMedia() }
                     } label: {
                         Image(systemName: "backward.fill")
@@ -805,7 +1141,7 @@ struct NotchHubView: View {
                     .buttonStyle(.plain)
 
                     Button {
-                        MediaControllerBridge.shared.togglePlayPause()
+                        MediaControllerBridge.shared.togglePlayPause(currentBundleID: state.nowPlaying.bundleID)
                         state.nowPlaying.isPlaying.toggle()
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { state.refreshMedia() }
                     } label: {
@@ -816,7 +1152,7 @@ struct NotchHubView: View {
                     .buttonStyle(.plain)
 
                     Button {
-                        MediaControllerBridge.shared.nextTrack()
+                        MediaControllerBridge.shared.nextTrack(currentBundleID: state.nowPlaying.bundleID)
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { state.refreshMedia() }
                     } label: {
                         Image(systemName: "forward.fill")
@@ -827,8 +1163,8 @@ struct NotchHubView: View {
 
                     Spacer()
 
-                    Button("Müzik Uygulamasını Aç") {
-                        MediaControllerBridge.shared.openMusicApp()
+                    Button(state.nowPlaying.hasTrack && !state.nowPlaying.appName.isEmpty ? "\(state.nowPlaying.appName)'i Aç" : "Müzik Uygulamasını Aç") {
+                        MediaControllerBridge.shared.openSourceOrMusicApp(bundleID: state.nowPlaying.bundleID)
                     }
                     .font(.system(size: 10.5, weight: .medium))
                     .foregroundColor(.cyan)
