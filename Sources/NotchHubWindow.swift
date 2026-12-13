@@ -1,3 +1,4 @@
+import ApplicationServices
 import Cocoa
 import CoreAudio
 import EventKit
@@ -463,6 +464,13 @@ final class MediaControllerBridge {
         return out.stringValue
     }
 
+    private func executeAppleScript(_ source: String) -> Bool {
+        guard let appleScript = NSAppleScript(source: source) else { return false }
+        var err: NSDictionary?
+        _ = appleScript.executeAndReturnError(&err)
+        return err == nil
+    }
+
     private var lastMediaCommandAt: Date = .distantPast
 
     private func canSendMediaCommand() -> Bool {
@@ -509,44 +517,77 @@ final class MediaControllerBridge {
         }
     }
 
-    func togglePlayPause(currentBundleID: String = "") {
+    private func sendMediaCommand(
+        bundleID: String,
+        spotifyCmd: String,
+        musicCmd: String,
+        mediaRemoteCmd: UInt32,
+        hidKeyCode: Int32
+    ) {
         guard canSendMediaCommand() else { return }
-        if currentBundleID == "com.spotify.client" {
-            mediaQueue.async { _ = self.runAppleScript("tell application \"Spotify\" to playpause") }
+
+        if bundleID == "com.spotify.client" {
+            mediaQueue.async {
+                if !self.executeAppleScript("tell application \"Spotify\" to \(spotifyCmd)") {
+                    self.sendUniversalMediaCommand(mediaRemoteCmd: mediaRemoteCmd, hidKeyCode: hidKeyCode)
+                }
+            }
             return
         }
-        if currentBundleID == "com.apple.Music" {
-            mediaQueue.async { _ = self.runAppleScript("tell application \"Music\" to playpause") }
+        if bundleID == "com.apple.Music" {
+            mediaQueue.async {
+                if !self.executeAppleScript("tell application \"Music\" to \(musicCmd)") {
+                    self.sendUniversalMediaCommand(mediaRemoteCmd: mediaRemoteCmd, hidKeyCode: hidKeyCode)
+                }
+            }
             return
         }
-        // Yalnızca tek bir sistem medya tuşu gönder (MediaRemote + HID çift tetiklemesini önle)
-        postSystemMediaKey(16)
+
+        sendUniversalMediaCommand(mediaRemoteCmd: mediaRemoteCmd, hidKeyCode: hidKeyCode)
+    }
+
+    private func sendUniversalMediaCommand(mediaRemoteCmd: UInt32, hidKeyCode: Int32) {
+        // Erişilebilirlik izni varsa tek bir sistem HID medya tuşu gönder (tüm tarayıcılar + uygulamalar için en kararlı yol).
+        if AXIsProcessTrusted() {
+            postSystemMediaKey(hidKeyCode)
+            return
+        }
+        // Erişilebilirlik izni henüz verilmediyse MediaRemote üzerinden gönder (izin gerektirmeden çalışır).
+        if let sendCmd = sendCmdFn, sendCmd(mediaRemoteCmd, nil) {
+            return
+        }
+        // Son çare olarak HID tuşunu dene.
+        postSystemMediaKey(hidKeyCode)
+    }
+
+    func togglePlayPause(currentBundleID: String = "") {
+        sendMediaCommand(
+            bundleID: currentBundleID,
+            spotifyCmd: "playpause",
+            musicCmd: "playpause",
+            mediaRemoteCmd: 2, // kMRTogglePlayPause
+            hidKeyCode: 16     // NX_KEYTYPE_PLAY
+        )
     }
 
     func nextTrack(currentBundleID: String = "") {
-        guard canSendMediaCommand() else { return }
-        if currentBundleID == "com.spotify.client" {
-            mediaQueue.async { _ = self.runAppleScript("tell application \"Spotify\" to next track") }
-            return
-        }
-        if currentBundleID == "com.apple.Music" {
-            mediaQueue.async { _ = self.runAppleScript("tell application \"Music\" to next track") }
-            return
-        }
-        postSystemMediaKey(17)
+        sendMediaCommand(
+            bundleID: currentBundleID,
+            spotifyCmd: "next track",
+            musicCmd: "next track",
+            mediaRemoteCmd: 4, // kMRNextTrack
+            hidKeyCode: 17     // NX_KEYTYPE_NEXT
+        )
     }
 
     func previousTrack(currentBundleID: String = "") {
-        guard canSendMediaCommand() else { return }
-        if currentBundleID == "com.spotify.client" {
-            mediaQueue.async { _ = self.runAppleScript("tell application \"Spotify\" to previous track") }
-            return
-        }
-        if currentBundleID == "com.apple.Music" {
-            mediaQueue.async { _ = self.runAppleScript("tell application \"Music\" to previous track") }
-            return
-        }
-        postSystemMediaKey(18)
+        sendMediaCommand(
+            bundleID: currentBundleID,
+            spotifyCmd: "previous track",
+            musicCmd: "previous track",
+            mediaRemoteCmd: 5, // kMRPreviousTrack
+            hidKeyCode: 18     // NX_KEYTYPE_PREVIOUS
+        )
     }
 
     func openSourceOrMusicApp(bundleID: String = "") {
