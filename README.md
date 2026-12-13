@@ -1,6 +1,6 @@
 # Monitor Studio (Monitör Stüdyo)
 
-**Dynamic Notch Hub (Shelf + Inline HUD + Pomodoro + Color Eyedropper), eye-comfort white dimming, hardware DDC/CI brightness & contrast control, and Adobe AE/Premiere auto-pause for macOS and Windows.**
+**Dynamic Notch Control Center (Media, Calendar, AirDrop File Shelf, Inline HUD, Pomodoro & Color Eyedropper), Eye-Comfort White Dimming, Hardware DDC/CI Brightness & Contrast Control, and Adobe AE/Premiere Auto-Pause — for macOS and Windows.**
 
 [Türkçe Dokümantasyon (README.tr.md)](README.tr.md)
 
@@ -10,37 +10,69 @@
   <img src="docs/kurulum/demo-en.gif" alt="Monitor Studio v3.0 Overview" width="760" />
 </p>
 
-## What's New in v3.0 — Dynamic Notch Hub + Studio Suite
+## What Is Monitor Studio?
 
-- **Dynamic Notch Hub (macOS)**: Hover over the top-center MacBook notch (or top-center pill on external displays) to smoothly expand an interactive control center inspired by open-source Dynamic Island workflows — with 3 live tabs (**Monitor & Eye**, **File Shelf**, **Studio Tools**) and pin support.
-- **Drag & Drop File Shelf**: Drag files to the top notch to hold them temporarily, then drag them straight into After Effects, Premiere Pro, Mail, or Finder.
-- **Inline Notch HUD**: Brightness (`F1/F2`), Volume (`F10–F12`), Mute, and 20-20-20 Eye Rest alerts animate cleanly inside the top-center notch pill.
-- **Studio Tools (macOS + Windows)**: Built-in **25/5 Pomodoro Focus Timer**, live Clock & Battery glance, and 1-click **Screen Color Eyedropper** (macOS `NSColorSampler` → instant `#HEX` copy).
+Monitor Studio combines a **Dynamic Notch Hub** for macOS with a **cross-platform Eye-Comfort & Hardware Display Controller** for both macOS and Windows:
 
-## How to Use
+- **Dynamic Notch Control Center (macOS)**: Smoothly expands when you hover over the top-center notch (or drag files to the top edge), giving instant access to **Media**, **Calendar**, **File Shelf + AirDrop**, and **Display & Eye Health** without switching windows.
+- **Eye-Comfort White Dimming (macOS + Windows)**: Uses a **4-stage monotonic GPU LUT** to soften harsh white pages while keeping dark areas untouched and boosting text clarity via an S-curve — automatically pausing whenever **Adobe After Effects** or **Adobe Premiere Pro** is active.
+- **Hardware DDC/CI & Studio Tools**: Native hardware brightness/contrast control for external monitors, 25/5 Pomodoro focus timer, 20-20-20 eye rest reminders, and a 1-click `#HEX` screen color eyedropper.
+
+## Detailed Usage Guide
 
 <p align="center">
   <img src="docs/kurulum/usage-en.gif" alt="How to Use Monitor Studio" width="760" />
 </p>
 
-1. **Hover the Top Notch (macOS) or Open Menu Bar / Dock / Windows Tray**: Access monitors, Eye Health presets, File Shelf, and Studio Tools in one gesture.
-2. **Activate Eye Health Mode**: Choose **Eye Health** or **Night / Reading** in one click, or fine-tune all 5 per-monitor sliders (**White Dimming**, **Overall Brightness Drop**, **Clarity S-Curve**, **Threshold**, **White Tint**).
-3. **Drag Files onto the Notch Shelf**: Drop any files onto the top notch while editing and drag them back out into Premiere Pro, After Effects, or Finder anytime.
-4. **Automatic Creative-App Protection**: **After Effects** and **Premiere Pro** automatically pause white dimming for 100% accurate color grading, then resume seamlessly in every other app.
+### 1. Media & Playlist Controls (macOS Notch)
+- Hover or click the top notch and open the **Media** tab.
+- View the active track, artist, and album artwork from **Spotify**, **Apple Music**, or system media players.
+- Use **Play / Pause**, **Next**, and **Previous** buttons directly in the notch, or click **Open Music App** to jump straight to your playlists. Even when collapsed, the notch pill shows the currently playing track.
 
-## Key Features
+### 2. Calendar Events (macOS Notch)
+- Open the **Calendar** tab inside the notch and grant one-time Calendar access.
+- View upcoming events for the next 3 days with calendar color markers and start/end times.
+- Events with a meeting link display a 1-click **Join** button right inside the notch.
+
+### 3. File Shelf, Drag & Drop & AirDrop (macOS Notch)
+- Drag any files from Finder or your Desktop to the top-center notch — the **File Shelf** opens automatically.
+- Hold multiple files temporarily, double-click to preview/open, right-click to reveal in Finder, or click **AirDrop** to send them wirelessly.
+- Drag files straight out of the notch into **After Effects**, **Premiere Pro**, **Mail**, **Slack**, or **Finder**.
+
+### 4. Moving the Notch & Switching Displays (macOS)
+- Click the **Move** icon in the top-right corner of the expanded notch to shift it **Left**, **Center**, or **Right**, or select **Move to Next Display** to place it on your external monitor.
+- Click the **Pin** icon to keep the notch open while working; toggle the Notch Hub or Inline Notch HUD anytime under **Settings → Menu**.
+
+### 5. Eye Health Mode & White Dimming (macOS + Windows)
+- Open **Eye Health Mode** (in the Notch, Menu Bar, or Windows window) and click **Eye Health** or **Night / Reading** for 1-click comfort.
+- Fine-tune all 5 per-monitor controls:
+  - **White Dimming (`0–100%`)**: Softens bright whites without washing out dark interfaces.
+  - **Overall Brightness Drop (`0` to `-50%`)**: Adds extra dimming on top of hardware brightness.
+  - **Clarity (`0` to `+100%`)**: Applies a subtle S-curve to sharpen dark text and edges.
+  - **Threshold (`45–90%`)**: Sets the brightness level where white roll-off begins.
+  - **White Tint (`Cool / Neutral / Warm`)**: Adjusts bright whites toward a comfortable paper tone.
+- **Creative-App Auto-Pause**: Enabled by default for **Adobe After Effects** and **Adobe Premiere Pro** so color grading stays 100% accurate.
+
+### 6. Studio Tools (Pomodoro, Eyedropper & 20-20-20)
+- **Pomodoro Timer (25 / 5 min)**: Start, pause, or reset focus sessions in the **Display & Eye** notch tab (macOS) or **Studio** tab (Windows).
+- **Screen Color Eyedropper (macOS)**: Click **HEX** to sample any pixel on screen and copy its `#HEX` code straight to your clipboard.
+- **20-20-20 Eye Rest Reminder**: Enable in Settings to get a gentle reminder every 20 minutes to look away for 20 seconds.
+
+## Feature Matrix
 
 | Feature | macOS (Native Swift/SwiftUI) | Windows (Electron + Win32 Native) |
 | :--- | :---: | :---: |
-| **Dynamic Notch Hub** (Hover/Drag Expand + Inline HUD + Pin) | Yes | — |
-| **Drag & Drop File Shelf** (Temporary File Holding Area) | Yes | — |
-| **Studio Tools** (25/5 Pomodoro Focus Timer + 1-Click `#HEX` Eyedropper) | Yes | Pomodoro |
-| **Eye Health Mode** (4-stage GPU LUT: White Dimming, Clarity, Overall Dim, Threshold, Tint) | Yes | Yes |
-| **Hardware DDC/CI Brightness & Contrast** for external monitors | Yes (`IOAVService`) | Yes (`dxva2.dll`) |
+| **Dynamic Notch Hub** (Hover/Drag Expand, Move Left/Right/Display, Pin) | Yes | — |
+| **Media & Playlist Controls** (Now Playing, Artwork, Play/Pause/Skip) | Yes | — |
+| **Calendar Integration** (Upcoming 3-Day Events + 1-Click Meeting Join) | Yes (`EventKit`) | — |
+| **Drag & Drop File Shelf + AirDrop** | Yes | — |
+| **Inline Notch HUD** (Brightness, Volume, Mute, Eye Rest) | Yes | — |
+| **Eye Health Mode** (4-stage GPU LUT + 6 Presets + 5 Sliders) | Yes | Yes |
+| **Hardware DDC/CI Brightness & Contrast** | Yes (`IOAVService`) | Yes (`dxva2.dll`) |
 | **Auto-Pause in Adobe After Effects & Premiere Pro** | Yes | Yes |
-| **20-20-20 Eye Rest Reminder** | Yes (Notch HUD) | Yes (System Notification) |
+| **25/5 Pomodoro Timer & 20-20-20 Eye Rest** | Yes | Yes |
+| **1-Click `#HEX` Screen Color Eyedropper** | Yes (`NSColorSampler`) | — |
 | **Auto Reference Mode & Safe RGB ColorSync ICC Guard** | Yes | — |
-| **CoreAudio + DDC Volume Control & Media Keys (F1/F2, F10–F12)** | Yes | — |
 | **100% Local & Offline (Zero Telemetry)** | Yes | Yes |
 
 ## Installation
@@ -62,9 +94,9 @@
   <img src="docs/kurulum/windows-install.svg" alt="Windows Installation" width="760" />
 </p>
 
-1. Download either **`MonitorStudyo-Setup-v3.0.0.exe`** (installer) or **`MonitorStudyo-Portable-v3.0.0.exe`** (no installation required) from the **Releases** section of this repository.
+1. Download **`MonitorStudyo-Setup-v3.0.0.exe`** (installer) or **`MonitorStudyo-Portable-v3.0.0.exe`** (portable, no installation) from the **Releases** section.
 2. If Windows SmartScreen prompts on first run, click **More info → Run anyway**.
-3. Monitor Studio runs quietly in your System Tray and restores linear gamma automatically when you quit.
+3. Monitor Studio runs quietly in your System Tray and restores linear gamma automatically on exit.
 
 ## Build from Source
 
@@ -84,8 +116,8 @@ npm run build:win
 ## Privacy & Security
 
 - **100% Local**: Zero analytics, zero telemetry, zero cloud accounts.
-- **Strict Sandboxing**: Windows Electron shell runs with `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`, zero local HTTP servers, and invokes the native Win32 helper strictly via argument arrays (`execFile`).
-- **Color Accuracy Protection**: macOS filters out non-RGB ICC profiles (`GRAY`, `CMYK`, `Lab`, `XYZ`, `prtr`) using ISO 15076-1 header validation.
+- **Strict Sandboxing**: Windows Electron runs with `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`, zero local HTTP ports, and argument-array native execution (`execFile`).
+- **Color Accuracy Protection**: macOS validates ICC headers (ISO 15076-1) to allow only 3-channel RGB display profiles.
 
 ## License
 

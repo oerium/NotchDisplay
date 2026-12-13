@@ -16,6 +16,7 @@ swiftc -O -parse-as-library \
   -framework IOKit \
   -framework CoreAudio \
   -framework AudioToolbox \
+  -framework EventKit \
   -framework ApplicationServices \
   "$DIR/Sources/DisplayEngine.swift" \
   "$DIR/Sources/BrightnessEngine.swift" \
