@@ -463,40 +463,54 @@ final class MediaControllerBridge {
         return out.stringValue
     }
 
+    private var lastMediaCommandAt: Date = .distantPast
+
+    private func canSendMediaCommand() -> Bool {
+        let now = Date()
+        guard now.timeIntervalSince(lastMediaCommandAt) >= 0.25 else { return false }
+        lastMediaCommandAt = now
+        return true
+    }
+
     private func postSystemMediaKey(_ keyCode: Int32) {
         // NX_KEYTYPE_PLAY = 16, NX_KEYTYPE_NEXT = 17, NX_KEYTYPE_PREVIOUS = 18
         let keyDownData1 = Int((keyCode << 16) | (0x0A << 8))
         let keyUpData1 = Int((keyCode << 16) | (0x0B << 8))
 
-        if let down = NSEvent.otherEvent(
-            with: .systemDefined,
-            location: .zero,
-            modifierFlags: NSEvent.ModifierFlags(rawValue: 0xA00),
-            timestamp: 0,
-            windowNumber: 0,
-            context: nil,
-            subtype: 8,
-            data1: keyDownData1,
-            data2: -1
-        )?.cgEvent {
-            down.post(tap: .cgSessionEventTap)
-        }
-        if let up = NSEvent.otherEvent(
-            with: .systemDefined,
-            location: .zero,
-            modifierFlags: NSEvent.ModifierFlags(rawValue: 0xB00),
-            timestamp: 0,
-            windowNumber: 0,
-            context: nil,
-            subtype: 8,
-            data1: keyUpData1,
-            data2: -1
-        )?.cgEvent {
-            up.post(tap: .cgSessionEventTap)
+        DispatchQueue.main.async {
+            if let down = NSEvent.otherEvent(
+                with: .systemDefined,
+                location: .zero,
+                modifierFlags: NSEvent.ModifierFlags(rawValue: 0xA00),
+                timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: 0,
+                context: nil,
+                subtype: 8,
+                data1: keyDownData1,
+                data2: -1
+            )?.cgEvent {
+                down.post(tap: .cgSessionEventTap)
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.025) {
+                if let up = NSEvent.otherEvent(
+                    with: .systemDefined,
+                    location: .zero,
+                    modifierFlags: NSEvent.ModifierFlags(rawValue: 0xB00),
+                    timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: 0,
+                    context: nil,
+                    subtype: 8,
+                    data1: keyUpData1,
+                    data2: -1
+                )?.cgEvent {
+                    up.post(tap: .cgSessionEventTap)
+                }
+            }
         }
     }
 
     func togglePlayPause(currentBundleID: String = "") {
+        guard canSendMediaCommand() else { return }
         if currentBundleID == "com.spotify.client" {
             mediaQueue.async { _ = self.runAppleScript("tell application \"Spotify\" to playpause") }
             return
@@ -505,11 +519,12 @@ final class MediaControllerBridge {
             mediaQueue.async { _ = self.runAppleScript("tell application \"Music\" to playpause") }
             return
         }
+        // Yalnızca tek bir sistem medya tuşu gönder (MediaRemote + HID çift tetiklemesini önle)
         postSystemMediaKey(16)
-        _ = sendCmdFn?(2, nil)
     }
 
     func nextTrack(currentBundleID: String = "") {
+        guard canSendMediaCommand() else { return }
         if currentBundleID == "com.spotify.client" {
             mediaQueue.async { _ = self.runAppleScript("tell application \"Spotify\" to next track") }
             return
@@ -519,10 +534,10 @@ final class MediaControllerBridge {
             return
         }
         postSystemMediaKey(17)
-        _ = sendCmdFn?(4, nil)
     }
 
     func previousTrack(currentBundleID: String = "") {
+        guard canSendMediaCommand() else { return }
         if currentBundleID == "com.spotify.client" {
             mediaQueue.async { _ = self.runAppleScript("tell application \"Spotify\" to previous track") }
             return
@@ -532,7 +547,6 @@ final class MediaControllerBridge {
             return
         }
         postSystemMediaKey(18)
-        _ = sendCmdFn?(5, nil)
     }
 
     func openSourceOrMusicApp(bundleID: String = "") {
@@ -630,9 +644,27 @@ final class NotchHubState: ObservableObject {
         }
     }
 
+    private var optimisticPlayingLockUntil: Date = .distantPast
+    private var optimisticPlayingValue: Bool = false
+
+    func performPlayPause() {
+        let nextState = !nowPlaying.isPlaying
+        nowPlaying.isPlaying = nextState
+        optimisticPlayingValue = nextState
+        optimisticPlayingLockUntil = Date().addingTimeInterval(2.4)
+        MediaControllerBridge.shared.togglePlayPause(currentBundleID: nowPlaying.bundleID)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
+            self?.refreshMedia()
+        }
+    }
+
     func refreshMedia() {
-        MediaControllerBridge.shared.fetchNowPlaying { [weak self] info in
+        MediaControllerBridge.shared.fetchNowPlaying { [weak self] rawInfo in
             guard let self = self else { return }
+            var info = rawInfo
+            if Date() < self.optimisticPlayingLockUntil && info.title == self.nowPlaying.title && info.mediaURL == self.nowPlaying.mediaURL {
+                info.isPlaying = self.optimisticPlayingValue
+            }
             if self.nowPlaying != info {
                 self.nowPlaying = info
             }
@@ -1357,57 +1389,71 @@ struct NotchHubView: View {
                         .foregroundColor(.white.opacity(0.68))
                         .lineLimit(1)
                 } else {
-                    Text("Şu an oynatılan medya yok")
+                    Text(lang.t("Şu an oynatılan medya yok", "Nothing playing right now"))
                         .font(.system(size: 13.5, weight: .semibold))
                         .foregroundColor(.white.opacity(0.9))
-                    Text("YouTube, Facebook, Spotify veya Apple Music'te bir video/parça başlat.")
+                    Text(lang.t("YouTube, Facebook, Spotify veya Apple Music'te bir video/parça başlat.", "Start a video or track in YouTube, Facebook, Spotify, or Apple Music."))
                         .font(.system(size: 11))
                         .foregroundColor(.white.opacity(0.58))
                         .lineLimit(2)
                 }
 
-                HStack(spacing: 14) {
+                HStack(spacing: 12) {
                     Button {
                         MediaControllerBridge.shared.previousTrack(currentBundleID: state.nowPlaying.bundleID)
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { state.refreshMedia() }
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { state.refreshMedia() }
                     } label: {
                         Image(systemName: "backward.fill")
                             .font(.system(size: 14))
                             .foregroundColor(.white.opacity(0.85))
+                            .frame(width: 24, height: 24)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
 
                     Button {
-                        MediaControllerBridge.shared.togglePlayPause(currentBundleID: state.nowPlaying.bundleID)
-                        state.nowPlaying.isPlaying.toggle()
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { state.refreshMedia() }
+                        state.performPlayPause()
                     } label: {
                         Image(systemName: state.nowPlaying.isPlaying ? "pause.circle.fill" : "play.circle.fill")
                             .font(.system(size: 28))
                             .foregroundColor(.white)
+                            .frame(width: 32, height: 32)
+                            .contentShape(Circle())
                     }
                     .buttonStyle(.plain)
 
                     Button {
                         MediaControllerBridge.shared.nextTrack(currentBundleID: state.nowPlaying.bundleID)
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { state.refreshMedia() }
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { state.refreshMedia() }
                     } label: {
                         Image(systemName: "forward.fill")
                             .font(.system(size: 14))
                             .foregroundColor(.white.opacity(0.85))
+                            .frame(width: 24, height: 24)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
 
-                    Spacer()
+                    Spacer(minLength: 8)
 
-                    Button(state.nowPlaying.hasTrack && !state.nowPlaying.appName.isEmpty ? "\(state.nowPlaying.appName)'i Aç" : "Müzik Uygulamasını Aç") {
+                    let openTitle: String = {
+                        let app = state.nowPlaying.appName
+                        if state.nowPlaying.hasTrack && !app.isEmpty {
+                            let shortApp = app.replacingOccurrences(of: "Google ", with: "").replacingOccurrences(of: " Browser", with: "")
+                            return lang.t("\(shortApp) Aç", "Open \(shortApp)")
+                        }
+                        return lang.t("Müzik Aç", "Open Music")
+                    }()
+                    Button(openTitle) {
                         MediaControllerBridge.shared.openSourceOrMusicApp(bundleID: state.nowPlaying.bundleID)
                     }
                     .font(.system(size: 10.5, weight: .medium))
-                    .foregroundColor(.cyan)
+                    .foregroundColor(themeAccent)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
-                    .background(Capsule().fill(Color.cyan.opacity(0.16)))
+                    .background(Capsule().fill(themeAccent.opacity(0.16)))
                     .buttonStyle(.plain)
                 }
                 .padding(.top, 4)
