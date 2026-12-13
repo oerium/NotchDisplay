@@ -291,7 +291,10 @@ namespace MonitorStudyoHelper
             return 1;
         }
 
-        static double Clamp(double v, double lo, double hi) => v < lo ? lo : (v > hi ? hi : v);
+        static double Clamp(double v, double lo, double hi)
+        {
+            return v < lo ? lo : (v > hi ? hi : v);
+        }
 
         static bool ApplyGamma(string deviceName, double strength, double overallDim, double clarity, double threshold, double warmth)
         {
