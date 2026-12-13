@@ -991,8 +991,13 @@ struct ColorProfileGuidePopoverView: View {
     var body: some View {
         let lang = manager.lang
         let accent = manager.config.accentTheme.swiftUIColor
-        let nativeName = factoryProfile?.name ?? display.name
-        let nativeTarget: ColorTarget? = factoryProfile.map { ColorTarget(type: .iccProfile, value: $0.id, displayName: $0.name) }
+        let unlockedAppleRef: String? = liveDisplay.supportsReferenceModes
+            ? (liveDisplay.availableReferenceModes.first(where: { $0.lowercased().contains("apple xdr") })
+               ?? liveDisplay.availableReferenceModes.first(where: { $0.lowercased().contains("apple display") }))
+            : nil
+        let nativeName = unlockedAppleRef ?? factoryProfile?.name ?? display.name
+        let nativeTarget: ColorTarget? = unlockedAppleRef.map { ColorTarget(type: .referenceMode, value: $0, displayName: $0) }
+            ?? factoryProfile.map { ColorTarget(type: .iccProfile, value: $0.id, displayName: $0.name) }
         let isNativeActive = isTargetActive(nativeTarget)
 
         ScrollView {
@@ -1444,12 +1449,28 @@ struct GlassDisplayCard: View {
                     manager.setBrightness(newVal, for: display)
                 }
                 if isBrightnessLocked && display.isBuiltIn {
-                    Text(lang.t(
-                        "Referans modu donanım parlaklığını kilitledi — yazılım kısma aktif.",
-                        "Reference mode locked hardware brightness — software dimming active."
-                    ))
-                    .font(.system(size: 9.5))
-                    .foregroundColor(.secondary)
+                    HStack(spacing: 6) {
+                        Text(lang.t(
+                            "Referans modu F1/F2 tuşlarını kilitledi (yazılım kısma aktif).",
+                            "Reference mode locked F1/F2 keys (software dimming active)."
+                        ))
+                        .font(.system(size: 9.5))
+                        .foregroundColor(.secondary)
+                        Spacer()
+                        if let unlockedRef = display.availableReferenceModes.first(where: { $0.lowercased().contains("apple xdr") })
+                            ?? display.availableReferenceModes.first(where: { $0.lowercased().contains("apple display") }) {
+                            Button(lang.t("Kilidi Aç", "Unlock")) {
+                                let target = ColorTarget(type: .referenceMode, value: unlockedRef, displayName: unlockedRef)
+                                manager.applyManualTarget(target, to: display)
+                            }
+                            .font(.system(size: 9.5, weight: .semibold))
+                            .foregroundColor(accent)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2.5)
+                            .background(Capsule().fill(accent.opacity(0.16)))
+                            .buttonStyle(.plain)
+                        }
+                    }
                     .padding(.leading, 30)
                 }
             }

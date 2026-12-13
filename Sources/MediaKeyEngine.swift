@@ -174,7 +174,8 @@ final class MediaKeyEngine {
     private func dispatchMediaKey(_ keyCode: Int) {
         let manager = DisplayAutomationManager.shared
         let step = 0.0625
-        let activeAudioName = manager.audioDevices.first(where: { $0.id == manager.activeAudioDeviceID })?.name ?? manager.lang.t("Ses", "Sound")
+        let rawAudioName = manager.audioDevices.first(where: { $0.id == manager.activeAudioDeviceID })?.name
+        let activeAudioName = rawAudioName.map { manager.lang.localizeSystemName($0) } ?? manager.lang.t("Ses", "Sound")
 
         switch keyCode {
         case 0:
@@ -202,7 +203,7 @@ final class MediaKeyEngine {
                 let delta = (keyCode == 2) ? step : -step
                 let next = min(1.0, max(0.0, current + delta))
                 manager.setBrightness(next, for: display)
-                OSDHUDController.shared.showBrightness(displayName: display.name, value: next, on: screen)
+                OSDHUDController.shared.showBrightness(displayName: manager.lang.localizeSystemName(display.name), value: next, on: screen)
             }
         default:
             break
