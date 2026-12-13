@@ -73,7 +73,7 @@ jobs:
 
           swiftc -O -parse-as-library \
             -framework Cocoa -framework SwiftUI -framework CoreGraphics \
-            -framework ColorSync -framework CoreAudio -framework AudioToolbox -framework IOKit \
+            -framework ColorSync -framework CoreAudio -framework AudioToolbox -framework IOKit -framework EventKit \
             Sources/DisplayEngine.swift Sources/BrightnessEngine.swift Sources/AudioEngine.swift \
             Sources/OSDHUDWindow.swift Sources/NotchHubWindow.swift Sources/MediaKeyEngine.swift \
             Sources/RuleStore.swift Sources/AppUI.swift \

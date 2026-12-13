@@ -1,9 +1,10 @@
 import Cocoa
+import EventKit
 import IOKit.ps
 import SwiftUI
 import UniformTypeIdentifiers
 
-// MARK: - Shelf & Notch Models
+// MARK: - Shelf, Calendar & Media Models
 
 struct ShelfFileItem: Identifiable, Equatable {
     let id = UUID()
@@ -11,30 +12,215 @@ struct ShelfFileItem: Identifiable, Equatable {
     var name: String { url.lastPathComponent }
 }
 
+struct CalendarEventItem: Identifiable {
+    let id: String
+    let title: String
+    let startDate: Date
+    let endDate: Date
+    let isAllDay: Bool
+    let calendarColor: NSColor
+    let meetingURL: URL?
+
+    var timeLabel: String {
+        if isAllDay { return "Tüm Gün" }
+        let df = DateFormatter()
+        df.locale = Locale(identifier: "tr_TR")
+        df.dateFormat = "HH:mm"
+        return "\(df.string(from: startDate)) – \(df.string(from: endDate))"
+    }
+}
+
+struct NowPlayingInfo: Equatable {
+    var title: String = ""
+    var artist: String = ""
+    var album: String = ""
+    var appName: String = ""
+    var isPlaying: Bool = false
+    var artwork: NSImage? = nil
+
+    var hasTrack: Bool { !title.isEmpty }
+}
+
 enum NotchTab: String, CaseIterable, Identifiable {
-    case monitor = "Ekran & Göz"
+    case media = "Medya"
+    case calendar = "Takvim"
     case shelf = "Dosya Rafı"
-    case tools = "Stüdyo"
+    case monitor = "Ekran & Göz"
 
     var id: String { rawValue }
 
     var icon: String {
         switch self {
-        case .monitor: return "eye"
+        case .media: return "music.note"
+        case .calendar: return "calendar"
         case .shelf: return "tray.and.arrow.down"
-        case .tools: return "sparkles"
+        case .monitor: return "eye"
         }
     }
 }
 
+// MARK: - MediaRemote + Apple Music / Spotify Bridge
+
+final class MediaControllerBridge {
+    static let shared = MediaControllerBridge()
+
+    private typealias GetInfoFn = @convention(c) (DispatchQueue, @escaping ([String: Any]) -> Void) -> Void
+    private typealias SendCmdFn = @convention(c) (UInt32, AnyObject?) -> Bool
+
+    private var getInfoFn: GetInfoFn?
+    private var sendCmdFn: SendCmdFn?
+    private let mediaQueue = DispatchQueue(label: "com.monitorstudyo.media", qos: .utility)
+
+    private init() {
+        if let handle = dlopen("/System/Library/PrivateFrameworks/MediaRemote.framework/MediaRemote", RTLD_LAZY) {
+            if let sym = dlsym(handle, "MRMediaRemoteGetNowPlayingInfo") {
+                getInfoFn = unsafeBitCast(sym, to: GetInfoFn.self)
+            }
+            if let sym = dlsym(handle, "MRMediaRemoteSendCommand") {
+                sendCmdFn = unsafeBitCast(sym, to: SendCmdFn.self)
+            }
+        }
+    }
+
+    func fetchNowPlaying(completion: @escaping (NowPlayingInfo) -> Void) {
+        if let getInfo = getInfoFn {
+            getInfo(mediaQueue) { dict in
+                let title = (dict["kMRMediaRemoteNowPlayingInfoTitle"] as? String) ?? ""
+                let artist = (dict["kMRMediaRemoteNowPlayingInfoArtist"] as? String) ?? ""
+                let album = (dict["kMRMediaRemoteNowPlayingInfoAlbum"] as? String) ?? ""
+                let rate = (dict["kMRMediaRemoteNowPlayingInfoPlaybackRate"] as? Double) ?? 0.0
+                var img: NSImage? = nil
+                if let artData = dict["kMRMediaRemoteNowPlayingInfoArtworkData"] as? Data {
+                    img = NSImage(data: artData)
+                }
+                if !title.isEmpty {
+                    let info = NowPlayingInfo(
+                        title: title,
+                        artist: artist,
+                        album: album,
+                        appName: "Medya",
+                        isPlaying: rate > 0.01,
+                        artwork: img
+                    )
+                    DispatchQueue.main.async { completion(info) }
+                    return
+                }
+                self.fetchViaAppleScript(completion: completion)
+            }
+        } else {
+            mediaQueue.async {
+                self.fetchViaAppleScript(completion: completion)
+            }
+        }
+    }
+
+    private func fetchViaAppleScript(completion: @escaping (NowPlayingInfo) -> Void) {
+        let running = NSWorkspace.shared.runningApplications.compactMap { $0.bundleIdentifier }
+        if running.contains("com.spotify.client") {
+            let script = """
+            tell application "Spotify"
+                if player state is playing or player state is paused then
+                    return (player state as string) & "|||" & (name of current track) & "|||" & (artist of current track) & "|||" & (album of current track)
+                end if
+            end tell
+            """
+            if let info = runMediaScript(script, appName: "Spotify") {
+                DispatchQueue.main.async { completion(info) }
+                return
+            }
+        }
+        if running.contains("com.apple.Music") {
+            let script = """
+            tell application "Music"
+                if player state is playing or player state is paused then
+                    return (player state as string) & "|||" & (name of current track) & "|||" & (artist of current track) & "|||" & (album of current track)
+                end if
+            end tell
+            """
+            if let info = runMediaScript(script, appName: "Apple Music") {
+                DispatchQueue.main.async { completion(info) }
+                return
+            }
+        }
+        DispatchQueue.main.async { completion(NowPlayingInfo()) }
+    }
+
+    private func runMediaScript(_ source: String, appName: String) -> NowPlayingInfo? {
+        guard let appleScript = NSAppleScript(source: source) else { return nil }
+        var err: NSDictionary?
+        let out = appleScript.executeAndReturnError(&err)
+        guard err == nil, let str = out.stringValue else { return nil }
+        let parts = str.components(separatedBy: "|||")
+        guard parts.count >= 3 else { return nil }
+        return NowPlayingInfo(
+            title: parts[1],
+            artist: parts[2],
+            album: parts.count > 3 ? parts[3] : "",
+            appName: appName,
+            isPlaying: parts[0].lowercased().contains("playing"),
+            artwork: nil
+        )
+    }
+
+    func togglePlayPause() {
+        // kMRTogglePlayPause = 2
+        if let send = sendCmdFn, send(2, nil) { return }
+        mediaQueue.async {
+            let running = NSWorkspace.shared.runningApplications.compactMap { $0.bundleIdentifier }
+            if running.contains("com.spotify.client") {
+                _ = NSAppleScript(source: "tell application \"Spotify\" to playpause")?.executeAndReturnError(nil)
+            } else if running.contains("com.apple.Music") {
+                _ = NSAppleScript(source: "tell application \"Music\" to playpause")?.executeAndReturnError(nil)
+            }
+        }
+    }
+
+    func nextTrack() {
+        // kMRNextTrack = 4
+        if let send = sendCmdFn, send(4, nil) { return }
+        mediaQueue.async {
+            let running = NSWorkspace.shared.runningApplications.compactMap { $0.bundleIdentifier }
+            if running.contains("com.spotify.client") {
+                _ = NSAppleScript(source: "tell application \"Spotify\" to next track")?.executeAndReturnError(nil)
+            } else if running.contains("com.apple.Music") {
+                _ = NSAppleScript(source: "tell application \"Music\" to next track")?.executeAndReturnError(nil)
+            }
+        }
+    }
+
+    func previousTrack() {
+        // kMRPreviousTrack = 5
+        if let send = sendCmdFn, send(5, nil) { return }
+        mediaQueue.async {
+            let running = NSWorkspace.shared.runningApplications.compactMap { $0.bundleIdentifier }
+            if running.contains("com.spotify.client") {
+                _ = NSAppleScript(source: "tell application \"Spotify\" to previous track")?.executeAndReturnError(nil)
+            } else if running.contains("com.apple.Music") {
+                _ = NSAppleScript(source: "tell application \"Music\" to previous track")?.executeAndReturnError(nil)
+            }
+        }
+    }
+
+    func openMusicApp() {
+        if let spotify = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.spotify.client") {
+            NSWorkspace.shared.openApplication(at: spotify, configuration: NSWorkspace.OpenConfiguration())
+        } else if let music = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Music") {
+            NSWorkspace.shared.openApplication(at: music, configuration: NSWorkspace.OpenConfiguration())
+        }
+    }
+}
+
+// MARK: - Notch Hub State
+
 final class NotchHubState: ObservableObject {
     @Published var isExpanded: Bool = false
     @Published var isPinned: Bool = false
-    @Published var selectedTab: NotchTab = .monitor
+    @Published var selectedTab: NotchTab = .media
     @Published var shelfItems: [ShelfFileItem] = []
     @Published var isDropTargeted: Bool = false
+    @Published var customXOffset: CGFloat = 0
 
-    // Inline Notch HUD state (Boring Notch style)
+    // Inline Notch HUD state
     @Published var hudVisible: Bool = false
     @Published var hudKind: OSDKind = .volume
     @Published var hudTitle: String = ""
@@ -42,7 +228,14 @@ final class NotchHubState: ObservableObject {
     @Published var hudValue: Double = 0.5
     @Published var hudMuted: Bool = false
 
-    // Studio Tools: Pomodoro + Color Eyedropper
+    // Media / Playlist state
+    @Published var nowPlaying: NowPlayingInfo = NowPlayingInfo()
+
+    // Calendar state
+    @Published var calendarAuthorized: Bool = false
+    @Published var calendarEvents: [CalendarEventItem] = []
+
+    // Studio Tools
     @Published var pomodoroRunning: Bool = false
     @Published var pomodoroIsBreak: Bool = false
     @Published var pomodoroSecondsLeft: Int = 25 * 60
@@ -51,10 +244,14 @@ final class NotchHubState: ObservableObject {
     @Published var isCharging: Bool = false
     @Published var clockText: String = ""
 
+    private let eventStore = EKEventStore()
     private var timer: Timer?
+    private var tickCount: Int = 0
 
     init() {
         refreshClockAndBattery()
+        checkCalendarAuthAndFetch()
+        refreshMedia()
         timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
             self?.tick()
         }
@@ -65,7 +262,14 @@ final class NotchHubState: ObservableObject {
     }
 
     private func tick() {
+        tickCount += 1
         refreshClockAndBattery()
+        if tickCount % 3 == 0 {
+            refreshMedia()
+        }
+        if tickCount % 60 == 0 && calendarAuthorized {
+            fetchUpcomingEvents()
+        }
         if pomodoroRunning {
             if pomodoroSecondsLeft > 0 {
                 pomodoroSecondsLeft -= 1
@@ -85,9 +289,70 @@ final class NotchHubState: ObservableObject {
         }
     }
 
-    func togglePomodoro() {
-        pomodoroRunning.toggle()
+    func refreshMedia() {
+        MediaControllerBridge.shared.fetchNowPlaying { [weak self] info in
+            if self?.nowPlaying != info {
+                self?.nowPlaying = info
+            }
+        }
     }
+
+    func checkCalendarAuthAndFetch() {
+        let status = EKEventStore.authorizationStatus(for: .event)
+        if #available(macOS 14.0, *) {
+            calendarAuthorized = (status == .fullAccess || status == .authorized)
+        } else {
+            calendarAuthorized = (status == .authorized)
+        }
+        if calendarAuthorized {
+            fetchUpcomingEvents()
+        }
+    }
+
+    func requestCalendarAccess() {
+        if #available(macOS 14.0, *) {
+            eventStore.requestFullAccessToEvents { [weak self] granted, _ in
+                DispatchQueue.main.async {
+                    self?.calendarAuthorized = granted
+                    if granted { self?.fetchUpcomingEvents() }
+                }
+            }
+        } else {
+            eventStore.requestAccess(to: .event) { [weak self] granted, _ in
+                DispatchQueue.main.async {
+                    self?.calendarAuthorized = granted
+                    if granted { self?.fetchUpcomingEvents() }
+                }
+            }
+        }
+    }
+
+    func fetchUpcomingEvents() {
+        let start = Calendar.current.startOfDay(for: Date())
+        guard let end = Calendar.current.date(byAdding: .day, value: 3, to: start) else { return }
+        let predicate = eventStore.predicateForEvents(withStart: start, end: end, calendars: nil)
+        let rawEvents = eventStore.events(matching: predicate)
+            .filter { $0.endDate >= Date() }
+            .sorted { $0.startDate < $1.startDate }
+            .prefix(8)
+
+        let mapped = rawEvents.map { ev in
+            CalendarEventItem(
+                id: ev.eventIdentifier ?? UUID().uuidString,
+                title: ev.title ?? "Etkinlik",
+                startDate: ev.startDate,
+                endDate: ev.endDate,
+                isAllDay: ev.isAllDay,
+                calendarColor: ev.calendar?.color ?? .systemCyan,
+                meetingURL: ev.url
+            )
+        }
+        DispatchQueue.main.async {
+            self.calendarEvents = mapped
+        }
+    }
+
+    func togglePomodoro() { pomodoroRunning.toggle() }
 
     func resetPomodoro() {
         pomodoroRunning = false
@@ -96,16 +361,30 @@ final class NotchHubState: ObservableObject {
     }
 
     var pomodoroFormatted: String {
-        let m = pomodoroSecondsLeft / 60
-        let s = pomodoroSecondsLeft % 60
-        return String(format: "%02d:%02d", m, s)
+        String(format: "%02d:%02d", pomodoroSecondsLeft / 60, pomodoroSecondsLeft % 60)
     }
 
     func addShelfURLs(_ urls: [URL]) {
-        for url in urls {
-            if !shelfItems.contains(where: { $0.url == url }) {
-                shelfItems.append(ShelfFileItem(url: url))
-            }
+        for url in urls where !shelfItems.contains(where: { $0.url == url }) {
+            shelfItems.append(ShelfFileItem(url: url))
+        }
+    }
+
+    func addShelfFilesViaPicker() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = true
+        if panel.runModal() == .OK {
+            addShelfURLs(panel.urls)
+        }
+    }
+
+    func sendAllViaAirDrop() {
+        let urls = shelfItems.map { $0.url }
+        guard !urls.isEmpty, let service = NSSharingService(named: .sendViaAirDrop) else { return }
+        if service.canPerform(withItems: urls) {
+            service.perform(withItems: urls)
         }
     }
 
@@ -114,13 +393,14 @@ final class NotchHubState: ObservableObject {
     }
 
     func pickColorFromScreen() {
-        let sampler = NSColorSampler()
-        sampler.show { [weak self] selectedColor in
+        NSColorSampler().show { [weak self] selectedColor in
             guard let color = selectedColor?.usingColorSpace(.sRGB) else { return }
-            let r = Int(round(color.redComponent * 255))
-            let g = Int(round(color.greenComponent * 255))
-            let b = Int(round(color.blueComponent * 255))
-            let hex = String(format: "#%02X%02X%02X", r, g, b)
+            let hex = String(
+                format: "#%02X%02X%02X",
+                Int(round(color.redComponent * 255)),
+                Int(round(color.greenComponent * 255)),
+                Int(round(color.blueComponent * 255))
+            )
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(hex, forType: .string)
             DispatchQueue.main.async {
@@ -159,13 +439,14 @@ struct NotchHubView: View {
     let onHoverChanged: (Bool) -> Void
 
     private var pillWidth: CGFloat {
-        if state.isExpanded { return 540 }
-        if state.hudVisible { return 336 }
+        if state.isExpanded { return 590 }
+        if state.hudVisible { return 340 }
+        if state.nowPlaying.hasTrack { return 290 }
         return 204
     }
 
     private var pillHeight: CGFloat {
-        if state.isExpanded { return 212 }
+        if state.isExpanded { return 238 }
         if state.hudVisible { return 46 }
         return 32
     }
@@ -184,7 +465,7 @@ struct NotchHubView: View {
                     topTrailingRadius: 0,
                     style: .continuous
                 )
-                .fill(Color.black.opacity(0.95))
+                .fill(Color.black.opacity(0.96))
                 .overlay(
                     UnevenRoundedRectangle(
                         topLeadingRadius: 0,
@@ -205,7 +486,7 @@ struct NotchHubView: View {
                         lineWidth: state.isDropTargeted ? 1.5 : 0.8
                     )
                 )
-                .shadow(color: .black.opacity(state.isExpanded || state.hudVisible ? 0.45 : 0.15), radius: 18, x: 0, y: 8)
+                .shadow(color: .black.opacity(state.isExpanded || state.hudVisible ? 0.45 : 0.18), radius: 18, x: 0, y: 8)
 
                 if state.isExpanded {
                     expandedContent
@@ -223,11 +504,16 @@ struct NotchHubView: View {
             .onHover { hovering in
                 onHoverChanged(hovering)
             }
+            .onTapGesture {
+                if !state.isExpanded {
+                    NotchHubController.shared.expand()
+                }
+            }
             .onDrop(of: [.fileURL], isTargeted: $state.isDropTargeted) { providers in
                 handleDrop(providers: providers)
                 return true
             }
-            .onChange(of: state.isDropTargeted) { targeted in
+            .onChange(of: state.isDropTargeted) { _, targeted in
                 if targeted {
                     state.selectedTab = .shelf
                     NotchHubController.shared.expand()
@@ -236,24 +522,37 @@ struct NotchHubView: View {
 
             Spacer(minLength: 0)
         }
-        .frame(width: 580, height: 240, alignment: .top)
+        .frame(width: 620, height: 260, alignment: .top)
     }
 
-    // MARK: - Collapsed Pill
+    // MARK: - Collapsed Pill (Live Music + Shelf Count + Pomodoro)
 
     private var collapsedContent: some View {
         HStack(spacing: 8) {
-            Circle()
-                .fill(manager.isWhiteDimmingTemporarilyPaused ? Color.orange : Color.cyan.opacity(0.75))
-                .frame(width: 5, height: 5)
+            if state.nowPlaying.hasTrack {
+                Image(systemName: state.nowPlaying.isPlaying ? "waveform" : "music.note")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundColor(state.nowPlaying.isPlaying ? .green : .white.opacity(0.6))
+                Text(state.nowPlaying.title)
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundColor(.white.opacity(0.88))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            } else {
+                Circle()
+                    .fill(manager.isWhiteDimmingTemporarilyPaused ? Color.orange : Color.cyan.opacity(0.8))
+                    .frame(width: 5.5, height: 5.5)
+                Text("Monitör Stüdyo")
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundColor(.white.opacity(0.65))
+            }
+
             Spacer()
+
             if !state.shelfItems.isEmpty {
-                Text("\(state.shelfItems.count)")
+                Label("\(state.shelfItems.count)", systemImage: "tray.fill")
                     .font(.system(size: 9.5, weight: .bold).monospacedDigit())
                     .foregroundColor(.cyan)
-                    .padding(.horizontal, 5)
-                    .padding(.vertical, 1)
-                    .background(Capsule().fill(Color.cyan.opacity(0.18)))
             }
             if state.pomodoroRunning {
                 Text(state.pomodoroFormatted)
@@ -265,7 +564,7 @@ struct NotchHubView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    // MARK: - Inline Notch HUD (Brightness / Volume / Eye Rest)
+    // MARK: - Inline Notch HUD
 
     private var inlineHUDContent: some View {
         HStack(spacing: 12) {
@@ -329,16 +628,15 @@ struct NotchHubView: View {
         }
     }
 
-    // MARK: - Expanded Dynamic Notch Content
+    // MARK: - Expanded Notch Content
 
     private var expandedContent: some View {
         VStack(spacing: 10) {
-            // Top bar inside Notch
-            HStack(spacing: 8) {
+            HStack(spacing: 6) {
                 PrismEmblemView(size: 13)
-                Text("Monitör Stüdyo")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundColor(.white.opacity(0.92))
+                Text(state.clockText)
+                    .font(.system(size: 11.5, weight: .semibold).monospacedDigit())
+                    .foregroundColor(.white.opacity(0.85))
 
                 Spacer()
 
@@ -365,6 +663,33 @@ struct NotchHubView: View {
                 }
 
                 Spacer()
+
+                // Taşıma (Çentik konumunu sola/merkeze/sağa taşı)
+                Menu {
+                    Button("Ortaya Sabitle") {
+                        state.customXOffset = 0
+                        NotchHubController.shared.repositionCurrentPanel()
+                    }
+                    Button("Sola Kaydır") {
+                        state.customXOffset -= 140
+                        NotchHubController.shared.repositionCurrentPanel()
+                    }
+                    Button("Sağa Kaydır") {
+                        state.customXOffset += 140
+                        NotchHubController.shared.repositionCurrentPanel()
+                    }
+                    Divider()
+                    Button("Sonraki Ekrana Taşı") {
+                        NotchHubController.shared.cycleScreen()
+                    }
+                } label: {
+                    Image(systemName: "arrow.up.and.down.and.arrow.left.and.right")
+                        .font(.system(size: 10.5))
+                        .foregroundColor(.white.opacity(0.65))
+                }
+                .menuStyle(.borderlessButton)
+                .frame(width: 18)
+                .help("Çentiği taşı veya diğer ekrana geçir")
 
                 Button {
                     state.isPinned.toggle()
@@ -394,12 +719,14 @@ struct NotchHubView: View {
 
             Group {
                 switch state.selectedTab {
-                case .monitor:
-                    monitorTabContent
+                case .media:
+                    mediaTabContent
+                case .calendar:
+                    calendarTabContent
                 case .shelf:
                     shelfTabContent
-                case .tools:
-                    toolsTabContent
+                case .monitor:
+                    monitorTabContent
                 }
             }
             .padding(.horizontal, 18)
@@ -408,32 +735,321 @@ struct NotchHubView: View {
         }
     }
 
-    // MARK: - Tab 1: Monitor & Eye Health
+    // MARK: - Tab 1: Medya & Playlist Oynatma
+
+    private var mediaTabContent: some View {
+        HStack(spacing: 14) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(
+                        LinearGradient(
+                            colors: [Color.purple.opacity(0.45), Color.cyan.opacity(0.35)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+                    .frame(width: 82, height: 82)
+                if let art = state.nowPlaying.artwork {
+                    Image(nsImage: art)
+                        .resizable()
+                        .aspectRatio(contentMode: .fill)
+                        .frame(width: 82, height: 82)
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                } else {
+                    Image(systemName: state.nowPlaying.isPlaying ? "waveform" : "music.note.list")
+                        .font(.system(size: 28, weight: .light))
+                        .foregroundColor(.white.opacity(0.88))
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                if state.nowPlaying.hasTrack {
+                    Text(state.nowPlaying.title)
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundColor(.white)
+                        .lineLimit(1)
+                    Text(state.nowPlaying.artist.isEmpty ? state.nowPlaying.appName : state.nowPlaying.artist)
+                        .font(.system(size: 12))
+                        .foregroundColor(.white.opacity(0.68))
+                        .lineLimit(1)
+                } else {
+                    Text("Şu an oynatılan medya yok")
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .foregroundColor(.white.opacity(0.9))
+                    Text("Spotify, Apple Music veya tarayıcıdan bir parça/playlist başlat.")
+                        .font(.system(size: 11))
+                        .foregroundColor(.white.opacity(0.58))
+                        .lineLimit(2)
+                }
+
+                HStack(spacing: 14) {
+                    Button {
+                        MediaControllerBridge.shared.previousTrack()
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { state.refreshMedia() }
+                    } label: {
+                        Image(systemName: "backward.fill")
+                            .font(.system(size: 14))
+                            .foregroundColor(.white.opacity(0.85))
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        MediaControllerBridge.shared.togglePlayPause()
+                        state.nowPlaying.isPlaying.toggle()
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { state.refreshMedia() }
+                    } label: {
+                        Image(systemName: state.nowPlaying.isPlaying ? "pause.circle.fill" : "play.circle.fill")
+                            .font(.system(size: 28))
+                            .foregroundColor(.white)
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        MediaControllerBridge.shared.nextTrack()
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { state.refreshMedia() }
+                    } label: {
+                        Image(systemName: "forward.fill")
+                            .font(.system(size: 14))
+                            .foregroundColor(.white.opacity(0.85))
+                    }
+                    .buttonStyle(.plain)
+
+                    Spacer()
+
+                    Button("Müzik Uygulamasını Aç") {
+                        MediaControllerBridge.shared.openMusicApp()
+                    }
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundColor(.cyan)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(Capsule().fill(Color.cyan.opacity(0.16)))
+                    .buttonStyle(.plain)
+                }
+                .padding(.top, 4)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    // MARK: - Tab 2: Takvim (EventKit)
+
+    private var calendarTabContent: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if !state.calendarAuthorized {
+                VStack(spacing: 8) {
+                    Image(systemName: "calendar.badge.clock")
+                        .font(.system(size: 24, weight: .light))
+                        .foregroundColor(.cyan)
+                    Text("Takvim Etkinliklerini Çentikte Gör")
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundColor(.white)
+                    Button("Takvim İzni Ver") {
+                        state.requestCalendarAccess()
+                    }
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundColor(.black)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 6)
+                    .background(Capsule().fill(Color.cyan))
+                    .buttonStyle(.plain)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if state.calendarEvents.isEmpty {
+                VStack(spacing: 6) {
+                    Image(systemName: "checkmark.circle")
+                        .font(.system(size: 22, weight: .light))
+                        .foregroundColor(.green)
+                    Text("Önümüzdeki 3 gün için yaklaşan etkinlik yok.")
+                        .font(.system(size: 12))
+                        .foregroundColor(.white.opacity(0.75))
+                    Button("Takvim Uygulamasını Aç") {
+                        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.iCal") {
+                            NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
+                        }
+                    }
+                    .font(.system(size: 10.5))
+                    .foregroundColor(.cyan)
+                    .buttonStyle(.plain)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollView(.vertical, showsIndicators: false) {
+                    VStack(spacing: 6) {
+                        ForEach(state.calendarEvents) { ev in
+                            HStack(spacing: 10) {
+                                RoundedRectangle(cornerRadius: 2)
+                                    .fill(Color(nsColor: ev.calendarColor))
+                                    .frame(width: 4, height: 28)
+
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(ev.title)
+                                        .font(.system(size: 12, weight: .semibold))
+                                        .foregroundColor(.white)
+                                        .lineLimit(1)
+                                    Text(ev.timeLabel)
+                                        .font(.system(size: 10.5).monospacedDigit())
+                                        .foregroundColor(.white.opacity(0.62))
+                                }
+
+                                Spacer()
+
+                                if let url = ev.meetingURL {
+                                    Button("Katıl") {
+                                        NSWorkspace.shared.open(url)
+                                    }
+                                    .font(.system(size: 10, weight: .semibold))
+                                    .foregroundColor(.white)
+                                    .padding(.horizontal, 9)
+                                    .padding(.vertical, 4)
+                                    .background(Capsule().fill(Color.blue.opacity(0.65)))
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.07)))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - Tab 3: Dosya Rafı & AirDrop (Taşıma)
+
+    private var shelfTabContent: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Button {
+                    state.addShelfFilesViaPicker()
+                } label: {
+                    Label("Dosya Ekle", systemImage: "plus")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(Capsule().fill(Color.white.opacity(0.14)))
+                }
+                .buttonStyle(.plain)
+
+                if !state.shelfItems.isEmpty {
+                    Button {
+                        state.sendAllViaAirDrop()
+                    } label: {
+                        Label("AirDrop", systemImage: "airplayaudio")
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundColor(.black)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(Capsule().fill(Color.cyan))
+                    }
+                    .buttonStyle(.plain)
+
+                    Spacer()
+
+                    Button("Temizle") {
+                        state.shelfItems.removeAll()
+                    }
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundColor(.red.opacity(0.88))
+                    .buttonStyle(.plain)
+                } else {
+                    Spacer()
+                }
+            }
+
+            if state.shelfItems.isEmpty {
+                VStack(spacing: 5) {
+                    Image(systemName: "tray.and.arrow.down")
+                        .font(.system(size: 20, weight: .light))
+                        .foregroundColor(state.isDropTargeted ? .cyan : .white.opacity(0.55))
+                    Text("Dosyaları buraya sürükle — istediğin uygulamaya taşı")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundColor(.white.opacity(0.82))
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
+                        .foregroundColor(state.isDropTargeted ? .cyan : .white.opacity(0.20))
+                )
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 10) {
+                        ForEach(state.shelfItems) { item in
+                            VStack(spacing: 4) {
+                                ZStack(alignment: .topTrailing) {
+                                    Image(nsImage: NSWorkspace.shared.icon(forFile: item.url.path))
+                                        .resizable()
+                                        .aspectRatio(contentMode: .fit)
+                                        .frame(width: 38, height: 38)
+                                        .padding(.top, 4)
+
+                                    Button {
+                                        state.removeShelfItem(item)
+                                    } label: {
+                                        Image(systemName: "xmark.circle.fill")
+                                            .font(.system(size: 12))
+                                            .foregroundColor(.white.opacity(0.75))
+                                    }
+                                    .buttonStyle(.plain)
+                                    .offset(x: 8, y: -2)
+                                }
+
+                                Text(item.name)
+                                    .font(.system(size: 10))
+                                    .foregroundColor(.white.opacity(0.88))
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                                    .frame(width: 78)
+                            }
+                            .padding(7)
+                            .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.08)))
+                            .onTapGesture(count: 2) {
+                                NSWorkspace.shared.open(item.url)
+                            }
+                            .onDrag {
+                                NSItemProvider(object: item.url as NSURL)
+                            }
+                            .contextMenu {
+                                Button("Aç") { NSWorkspace.shared.open(item.url) }
+                                Button("Finder'da Göster") { NSWorkspace.shared.activateFileViewerSelecting([item.url]) }
+                                Divider()
+                                Button("Raftan Kaldır") { state.removeShelfItem(item) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - Tab 4: Ekran, Göz Sağlığı, Pomodoro & Renk Seçici
 
     private var monitorTabContent: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 7) {
                 Button {
                     manager.applyEyeHealthPresetToAll(.eyeHealth)
                 } label: {
                     Label("Göz Sağlığı", systemImage: "eye.fill")
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(.system(size: 10.5, weight: .semibold))
                         .foregroundColor(.white)
-                        .padding(.horizontal, 11)
-                        .padding(.vertical, 6)
-                        .background(Capsule().fill(Color.green.opacity(0.30)))
-                        .overlay(Capsule().strokeBorder(Color.green.opacity(0.55), lineWidth: 0.8))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(Capsule().fill(Color.green.opacity(0.32)))
                 }
                 .buttonStyle(.plain)
 
                 Button {
                     manager.applyEyeHealthPresetToAll(.nightReading)
                 } label: {
-                    Label("Gece / Okuma", systemImage: "moon.stars.fill")
-                        .font(.system(size: 11, weight: .medium))
+                    Label("Gece", systemImage: "moon.stars.fill")
+                        .font(.system(size: 10.5, weight: .medium))
                         .foregroundColor(.white.opacity(0.92))
-                        .padding(.horizontal, 11)
-                        .padding(.vertical, 6)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
                         .background(Capsule().fill(Color.indigo.opacity(0.32)))
                 }
                 .buttonStyle(.plain)
@@ -442,24 +1058,39 @@ struct NotchHubView: View {
                     manager.disableWhiteDimmingAll()
                 } label: {
                     Text("Kapat")
-                        .font(.system(size: 11, weight: .medium))
+                        .font(.system(size: 10.5))
                         .foregroundColor(.white.opacity(0.75))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 5)
                         .background(Capsule().fill(Color.white.opacity(0.10)))
                 }
                 .buttonStyle(.plain)
 
                 Spacer()
 
-                if manager.isWhiteDimmingTemporarilyPaused, let app = manager.pausedAppName {
-                    Text("\(app) — Duraklatıldı")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundColor(.orange)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(Capsule().fill(Color.orange.opacity(0.18)))
+                Button {
+                    state.togglePomodoro()
+                } label: {
+                    Label(state.pomodoroFormatted, systemImage: state.pomodoroRunning ? "pause.fill" : "timer")
+                        .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
+                        .foregroundColor(state.pomodoroRunning ? .green : .white.opacity(0.85))
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 5)
+                        .background(Capsule().fill(Color.white.opacity(0.10)))
                 }
+                .buttonStyle(.plain)
+
+                Button {
+                    state.pickColorFromScreen()
+                } label: {
+                    Label(state.lastPickedHex ?? "HEX", systemImage: "eyedropper")
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundColor(.cyan)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 5)
+                        .background(Capsule().fill(Color.cyan.opacity(0.16)))
+                }
+                .buttonStyle(.plain)
             }
 
             if let disp = primaryDisplay {
@@ -472,7 +1103,7 @@ struct NotchHubView: View {
                         .font(.system(size: 11, weight: .medium))
                         .foregroundColor(.white.opacity(0.75))
                         .lineLimit(1)
-                        .frame(width: 110, alignment: .leading)
+                        .frame(width: 120, alignment: .leading)
                     Slider(
                         value: Binding(
                             get: { manager.brightnessValues[disp.id] ?? 0.75 },
@@ -502,7 +1133,7 @@ struct NotchHubView: View {
                 Text("Ses Seviyesi")
                     .font(.system(size: 11, weight: .medium))
                     .foregroundColor(.white.opacity(0.75))
-                    .frame(width: 110, alignment: .leading)
+                    .frame(width: 120, alignment: .leading)
 
                 Slider(
                     value: Binding(
@@ -518,200 +1149,6 @@ struct NotchHubView: View {
                     .foregroundColor(.white.opacity(0.8))
                     .frame(width: 34, alignment: .trailing)
             }
-        }
-    }
-
-    // MARK: - Tab 2: Shelf 2.0 (Drag & Drop File Holding Area)
-
-    private var shelfTabContent: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if state.shelfItems.isEmpty {
-                VStack(spacing: 6) {
-                    Image(systemName: "tray.and.arrow.down")
-                        .font(.system(size: 22, weight: .light))
-                        .foregroundColor(state.isDropTargeted ? .cyan : .white.opacity(0.55))
-                    Text("Dosyaları buraya sürükleyip bırak (Shelf)")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundColor(.white.opacity(0.82))
-                    Text("After Effects, Premiere Pro, Finder veya tarayıcıya buradan sürükleyebilirsin.")
-                        .font(.system(size: 10.5))
-                        .foregroundColor(.white.opacity(0.50))
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
-                        .foregroundColor(state.isDropTargeted ? .cyan : .white.opacity(0.20))
-                )
-            } else {
-                HStack {
-                    Text("\(state.shelfItems.count) dosya rafta — dışarı sürükle veya çift tıkla")
-                        .font(.system(size: 10.5))
-                        .foregroundColor(.white.opacity(0.65))
-                    Spacer()
-                    Button("Tümünü Temizle") {
-                        state.shelfItems.removeAll()
-                    }
-                    .font(.system(size: 10.5, weight: .medium))
-                    .foregroundColor(.red.opacity(0.88))
-                    .buttonStyle(.plain)
-                }
-
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 10) {
-                        ForEach(state.shelfItems) { item in
-                            VStack(spacing: 5) {
-                                ZStack(alignment: .topTrailing) {
-                                    Image(nsImage: NSWorkspace.shared.icon(forFile: item.url.path))
-                                        .resizable()
-                                        .aspectRatio(contentMode: .fit)
-                                        .frame(width: 40, height: 40)
-                                        .padding(.top, 4)
-
-                                    Button {
-                                        state.removeShelfItem(item)
-                                    } label: {
-                                        Image(systemName: "xmark.circle.fill")
-                                            .font(.system(size: 12))
-                                            .foregroundColor(.white.opacity(0.7))
-                                    }
-                                    .buttonStyle(.plain)
-                                    .offset(x: 8, y: -2)
-                                }
-
-                                Text(item.name)
-                                    .font(.system(size: 10))
-                                    .foregroundColor(.white.opacity(0.88))
-                                    .lineLimit(1)
-                                    .truncationMode(.middle)
-                                    .frame(width: 78)
-                            }
-                            .padding(8)
-                            .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.08)))
-                            .onTapGesture(count: 2) {
-                                NSWorkspace.shared.open(item.url)
-                            }
-                            .onDrag {
-                                NSItemProvider(object: item.url as NSURL)
-                            }
-                            .contextMenu {
-                                Button("Aç") { NSWorkspace.shared.open(item.url) }
-                                Button("Finder'da Göster") { NSWorkspace.shared.activateFileViewerSelecting([item.url]) }
-                                Divider()
-                                Button("Raftan Kaldır") { state.removeShelfItem(item) }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    // MARK: - Tab 3: Studio Tools (Pomodoro + Eyedropper + System Glance)
-
-    private var toolsTabContent: some View {
-        HStack(spacing: 12) {
-            // Pomodoro Card
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Image(systemName: "timer")
-                        .foregroundColor(.green)
-                    Text(state.pomodoroIsBreak ? "Mola (5 dk)" : "Odak (25 dk)")
-                        .font(.system(size: 11.5, weight: .semibold))
-                        .foregroundColor(.white)
-                }
-                Text(state.pomodoroFormatted)
-                    .font(.system(size: 26, weight: .bold).monospacedDigit())
-                    .foregroundColor(.white)
-                HStack(spacing: 6) {
-                    Button(state.pomodoroRunning ? "Duraklat" : "Başlat") {
-                        state.togglePomodoro()
-                    }
-                    .font(.system(size: 10.5, weight: .semibold))
-                    .foregroundColor(.black)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    .background(Capsule().fill(Color.green))
-                    .buttonStyle(.plain)
-
-                    Button("Sıfırla") {
-                        state.resetPomodoro()
-                    }
-                    .font(.system(size: 10.5))
-                    .foregroundColor(.white.opacity(0.75))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(Capsule().fill(Color.white.opacity(0.12)))
-                    .buttonStyle(.plain)
-                }
-            }
-            .padding(12)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 12).fill(Color.white.opacity(0.07)))
-
-            // Eyedropper + System Info Card
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Text(state.clockText)
-                        .font(.system(size: 16, weight: .bold).monospacedDigit())
-                        .foregroundColor(.white)
-                    Spacer()
-                    if let bat = state.batteryPercent {
-                        HStack(spacing: 3) {
-                            Image(systemName: state.isCharging ? "battery.100.bolt" : "battery.75")
-                                .font(.system(size: 11))
-                                .foregroundColor(state.isCharging ? .green : .white.opacity(0.8))
-                            Text("\(bat)%")
-                                .font(.system(size: 11, weight: .medium).monospacedDigit())
-                                .foregroundColor(.white.opacity(0.85))
-                        }
-                    }
-                }
-
-                Button {
-                    state.pickColorFromScreen()
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "eyedropper")
-                            .font(.system(size: 11.5))
-                        Text(state.lastPickedHex.map { "Kopyalandı: \($0)" } ?? "Ekrandan Renk Seç (HEX)")
-                            .font(.system(size: 11, weight: .medium))
-                            .lineLimit(1)
-                    }
-                    .foregroundColor(.white)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 7)
-                    .background(RoundedRectangle(cornerRadius: 8).fill(Color.cyan.opacity(0.24)))
-                    .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.cyan.opacity(0.45), lineWidth: 0.8))
-                }
-                .buttonStyle(.plain)
-
-                Button {
-                    NotchHubController.shared.showInlineHUD(
-                        kind: .eyeRest,
-                        title: "20-20-20 Göz Dinlendirme",
-                        subtitle: "20 saniye uzağa bak",
-                        value: 1.0,
-                        isMuted: false,
-                        duration: 4.5
-                    )
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "eye")
-                            .font(.system(size: 11))
-                        Text("Göz Dinlendirme Uyarısı")
-                            .font(.system(size: 10.5, weight: .medium))
-                    }
-                    .foregroundColor(.white.opacity(0.85))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 5)
-                    .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.08)))
-                }
-                .buttonStyle(.plain)
-            }
-            .padding(12)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 12).fill(Color.white.opacity(0.07)))
         }
     }
 
@@ -740,9 +1177,10 @@ final class NotchHubController {
     private var hoverCollapseWorkItem: DispatchWorkItem?
     private var hudHideWorkItem: DispatchWorkItem?
     private var dragMonitor: Any?
+    private var screenIndex: Int = 0
     private var onOpenSettings: (() -> Void)?
 
-    private let panelSize = NSSize(width: 580, height: 240)
+    private let panelSize = NSSize(width: 620, height: 260)
 
     private init() {}
 
@@ -770,6 +1208,8 @@ final class NotchHubController {
             self.showPanel()
             if !self.state.isExpanded {
                 DisplayAutomationManager.shared.refreshHardwareState()
+                self.state.refreshMedia()
+                if self.state.calendarAuthorized { self.state.fetchUpcomingEvents() }
                 self.state.isExpanded = true
             }
         }
@@ -781,6 +1221,19 @@ final class NotchHubController {
             if self.state.isPinned && !force { return }
             self.state.isExpanded = false
         }
+    }
+
+    func cycleScreen() {
+        let screens = NSScreen.screens
+        guard !screens.isEmpty else { return }
+        screenIndex = (screenIndex + 1) % screens.count
+        state.customXOffset = 0
+        repositionCurrentPanel()
+    }
+
+    func repositionCurrentPanel() {
+        guard let p = panel else { return }
+        repositionPanel(p)
     }
 
     func showInlineHUD(kind: OSDKind, title: String, subtitle: String = "", value: Double, isMuted: Bool, duration: TimeInterval = 1.45) {
@@ -812,13 +1265,21 @@ final class NotchHubController {
         }
     }
 
+    private func currentTargetScreen() -> NSScreen? {
+        let screens = NSScreen.screens
+        if screens.indices.contains(screenIndex) {
+            return screens[screenIndex]
+        }
+        return screens.first(where: { $0.frame.origin == .zero }) ?? NSScreen.main ?? screens.first
+    }
+
     private func repositionPanel(_ panel: NSPanel) {
-        let targetScreen = NSScreen.screens.first(where: { $0.frame.origin == .zero }) ?? NSScreen.main ?? NSScreen.screens.first
-        guard let screen = targetScreen else { return }
+        guard let screen = currentTargetScreen() else { return }
         let frame = screen.frame
-        let x = frame.midX - panelSize.width / 2
+        let rawX = frame.midX - panelSize.width / 2 + state.customXOffset
+        let clampedX = max(frame.minX, min(frame.maxX - panelSize.width, rawX))
         let y = frame.maxY - panelSize.height
-        panel.setFrameOrigin(NSPoint(x: x, y: y))
+        panel.setFrameOrigin(NSPoint(x: clampedX, y: y))
     }
 
     private func ensurePanel() -> NSPanel {
@@ -863,23 +1324,21 @@ final class NotchHubController {
                 self?.collapse(force: false)
             }
             hoverCollapseWorkItem = item
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: item)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.38, execute: item)
         }
     }
 
     private func startDragMonitor() {
         guard dragMonitor == nil else { return }
         dragMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDragged]) { [weak self] _ in
-            guard let self = self else { return }
+            guard let self = self, let screen = self.currentTargetScreen() else { return }
             let loc = NSEvent.mouseLocation
-            if let screen = NSScreen.screens.first(where: { $0.frame.origin == .zero }) ?? NSScreen.main {
-                let nearTop = loc.y >= screen.frame.maxY - 26
-                let nearCenter = abs(loc.x - screen.frame.midX) <= 180
-                if nearTop && nearCenter && !self.state.isExpanded {
-                    DispatchQueue.main.async {
-                        self.state.selectedTab = .shelf
-                        self.expand()
-                    }
+            let nearTop = loc.y >= screen.frame.maxY - 28
+            let nearCenter = abs(loc.x - (screen.frame.midX + self.state.customXOffset)) <= 200
+            if nearTop && nearCenter && !self.state.isExpanded {
+                DispatchQueue.main.async {
+                    self.state.selectedTab = .shelf
+                    self.expand()
                 }
             }
         }
