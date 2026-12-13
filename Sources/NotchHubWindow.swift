@@ -547,6 +547,7 @@ final class NotchHubState: ObservableObject {
     // Calendar state
     @Published var calendarAuthorized: Bool = false
     @Published var calendarEvents: [CalendarEventItem] = []
+    @Published var calendarStatusMessage: String = ""
 
     // Studio Tools
     @Published var pomodoroRunning: Bool = false
@@ -628,23 +629,57 @@ final class NotchHubState: ObservableObject {
             calendarAuthorized = (status == .authorized)
         }
         if calendarAuthorized {
+            calendarStatusMessage = ""
+            eventStore.reset()
             fetchUpcomingEvents()
+        } else if status == .denied || status == .restricted {
+            calendarStatusMessage = "İzin kapalı: Sistem Ayarları → Gizlilik ve Güvenlik → Takvimler'den açıp Yenile'ye bas."
+        }
+    }
+
+    func openCalendarPrivacySettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars") {
+            NSWorkspace.shared.open(url)
         }
     }
 
     func requestCalendarAccess() {
+        let status = EKEventStore.authorizationStatus(for: .event)
+        if status == .denied || status == .restricted {
+            calendarStatusMessage = "İzin daha önce reddedilmiş. Açılan Sistem Ayarları'ndan Monitör Stüdyo'ya Tam Erişim ver."
+            openCalendarPrivacySettings()
+            return
+        }
+
+        // Menü çubuğu uygulaması (nonactivatingPanel) izin penceresini öne getirebilsin
+        NSApp.activate(ignoringOtherApps: true)
+
         if #available(macOS 14.0, *) {
-            eventStore.requestFullAccessToEvents { [weak self] granted, _ in
+            eventStore.requestFullAccessToEvents { [weak self] granted, err in
                 DispatchQueue.main.async {
-                    self?.calendarAuthorized = granted
-                    if granted { self?.fetchUpcomingEvents() }
+                    guard let self = self else { return }
+                    self.calendarAuthorized = granted
+                    if granted {
+                        self.calendarStatusMessage = ""
+                        self.eventStore.reset()
+                        self.fetchUpcomingEvents()
+                    } else {
+                        self.calendarStatusMessage = err?.localizedDescription ?? "İzin penceresi onaylanmadı. 'Ayarları Aç' ile Takvimler iznini aktif et."
+                    }
                 }
             }
         } else {
-            eventStore.requestAccess(to: .event) { [weak self] granted, _ in
+            eventStore.requestAccess(to: .event) { [weak self] granted, err in
                 DispatchQueue.main.async {
-                    self?.calendarAuthorized = granted
-                    if granted { self?.fetchUpcomingEvents() }
+                    guard let self = self else { return }
+                    self.calendarAuthorized = granted
+                    if granted {
+                        self.calendarStatusMessage = ""
+                        self.eventStore.reset()
+                        self.fetchUpcomingEvents()
+                    } else {
+                        self.calendarStatusMessage = err?.localizedDescription ?? "İzin onaylanmadı. 'Ayarları Aç' ile Takvimler iznini aktif et."
+                    }
                 }
             }
         }
@@ -1206,22 +1241,51 @@ struct NotchHubView: View {
     private var calendarTabContent: some View {
         VStack(alignment: .leading, spacing: 8) {
             if !state.calendarAuthorized {
-                VStack(spacing: 8) {
+                VStack(spacing: 7) {
                     Image(systemName: "calendar.badge.clock")
-                        .font(.system(size: 24, weight: .light))
+                        .font(.system(size: 22, weight: .light))
                         .foregroundColor(.cyan)
                     Text("Takvim Etkinliklerini Çentikte Gör")
                         .font(.system(size: 12.5, weight: .semibold))
                         .foregroundColor(.white)
-                    Button("Takvim İzni Ver") {
-                        state.requestCalendarAccess()
+                    if !state.calendarStatusMessage.isEmpty {
+                        Text(state.calendarStatusMessage)
+                            .font(.system(size: 10))
+                            .foregroundColor(.orange.opacity(0.92))
+                            .multilineTextAlignment(.center)
+                            .lineLimit(2)
                     }
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundColor(.black)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 6)
-                    .background(Capsule().fill(Color.cyan))
-                    .buttonStyle(.plain)
+                    HStack(spacing: 8) {
+                        Button("Takvim İzni Ver") {
+                            state.requestCalendarAccess()
+                        }
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundColor(.black)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 5)
+                        .background(Capsule().fill(Color.cyan))
+                        .buttonStyle(.plain)
+
+                        Button("Ayarları Aç") {
+                            state.openCalendarPrivacySettings()
+                        }
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundColor(.white.opacity(0.9))
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 5)
+                        .background(Capsule().fill(Color.white.opacity(0.14)))
+                        .buttonStyle(.plain)
+
+                        Button("Yenile") {
+                            state.checkCalendarAuthAndFetch()
+                        }
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundColor(.white.opacity(0.75))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(Capsule().fill(Color.white.opacity(0.10)))
+                        .buttonStyle(.plain)
+                    }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if state.calendarEvents.isEmpty {
