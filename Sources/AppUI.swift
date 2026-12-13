@@ -93,6 +93,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         CrashFeedbackManager.shared.install()
         manager.syncDockIconVisibility()
+        manager.applyAppearanceMode()
         setupMainMenu()
         MediaKeyEngine.shared.start()
 
@@ -296,25 +297,51 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
 }
 
+// MARK: - Theme & Appearance SwiftUI Extensions
+
+extension AppAccentTheme {
+    var swiftUIColor: Color {
+        let c = rgb
+        return Color(red: c.0, green: c.1, blue: c.2)
+    }
+
+    var secondarySwiftUIColor: Color {
+        let c = secondaryRGB
+        return Color(red: c.0, green: c.1, blue: c.2)
+    }
+}
+
+extension AppAppearanceMode {
+    var swiftUIColorScheme: ColorScheme? {
+        switch self {
+        case .system: return nil
+        case .light: return .light
+        case .dark: return .dark
+        }
+    }
+}
+
 // MARK: - Minimalist Glass Visual Primitives
 
 struct PrismEmblemView: View {
     var size: CGFloat = 18
+    @ObservedObject private var manager = DisplayAutomationManager.shared
 
     var body: some View {
+        let theme = manager.config.accentTheme
         ZStack {
             Image(systemName: "triangle")
                 .font(.system(size: size, weight: .light))
                 .foregroundStyle(
                     LinearGradient(
-                        colors: [.white, .cyan.opacity(0.85), .purple.opacity(0.85)],
+                        colors: [.white, theme.swiftUIColor.opacity(0.92), theme.secondarySwiftUIColor.opacity(0.88)],
                         startPoint: .top,
                         endPoint: .bottomTrailing
                     )
                 )
             Image(systemName: "sparkle")
                 .font(.system(size: size * 0.42, weight: .medium))
-                .foregroundColor(.white.opacity(0.9))
+                .foregroundColor(.white.opacity(0.92))
                 .offset(x: size * 0.34, y: -size * 0.14)
         }
     }
@@ -470,9 +497,11 @@ struct MenuBarPopoverView: View {
     }
 
     var body: some View {
+        let lang = manager.lang
+        let accent = manager.config.accentTheme.swiftUIColor
         VStack(alignment: .leading, spacing: 11) {
             // Üst Minimalist Cam Başlık
-            HStack(spacing: 8) {
+            HStack(spacing: 6) {
                 PrismEmblemView(size: 15)
                 Text("Monitör Stüdyo")
                     .font(.system(size: 13.5, weight: .semibold))
@@ -481,14 +510,29 @@ struct MenuBarPopoverView: View {
                 Spacer()
 
                 Button {
+                    manager.config.language = (lang == .tr) ? .en : .tr
+                    manager.saveConfig()
+                } label: {
+                    Text(lang.shortLabel)
+                        .font(.system(size: 9.5, weight: .bold))
+                        .foregroundColor(accent)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3.5)
+                        .background(Capsule().fill(accent.opacity(0.14)))
+                        .overlay(Capsule().strokeBorder(accent.opacity(0.35), lineWidth: 0.7))
+                }
+                .buttonStyle(.plain)
+                .help(lang.t("Dili değiştir (TR / EN)", "Switch language (TR / EN)"))
+
+                Button {
                     manager.config.autoSwitchEnabled.toggle()
                     manager.saveConfig()
                 } label: {
                     HStack(spacing: 5) {
                         Circle()
-                            .fill(manager.config.autoSwitchEnabled ? Color.green : Color.secondary.opacity(0.45))
+                            .fill(manager.config.autoSwitchEnabled ? accent : Color.secondary.opacity(0.45))
                             .frame(width: 6, height: 6)
-                        Text(manager.config.autoSwitchEnabled ? "Otomatik" : "Manuel")
+                        Text(manager.config.autoSwitchEnabled ? lang.t("Otomatik", "Auto") : lang.t("Manuel", "Manual"))
                             .font(.system(size: 10.5, weight: .medium))
                             .foregroundColor(.primary.opacity(0.85))
                     }
@@ -498,7 +542,7 @@ struct MenuBarPopoverView: View {
                     .overlay(Capsule().strokeBorder(Color.white.opacity(0.16), lineWidth: 0.7))
                 }
                 .buttonStyle(.plain)
-                .help("Otomatik referans geçişini aç/kapat")
+                .help(lang.t("Otomatik referans geçişini aç/kapat", "Toggle automatic reference switching"))
             }
             .padding(.horizontal, 3)
 
@@ -514,17 +558,17 @@ struct MenuBarPopoverView: View {
 
             // Alt Minimalist Cam Aksiyon Çubuğu
             HStack(spacing: 8) {
-                GlassFooterButton(title: "Uygula", icon: "sparkles") {
-                    manager.evaluateAndApply(force: true, reason: "Menüden uygulandı")
+                GlassFooterButton(title: lang.t("Uygula", "Apply"), icon: "sparkles") {
+                    manager.evaluateAndApply(force: true, reason: lang.t("Menüden uygulandı", "Applied from menu"))
                 }
                 .keyboardShortcut("r", modifiers: .command)
 
-                GlassFooterButton(title: "Ayarlar", icon: "slider.horizontal.3") {
+                GlassFooterButton(title: lang.t("Ayarlar", "Settings"), icon: "slider.horizontal.3") {
                     onOpenSettings()
                 }
                 .keyboardShortcut(",", modifiers: .command)
 
-                GlassFooterButton(title: "Çıkış", icon: "power", isDestructive: true) {
+                GlassFooterButton(title: lang.t("Çıkış", "Quit"), icon: "power", isDestructive: true) {
                     onQuit()
                 }
                 .keyboardShortcut("q", modifiers: .command)
@@ -534,6 +578,8 @@ struct MenuBarPopoverView: View {
         .padding(14)
         .frame(width: 332)
         .background(.ultraThinMaterial)
+        .tint(accent)
+        .preferredColorScheme(manager.config.appearanceMode.swiftUIColorScheme)
     }
 }
 
@@ -980,6 +1026,18 @@ enum SettingsTab: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
+    func title(_ lang: AppLanguage) -> String {
+        switch self {
+        case .general: return lang.t("Genel", "General")
+        case .eyeHealth: return lang.t("Göz Sağlığı", "Eye Comfort")
+        case .rules: return lang.t("Kurallar", "Rules")
+        case .menu: return lang.t("Menü & Çentik", "Menu & Notch")
+        case .displays: return lang.t("Ekranlar", "Displays")
+        case .feedback: return lang.t("Çökme & Destek", "Support")
+        case .about: return lang.t("Hakkında", "About")
+        }
+    }
+
     var iconName: String {
         switch self {
         case .general: return "switch.2"
@@ -998,6 +1056,8 @@ struct PreferencesWindowView: View {
     @State private var selectedTab: SettingsTab = .general
 
     var body: some View {
+        let lang = manager.lang
+        let accent = manager.config.accentTheme.swiftUIColor
         VStack(spacing: 0) {
             HStack(spacing: 5) {
                 ForEach(SettingsTab.allCases) { tab in
@@ -1007,7 +1067,8 @@ struct PreferencesWindowView: View {
                         HStack(spacing: 5) {
                             Image(systemName: tab.iconName)
                                 .font(.system(size: 12, weight: .medium))
-                            Text(tab.rawValue)
+                                .foregroundColor(selectedTab == tab ? accent : .secondary)
+                            Text(tab.title(lang))
                                 .font(.system(size: 11.5, weight: .medium))
                                 .lineLimit(1)
                         }
@@ -1016,11 +1077,11 @@ struct PreferencesWindowView: View {
                         .foregroundColor(selectedTab == tab ? .primary : .secondary)
                         .background(
                             Capsule()
-                                .fill(selectedTab == tab ? Color.primary.opacity(0.12) : Color.clear)
+                                .fill(selectedTab == tab ? accent.opacity(0.16) : Color.clear)
                         )
                         .overlay(
                             Capsule()
-                                .strokeBorder(selectedTab == tab ? Color.white.opacity(0.22) : Color.clear, lineWidth: 0.7)
+                                .strokeBorder(selectedTab == tab ? accent.opacity(0.38) : Color.clear, lineWidth: 0.8)
                         )
                     }
                     .buttonStyle(.plain)
@@ -1053,6 +1114,8 @@ struct PreferencesWindowView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .tint(accent)
+        .preferredColorScheme(manager.config.appearanceMode.swiftUIColorScheme)
     }
 }
 
@@ -1314,9 +1377,96 @@ struct GeneralSettingsTab: View {
     }
 
     var body: some View {
+        let lang = manager.lang
         Form {
-            Section("Otomasyon") {
-                Toggle("Monitör bağlandığında/çıkarıldığında kuralları otomatik uygula", isOn: Binding(
+            Section(lang.t("Görünüm, Renk Teması & Dil", "Appearance, Color Theme & Language")) {
+                HStack {
+                    Text(lang.t("Uygulama Dili", "App Language"))
+                    Spacer()
+                    Picker("", selection: Binding(
+                        get: { manager.config.language },
+                        set: {
+                            manager.config.language = $0
+                            manager.saveConfig()
+                        }
+                    )) {
+                        ForEach(AppLanguage.allCases) { option in
+                            Text("\(option.shortLabel) — \(option.displayName)").tag(option)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .frame(width: 250)
+                }
+
+                HStack {
+                    Text(lang.t("Görünüm Modu", "Appearance Mode"))
+                    Spacer()
+                    Picker("", selection: Binding(
+                        get: { manager.config.appearanceMode },
+                        set: {
+                            manager.config.appearanceMode = $0
+                            manager.saveConfig()
+                            manager.applyAppearanceMode()
+                        }
+                    )) {
+                        ForEach(AppAppearanceMode.allCases) { mode in
+                            Text(mode.label(lang)).tag(mode)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .frame(width: 250)
+                }
+
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text(lang.t("Renk Teması", "Color Theme"))
+                        Spacer()
+                        Text(manager.config.accentTheme.label(lang))
+                            .font(.caption.weight(.semibold))
+                            .foregroundColor(manager.config.accentTheme.swiftUIColor)
+                    }
+                    HStack(spacing: 10) {
+                        ForEach(AppAccentTheme.allCases) { theme in
+                            let isSelected = manager.config.accentTheme == theme
+                            Button {
+                                manager.config.accentTheme = theme
+                                manager.saveConfig()
+                            } label: {
+                                ZStack {
+                                    Circle()
+                                        .fill(
+                                            LinearGradient(
+                                                colors: [theme.swiftUIColor, theme.secondarySwiftUIColor],
+                                                startPoint: .topLeading,
+                                                endPoint: .bottomTrailing
+                                            )
+                                        )
+                                        .frame(width: 24, height: 24)
+                                        .overlay(
+                                            Circle()
+                                                .strokeBorder(Color.white.opacity(isSelected ? 0.95 : 0.22), lineWidth: isSelected ? 2 : 0.8)
+                                        )
+                                        .shadow(color: isSelected ? theme.swiftUIColor.opacity(0.45) : .clear, radius: 4)
+                                    if isSelected {
+                                        Image(systemName: "checkmark")
+                                            .font(.system(size: 10, weight: .bold))
+                                            .foregroundColor(theme == .monochrome ? .black : .white)
+                                    }
+                                }
+                            }
+                            .buttonStyle(.plain)
+                            .help(theme.label(lang))
+                        }
+                        Spacer()
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+
+            Section(lang.t("Otomasyon", "Automation")) {
+                Toggle(lang.t("Monitör bağlandığında/çıkarıldığında kuralları otomatik uygula", "Automatically apply rules when monitors connect or disconnect"), isOn: Binding(
                     get: { manager.config.autoSwitchEnabled },
                     set: {
                         manager.config.autoSwitchEnabled = $0
@@ -1324,7 +1474,7 @@ struct GeneralSettingsTab: View {
                     }
                 ))
 
-                Toggle("Harici monitörler için donanım DDC/CI kontrolünü kullan", isOn: Binding(
+                Toggle(lang.t("Harici monitörler için donanım DDC/CI kontrolünü kullan", "Use hardware DDC/CI control for external monitors"), isOn: Binding(
                     get: { manager.config.useDDCForExternal },
                     set: {
                         manager.config.useDDCForExternal = $0
@@ -1334,8 +1484,8 @@ struct GeneralSettingsTab: View {
                 ))
             }
 
-            Section("Tasarımcı & Renk Doğruluğu") {
-                Toggle("Gama tablosu manipülasyonundan kaçın (renk ve 10-bit ton geçişlerini koru)", isOn: Binding(
+            Section(lang.t("Tasarımcı & Renk Doğruluğu", "Creator & Color Accuracy")) {
+                Toggle(lang.t("Gama tablosu manipülasyonundan kaçın (renk ve 10-bit ton geçişlerini koru)", "Avoid gamma table manipulation (preserve color & 10-bit gradients)"), isOn: Binding(
                     get: { manager.config.avoidGammaManipulation },
                     set: {
                         manager.config.avoidGammaManipulation = $0
@@ -1343,7 +1493,7 @@ struct GeneralSettingsTab: View {
                     }
                 ))
 
-                Toggle("Harici monitör bağlandığında Night Shift'i otomatik kapat", isOn: Binding(
+                Toggle(lang.t("Harici monitör bağlandığında Night Shift'i otomatik kapat", "Automatically disable Night Shift when external monitor connects"), isOn: Binding(
                     get: { manager.config.disableNightShiftOnConnect },
                     set: {
                         manager.config.disableNightShiftOnConnect = $0
@@ -1351,7 +1501,7 @@ struct GeneralSettingsTab: View {
                     }
                 ))
 
-                Toggle("After Effects ve Premiere Pro aktifken Beyaz Kısma'yı duraklat", isOn: Binding(
+                Toggle(lang.t("After Effects ve Premiere Pro aktifken Beyaz Kısma'yı duraklat", "Pause White Dimming while After Effects or Premiere Pro is active"), isOn: Binding(
                     get: { manager.config.pauseWhiteDimmingInCreativeApps },
                     set: {
                         manager.config.pauseWhiteDimmingInCreativeApps = $0
@@ -1361,7 +1511,7 @@ struct GeneralSettingsTab: View {
                 ))
 
                 HStack {
-                    Text("Monitör çıkarılınca MacBook ekranı:")
+                    Text(lang.t("Monitör çıkarılınca MacBook ekranı:", "MacBook display on disconnect:"))
                     Spacer()
                     TargetPicker(
                         selection: Binding(
@@ -1378,7 +1528,7 @@ struct GeneralSettingsTab: View {
                 }
 
                 HStack {
-                    Text("Monitör çıkarılınca ses çıkışı:")
+                    Text(lang.t("Monitör çıkarılınca ses çıkışı:", "Audio output on disconnect:"))
                     Spacer()
                     Picker("", selection: Binding(
                         get: { manager.config.audioOutputUIDOnDisconnect ?? "" },
@@ -1387,7 +1537,7 @@ struct GeneralSettingsTab: View {
                             manager.saveConfig()
                         }
                     )) {
-                        Text("Değiştirme").tag("")
+                        Text(lang.t("Değiştirme", "Do Not Change")).tag("")
                         ForEach(manager.audioDevices) { dev in
                             Text(dev.name).tag(dev.uid)
                         }
@@ -1397,19 +1547,19 @@ struct GeneralSettingsTab: View {
                 }
             }
 
-            Section("Uygulama") {
-                Toggle("Başlangıçta çalıştır (Mac açılınca otomatik başla)", isOn: Binding(
+            Section(lang.t("Uygulama", "Application")) {
+                Toggle(lang.t("Başlangıçta çalıştır (Mac açılınca otomatik başla)", "Launch at login (start automatically with macOS)"), isOn: Binding(
                     get: { manager.launchAtLogin },
                     set: { manager.setLaunchAtLogin($0) }
                 ))
 
                 HStack {
-                    Button("Ayarları Sıfırla", role: .destructive) {
+                    Button(lang.t("Ayarları Sıfırla", "Reset Settings"), role: .destructive) {
                         manager.resetAllSettings()
                     }
                     Spacer()
-                    Button("Kuralları Şimdi Test Et") {
-                        manager.evaluateAndApply(force: true, reason: "Genel ayarlardan test")
+                    Button(lang.t("Kuralları Şimdi Test Et", "Test Rules Now")) {
+                        manager.evaluateAndApply(force: true, reason: lang.t("Genel ayarlardan test", "Tested from General settings"))
                     }
                     .buttonStyle(.borderedProminent)
                 }
@@ -1555,9 +1705,10 @@ struct MenuSettingsTab: View {
     @ObservedObject var manager: DisplayAutomationManager
 
     var body: some View {
+        let lang = manager.lang
         Form {
-            Section("Dinamik Çentik & Simge Görünürlüğü") {
-                Toggle("Dinamik Çentik Merkezi'ni (Notch Hub + Dosya Rafı + Stüdyo) etkinleştir", isOn: Binding(
+            Section(lang.t("Dinamik Çentik & Çoklu Ekran", "Dynamic Notch & Multi-Display")) {
+                Toggle(lang.t("Dinamik Çentik Merkezi'ni (Medya + Takvim + Dosya Rafı + Ekran) etkinleştir", "Enable Dynamic Notch Hub (Media + Calendar + File Tray + Display)"), isOn: Binding(
                     get: { manager.config.menuPrefs.notchHubEnabled },
                     set: {
                         manager.config.menuPrefs.notchHubEnabled = $0
@@ -1565,7 +1716,28 @@ struct MenuSettingsTab: View {
                         NotchHubController.shared.syncVisibility()
                     }
                 ))
-                Toggle("Parlaklık ve ses göstergesini (HUD) Çentik içinde göster", isOn: Binding(
+
+                HStack {
+                    Text(lang.t("Çentik Ekran Konumu:", "Notch Display Location:"))
+                    Spacer()
+                    Picker("", selection: Binding(
+                        get: { manager.config.menuPrefs.notchScreenMode },
+                        set: {
+                            manager.config.menuPrefs.notchScreenMode = $0
+                            manager.saveConfig()
+                            NotchHubController.shared.repositionCurrentPanel()
+                        }
+                    )) {
+                        ForEach(NotchScreenMode.allCases) { mode in
+                            Text(mode.label(lang)).tag(mode)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(width: 260)
+                }
+                .disabled(!manager.config.menuPrefs.notchHubEnabled)
+
+                Toggle(lang.t("Parlaklık ve ses göstergesini (HUD) Çentik içinde göster", "Show brightness & volume HUD inside the Notch"), isOn: Binding(
                     get: { manager.config.menuPrefs.notchHUDEnabled },
                     set: {
                         manager.config.menuPrefs.notchHUDEnabled = $0
@@ -1573,7 +1745,8 @@ struct MenuSettingsTab: View {
                     }
                 ))
                 .disabled(!manager.config.menuPrefs.notchHubEnabled)
-                Toggle("Dock'ta uygulama simgesini göster (MacBook çentiği menü simgesini gizlediğinde önerilir)", isOn: Binding(
+
+                Toggle(lang.t("Dock'ta uygulama simgesini göster (MacBook çentiği menü simgesini gizlediğinde önerilir)", "Show app icon in Dock (recommended on notched MacBooks)"), isOn: Binding(
                     get: { manager.config.menuPrefs.showDockIcon },
                     set: {
                         manager.config.menuPrefs.showDockIcon = $0
@@ -1583,20 +1756,20 @@ struct MenuSettingsTab: View {
                 ))
             }
 
-            Section("Ekran Kontrolleri") {
-                Toggle("Menüde parlaklık kaydırıcısını göster", isOn: binding(\.showBrightnessSlider))
-                Toggle("Yerleşik MacBook ekranını da menüde göster", isOn: binding(\.showBuiltInDisplay))
-                Toggle("Menüde kontrast kaydırıcısını göster (DDC ekranlar)", isOn: binding(\.showContrastSlider))
-                Toggle("Ekran kartlarında referans modu seçiciyi göster", isOn: binding(\.showReferenceModePicker))
+            Section(lang.t("Ekran Kontrolleri", "Display Controls")) {
+                Toggle(lang.t("Menüde parlaklık kaydırıcısını göster", "Show brightness slider in menu"), isOn: binding(\.showBrightnessSlider))
+                Toggle(lang.t("Yerleşik MacBook ekranını da menüde göster", "Show built-in MacBook display in menu"), isOn: binding(\.showBuiltInDisplay))
+                Toggle(lang.t("Menüde kontrast kaydırıcısını göster (DDC ekranlar)", "Show contrast slider in menu (DDC displays)"), isOn: binding(\.showContrastSlider))
+                Toggle(lang.t("Ekran kartlarında referans modu seçiciyi göster", "Show reference mode picker on display cards"), isOn: binding(\.showReferenceModePicker))
             }
 
-            Section("Ses Kontrolleri") {
-                Toggle("Menüde ses seviyesi kaydırıcısını göster", isOn: binding(\.showVolumeSlider))
-                Toggle("Menüde ses çıkış kanalı seçiciyi göster", isOn: binding(\.showAudioChannelPicker))
+            Section(lang.t("Ses Kontrolleri", "Audio Controls")) {
+                Toggle(lang.t("Menüde ses seviyesi kaydırıcısını göster", "Show volume slider in menu"), isOn: binding(\.showVolumeSlider))
+                Toggle(lang.t("Menüde ses çıkış kanalı seçiciyi göster", "Show audio output device picker in menu"), isOn: binding(\.showAudioChannelPicker))
             }
 
-            Section("Kaydırıcı Davranışı") {
-                Toggle("Kaydırıcı yakalamayı etkinleştir (%0, %25, %50, %75, %100)", isOn: binding(\.snapSliders))
+            Section(lang.t("Kaydırıcı Davranışı", "Slider Behavior")) {
+                Toggle(lang.t("Kaydırıcı yakalamayı etkinleştir (%0, %25, %50, %75, %100)", "Enable slider snapping (0%, 25%, 50%, 75%, 100%)"), isOn: binding(\.snapSliders))
             }
         }
         .formStyle(.grouped)

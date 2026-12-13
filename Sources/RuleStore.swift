@@ -23,10 +23,119 @@ struct MonitorRule: Identifiable, Codable, Hashable {
     static let anyExternalKey = "ANY_EXTERNAL"
 }
 
+enum AppLanguage: String, Codable, CaseIterable, Identifiable {
+    case tr = "tr"
+    case en = "en"
+
+    var id: String { rawValue }
+    var shortLabel: String { self == .tr ? "TR" : "EN" }
+    var displayName: String { self == .tr ? "Türkçe" : "English" }
+    var localeIdentifier: String { self == .tr ? "tr_TR" : "en_US" }
+
+    func t(_ tr: String, _ en: String) -> String {
+        self == .tr ? tr : en
+    }
+}
+
+enum AppAccentTheme: String, Codable, CaseIterable, Identifiable {
+    case cyan = "cyan"
+    case blue = "blue"
+    case indigo = "indigo"
+    case purple = "purple"
+    case pink = "pink"
+    case orange = "orange"
+    case green = "green"
+    case monochrome = "monochrome"
+
+    var id: String { rawValue }
+
+    func label(_ lang: AppLanguage) -> String {
+        switch self {
+        case .cyan: return lang.t("Camgöbeği", "Cyan")
+        case .blue: return lang.t("Okyanus", "Ocean Blue")
+        case .indigo: return lang.t("İndigo", "Indigo")
+        case .purple: return lang.t("Stüdyo Moru", "Studio Purple")
+        case .pink: return lang.t("Mercan", "Coral Pink")
+        case .orange: return lang.t("Gün Batımı", "Sunset")
+        case .green: return lang.t("Zümrüt", "Emerald")
+        case .monochrome: return lang.t("Monokrom", "Monochrome")
+        }
+    }
+
+    var rgb: (Double, Double, Double) {
+        switch self {
+        case .cyan: return (0.18, 0.82, 0.96)
+        case .blue: return (0.20, 0.56, 1.00)
+        case .indigo: return (0.42, 0.44, 0.98)
+        case .purple: return (0.72, 0.42, 0.98)
+        case .pink: return (0.98, 0.36, 0.62)
+        case .orange: return (1.00, 0.58, 0.22)
+        case .green: return (0.20, 0.84, 0.52)
+        case .monochrome: return (0.82, 0.84, 0.88)
+        }
+    }
+
+    var secondaryRGB: (Double, Double, Double) {
+        switch self {
+        case .cyan: return (0.56, 0.42, 0.98)
+        case .blue: return (0.18, 0.82, 0.96)
+        case .indigo: return (0.72, 0.42, 0.98)
+        case .purple: return (0.98, 0.36, 0.62)
+        case .pink: return (1.00, 0.58, 0.22)
+        case .orange: return (0.98, 0.36, 0.52)
+        case .green: return (0.18, 0.82, 0.96)
+        case .monochrome: return (0.55, 0.58, 0.62)
+        }
+    }
+}
+
+enum AppAppearanceMode: String, Codable, CaseIterable, Identifiable {
+    case system = "system"
+    case light = "light"
+    case dark = "dark"
+
+    var id: String { rawValue }
+
+    func label(_ lang: AppLanguage) -> String {
+        switch self {
+        case .system: return lang.t("Sistem", "System")
+        case .light: return lang.t("Açık", "Light")
+        case .dark: return lang.t("Koyu", "Dark")
+        }
+    }
+
+    var nsAppearance: NSAppearance? {
+        switch self {
+        case .system: return nil
+        case .light: return NSAppearance(named: .aqua)
+        case .dark: return NSAppearance(named: .darkAqua)
+        }
+    }
+}
+
+enum NotchScreenMode: String, Codable, CaseIterable, Identifiable {
+    case followActive = "followActive"
+    case externalPreferred = "externalPreferred"
+    case builtInOnly = "builtInOnly"
+    case manual = "manual"
+
+    var id: String { rawValue }
+
+    func label(_ lang: AppLanguage) -> String {
+        switch self {
+        case .followActive: return lang.t("Aktif Ekranı Takip Et (Otomatik)", "Follow Active Screen (Auto)")
+        case .externalPreferred: return lang.t("İkinci (Harici) Ekranda Sabit", "Pin to External (2nd) Display")
+        case .builtInOnly: return lang.t("Ana (MacBook) Ekranda Sabit", "Pin to Built-in Display")
+        case .manual: return lang.t("Manuel Seçim", "Manual Selection")
+        }
+    }
+}
+
 struct MenuPreferences: Codable {
     var showDockIcon: Bool = true
     var notchHubEnabled: Bool = true
     var notchHUDEnabled: Bool = true
+    var notchScreenMode: NotchScreenMode = .followActive
     var showBrightnessSlider: Bool = true
     var showBuiltInDisplay: Bool = true
     var showContrastSlider: Bool = true
@@ -37,7 +146,7 @@ struct MenuPreferences: Codable {
     var snapSliders: Bool = false
 
     enum CodingKeys: String, CodingKey {
-        case showDockIcon, notchHubEnabled, notchHUDEnabled,
+        case showDockIcon, notchHubEnabled, notchHUDEnabled, notchScreenMode,
              showBrightnessSlider, showBuiltInDisplay,
              showContrastSlider, showVolumeSlider, showReferenceModePicker,
              showAudioChannelPicker, showPercentage, snapSliders
@@ -50,6 +159,7 @@ struct MenuPreferences: Codable {
         showDockIcon = try c.decodeIfPresent(Bool.self, forKey: .showDockIcon) ?? true
         notchHubEnabled = try c.decodeIfPresent(Bool.self, forKey: .notchHubEnabled) ?? true
         notchHUDEnabled = try c.decodeIfPresent(Bool.self, forKey: .notchHUDEnabled) ?? true
+        notchScreenMode = try c.decodeIfPresent(NotchScreenMode.self, forKey: .notchScreenMode) ?? .followActive
         showBrightnessSlider = try c.decodeIfPresent(Bool.self, forKey: .showBrightnessSlider) ?? true
         showBuiltInDisplay = try c.decodeIfPresent(Bool.self, forKey: .showBuiltInDisplay) ?? true
         showContrastSlider = try c.decodeIfPresent(Bool.self, forKey: .showContrastSlider) ?? true
@@ -204,6 +314,12 @@ struct AppConfig: Codable {
     var pauseWhiteDimmingInCreativeApps: Bool = true
     /// 20-20-20 göz dinlendirme hatırlatıcısı (her 20 dakikada bir ekranda nazik HUD uyarısı)
     var eyeRestReminderEnabled: Bool = false
+    /// Uygulama dili (TR / EN)
+    var language: AppLanguage = .tr
+    /// Renk teması (8 vurgu rengi)
+    var accentTheme: AppAccentTheme = .cyan
+    /// Görünüm modu (Sistem / Açık / Koyu)
+    var appearanceMode: AppAppearanceMode = .system
 
     enum CodingKeys: String, CodingKey {
         case autoSwitchEnabled, useDDCForExternal, avoidGammaManipulation,
@@ -211,6 +327,7 @@ struct AppConfig: Codable {
              audioOutputUIDOnDisconnect, menuPrefs, rules,
              whiteDimmingProfilesByKey, pauseWhiteDimmingInAppSwitcher,
              excludeAdobeVideoApps, eyeRestReminderEnabled,
+             language, accentTheme, appearanceMode,
              whiteDimmingEnabledByKey, whiteDimmingStrengthByKey
     }
 
@@ -229,6 +346,9 @@ struct AppConfig: Codable {
         pauseWhiteDimmingInAppSwitcher = false
         pauseWhiteDimmingInCreativeApps = try c.decodeIfPresent(Bool.self, forKey: .excludeAdobeVideoApps) ?? true
         eyeRestReminderEnabled = try c.decodeIfPresent(Bool.self, forKey: .eyeRestReminderEnabled) ?? false
+        language = try c.decodeIfPresent(AppLanguage.self, forKey: .language) ?? .tr
+        accentTheme = try c.decodeIfPresent(AppAccentTheme.self, forKey: .accentTheme) ?? .cyan
+        appearanceMode = try c.decodeIfPresent(AppAppearanceMode.self, forKey: .appearanceMode) ?? .system
 
         if let profiles = try c.decodeIfPresent([String: WhiteDimmingProfile].self, forKey: .whiteDimmingProfilesByKey) {
             whiteDimmingProfilesByKey = profiles
@@ -263,6 +383,9 @@ struct AppConfig: Codable {
         try c.encode(pauseWhiteDimmingInAppSwitcher, forKey: .pauseWhiteDimmingInAppSwitcher)
         try c.encode(pauseWhiteDimmingInCreativeApps, forKey: .excludeAdobeVideoApps)
         try c.encode(eyeRestReminderEnabled, forKey: .eyeRestReminderEnabled)
+        try c.encode(language, forKey: .language)
+        try c.encode(accentTheme, forKey: .accentTheme)
+        try c.encode(appearanceMode, forKey: .appearanceMode)
     }
 }
 
@@ -390,13 +513,27 @@ final class DisplayAutomationManager: ObservableObject {
         }
     }
 
+    var lang: AppLanguage { config.language }
+
+    func t(_ tr: String, _ en: String) -> String {
+        config.language.t(tr, en)
+    }
+
+    func applyAppearanceMode() {
+        DispatchQueue.main.async {
+            NSApp.appearance = self.config.appearanceMode.nsAppearance
+        }
+    }
+
     func resetAllSettings() {
         config = AppConfig()
         saveConfig()
         syncDockIconVisibility()
+        applyAppearanceMode()
+        NotchHubController.shared.syncVisibility()
         BrightnessEngine.shared.resetGamma()
         refreshHardwareState()
-        appendLog("Tüm ayarlar varsayılana sıfırlandı.")
+        appendLog(t("Tüm ayarlar varsayılana sıfırlandı.", "All settings were reset to defaults."))
     }
 
     func syncDockIconVisibility() {

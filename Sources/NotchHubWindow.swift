@@ -22,10 +22,10 @@ struct CalendarEventItem: Identifiable {
     let calendarColor: NSColor
     let meetingURL: URL?
 
-    var timeLabel: String {
-        if isAllDay { return "Tüm Gün" }
+    func timeLabel(_ lang: AppLanguage) -> String {
+        if isAllDay { return lang.t("Tüm Gün", "All Day") }
         let df = DateFormatter()
-        df.locale = Locale(identifier: "tr_TR")
+        df.locale = Locale(identifier: lang.localeIdentifier)
         df.dateFormat = "HH:mm"
         return "\(df.string(from: startDate)) – \(df.string(from: endDate))"
     }
@@ -71,12 +71,37 @@ enum NotchTab: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
+    func title(_ lang: AppLanguage) -> String {
+        switch self {
+        case .media: return lang.t("Medya", "Media")
+        case .calendar: return lang.t("Takvim", "Calendar")
+        case .shelf: return lang.t("Dosya Rafı", "File Shelf")
+        case .monitor: return lang.t("Ekran & Göz", "Display & Eye")
+        }
+    }
+
     var icon: String {
         switch self {
         case .media: return "music.note"
         case .calendar: return "calendar"
         case .shelf: return "tray.and.arrow.down"
         case .monitor: return "eye"
+        }
+    }
+}
+
+enum NotchCalendarScope: String, CaseIterable, Identifiable {
+    case daily = "Günlük"
+    case weekly = "Haftalık"
+    case monthly = "Aylık"
+
+    var id: String { rawValue }
+
+    func title(_ lang: AppLanguage) -> String {
+        switch self {
+        case .daily: return lang.t("Günlük", "Day")
+        case .weekly: return lang.t("Haftalık", "Week")
+        case .monthly: return lang.t("Aylık", "Month")
         }
     }
 }
@@ -548,6 +573,8 @@ final class NotchHubState: ObservableObject {
     @Published var calendarAuthorized: Bool = false
     @Published var calendarEvents: [CalendarEventItem] = []
     @Published var calendarStatusMessage: String = ""
+    @Published var calendarScope: NotchCalendarScope = .weekly
+    @Published var selectedCalendarDate: Date = Date()
 
     // Studio Tools
     @Published var pomodoroRunning: Bool = false
@@ -685,18 +712,27 @@ final class NotchHubState: ObservableObject {
         }
     }
 
+    private var mondayCalendar: Calendar {
+        var cal = Calendar.current
+        cal.firstWeekday = 2
+        return cal
+    }
+
     func fetchUpcomingEvents() {
-        let start = Calendar.current.startOfDay(for: Date())
-        guard let end = Calendar.current.date(byAdding: .day, value: 3, to: start) else { return }
-        let predicate = eventStore.predicateForEvents(withStart: start, end: end, calendars: nil)
+        let cal = mondayCalendar
+        let anchor = selectedCalendarDate
+        guard let monthStart = cal.date(from: cal.dateComponents([.year, .month], from: anchor)),
+              let nextMonthStart = cal.date(byAdding: .month, value: 1, to: monthStart),
+              let rangeStart = cal.date(byAdding: .day, value: -7, to: monthStart),
+              let rangeEnd = cal.date(byAdding: .day, value: 7, to: nextMonthStart) else { return }
+
+        let predicate = eventStore.predicateForEvents(withStart: rangeStart, end: rangeEnd, calendars: nil)
         let rawEvents = eventStore.events(matching: predicate)
-            .filter { $0.endDate >= Date() }
             .sorted { $0.startDate < $1.startDate }
-            .prefix(8)
 
         let mapped = rawEvents.map { ev in
             CalendarEventItem(
-                id: ev.eventIdentifier ?? UUID().uuidString,
+                id: (ev.eventIdentifier ?? UUID().uuidString) + "_\(Int(ev.startDate.timeIntervalSince1970))",
                 title: ev.title ?? "Etkinlik",
                 startDate: ev.startDate,
                 endDate: ev.endDate,
@@ -707,6 +743,87 @@ final class NotchHubState: ObservableObject {
         }
         DispatchQueue.main.async {
             self.calendarEvents = mapped
+        }
+    }
+
+    func events(on date: Date) -> [CalendarEventItem] {
+        let cal = mondayCalendar
+        let dayStart = cal.startOfDay(for: date)
+        guard let dayEnd = cal.date(byAdding: .day, value: 1, to: dayStart) else { return [] }
+        return calendarEvents.filter { ev in
+            ev.startDate < dayEnd && ev.endDate > dayStart
+        }
+    }
+
+    func hasEvents(on date: Date) -> Bool {
+        !events(on: date).isEmpty
+    }
+
+    func shiftCalendarPeriod(by delta: Int) {
+        let cal = mondayCalendar
+        let nextDate: Date?
+        switch calendarScope {
+        case .daily:
+            nextDate = cal.date(byAdding: .day, value: delta, to: selectedCalendarDate)
+        case .weekly:
+            nextDate = cal.date(byAdding: .day, value: delta * 7, to: selectedCalendarDate)
+        case .monthly:
+            nextDate = cal.date(byAdding: .month, value: delta, to: selectedCalendarDate)
+        }
+        if let d = nextDate {
+            selectedCalendarDate = d
+            if calendarAuthorized { fetchUpcomingEvents() }
+        }
+    }
+
+    func resetCalendarToToday() {
+        selectedCalendarDate = Date()
+        if calendarAuthorized { fetchUpcomingEvents() }
+    }
+
+    func weekDates() -> [Date] {
+        let cal = mondayCalendar
+        let startOfDay = cal.startOfDay(for: selectedCalendarDate)
+        let weekday = cal.component(.weekday, from: startOfDay)
+        let daysFromMonday = (weekday - 2 + 7) % 7
+        guard let monday = cal.date(byAdding: .day, value: -daysFromMonday, to: startOfDay) else { return [] }
+        return (0..<7).compactMap { cal.date(byAdding: .day, value: $0, to: monday) }
+    }
+
+    func monthGridDates() -> [Date?] {
+        let cal = mondayCalendar
+        let comps = cal.dateComponents([.year, .month], from: selectedCalendarDate)
+        guard let firstOfMonth = cal.date(from: comps),
+              let range = cal.range(of: .day, in: .month, for: firstOfMonth) else { return [] }
+        let firstWeekday = cal.component(.weekday, from: firstOfMonth)
+        let leadingBlanks = (firstWeekday - 2 + 7) % 7
+        var result: [Date?] = Array(repeating: nil, count: leadingBlanks)
+        for day in range {
+            if let d = cal.date(byAdding: .day, value: day - 1, to: firstOfMonth) {
+                result.append(d)
+            }
+        }
+        while result.count % 7 != 0 { result.append(nil) }
+        return result
+    }
+
+    func calendarPeriodTitle(lang: AppLanguage) -> String {
+        let df = DateFormatter()
+        df.locale = Locale(identifier: lang.localeIdentifier)
+        switch calendarScope {
+        case .daily:
+            df.dateFormat = "d MMM EEE"
+            return df.string(from: selectedCalendarDate)
+        case .weekly:
+            let days = weekDates()
+            guard let first = days.first, let last = days.last else { return "" }
+            let d1 = DateFormatter()
+            d1.locale = Locale(identifier: lang.localeIdentifier)
+            d1.dateFormat = "d MMM"
+            return "\(d1.string(from: first)) – \(d1.string(from: last))"
+        case .monthly:
+            df.dateFormat = "MMMM yyyy"
+            return df.string(from: selectedCalendarDate).capitalized(with: df.locale)
         }
     }
 
@@ -796,6 +913,18 @@ struct NotchHubView: View {
     let onOpenSettings: () -> Void
     let onHoverChanged: (Bool) -> Void
 
+    private var lang: AppLanguage { manager.lang }
+
+    private var themeAccent: Color {
+        let c = manager.config.accentTheme.rgb
+        return Color(red: c.0, green: c.1, blue: c.2)
+    }
+
+    private var themeSecondary: Color {
+        let c = manager.config.accentTheme.secondaryRGB
+        return Color(red: c.0, green: c.1, blue: c.2)
+    }
+
     private var pillWidth: CGFloat {
         if state.isExpanded { return 580 }
         if state.hudVisible { return 340 }
@@ -804,7 +933,12 @@ struct NotchHubView: View {
     }
 
     private var pillHeight: CGFloat {
-        if state.isExpanded { return 200 }
+        if state.isExpanded {
+            if state.selectedTab == .calendar && state.calendarScope == .monthly && state.calendarAuthorized {
+                return 252
+            }
+            return 200
+        }
         if state.hudVisible { return 46 }
         return 32
     }
@@ -834,7 +968,7 @@ struct NotchHubView: View {
                 .strokeBorder(
                     LinearGradient(
                         colors: [
-                            state.isDropTargeted ? Color.cyan.opacity(0.9) : Color.white.opacity(state.isExpanded ? 0.22 : 0.10),
+                            state.isDropTargeted ? themeAccent.opacity(0.95) : Color.white.opacity(state.isExpanded ? 0.22 : 0.10),
                             Color.white.opacity(0.06)
                         ],
                         startPoint: .top,
@@ -857,8 +991,10 @@ struct NotchHubView: View {
         }
         .frame(width: pillWidth, height: pillHeight, alignment: .top)
         .preferredColorScheme(.dark)
+        .tint(themeAccent)
         .animation(.spring(response: 0.26, dampingFraction: 0.84), value: state.isExpanded)
         .animation(.spring(response: 0.22, dampingFraction: 0.84), value: state.hudVisible)
+        .animation(.spring(response: 0.22, dampingFraction: 0.86), value: state.calendarScope)
         .onHover { hovering in
             onHoverChanged(hovering)
         }
@@ -878,6 +1014,15 @@ struct NotchHubView: View {
             }
         }
         .onChange(of: state.nowPlaying.hasTrack) { _, _ in
+            NotchHubController.shared.repositionCurrentPanel()
+        }
+        .onChange(of: state.selectedTab) { _, _ in
+            NotchHubController.shared.repositionCurrentPanel()
+        }
+        .onChange(of: state.calendarScope) { _, _ in
+            NotchHubController.shared.repositionCurrentPanel()
+        }
+        .onChange(of: state.calendarAuthorized) { _, _ in
             NotchHubController.shared.repositionCurrentPanel()
         }
     }
@@ -998,24 +1143,56 @@ struct NotchHubView: View {
                         .foregroundColor(.white.opacity(0.9))
                 }
 
-                Spacer(minLength: 196)
+                Spacer(minLength: 186)
 
-                HStack(spacing: 8) {
+                HStack(spacing: 7) {
+                    Button {
+                        manager.config.language = (manager.config.language == .tr ? .en : .tr)
+                        manager.saveConfig()
+                    } label: {
+                        Text(lang.shortLabel)
+                            .font(.system(size: 9.5, weight: .bold))
+                            .foregroundColor(.white.opacity(0.88))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 3)
+                            .background(Capsule().fill(Color.white.opacity(0.14)))
+                    }
+                    .buttonStyle(.plain)
+                    .help(lang.t("Dili değiştir (TR / EN)", "Switch language (TR / EN)"))
+
                     Menu {
-                        Button("Ortaya Sabitle") {
+                        Section(lang.t("Ekran Takibi", "Display Target")) {
+                            ForEach(NotchScreenMode.allCases) { mode in
+                                Button {
+                                    manager.config.menuPrefs.notchScreenMode = mode
+                                    manager.saveConfig()
+                                    NotchHubController.shared.repositionCurrentPanel()
+                                } label: {
+                                    if manager.config.menuPrefs.notchScreenMode == mode {
+                                        Label(mode.label(lang), systemImage: "checkmark")
+                                    } else {
+                                        Text(mode.label(lang))
+                                    }
+                                }
+                            }
+                        }
+                        Divider()
+                        Button(lang.t("Ortaya Sabitle", "Center Notch")) {
                             state.customXOffset = 0
                             NotchHubController.shared.repositionCurrentPanel()
                         }
-                        Button("Sola Kaydır") {
+                        Button(lang.t("Sola Kaydır", "Shift Left")) {
                             state.customXOffset -= 140
                             NotchHubController.shared.repositionCurrentPanel()
                         }
-                        Button("Sağa Kaydır") {
+                        Button(lang.t("Sağa Kaydır", "Shift Right")) {
                             state.customXOffset += 140
                             NotchHubController.shared.repositionCurrentPanel()
                         }
                         Divider()
-                        Button("Sonraki Ekrana Taşı") {
+                        Button(lang.t("Sonraki Ekrana Taşı", "Move to Next Display")) {
+                            manager.config.menuPrefs.notchScreenMode = .manual
+                            manager.saveConfig()
                             NotchHubController.shared.cycleScreen()
                         }
                     } label: {
@@ -1028,19 +1205,19 @@ struct NotchHubView: View {
                     .menuStyle(.borderlessButton)
                     .tint(.white)
                     .fixedSize()
-                    .help("Çentiği taşı veya diğer ekrana geçir")
+                    .help(lang.t("Çentiği taşı veya ikinci ekrana geçir", "Move notch or switch display"))
 
                     Button {
                         state.isPinned.toggle()
                     } label: {
                         Image(systemName: state.isPinned ? "pin.fill" : "pin")
                             .font(.system(size: 11, weight: .medium))
-                            .foregroundColor(state.isPinned ? .cyan : .white.opacity(0.75))
+                            .foregroundColor(state.isPinned ? themeAccent : .white.opacity(0.75))
                             .frame(width: 22, height: 22)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .help(state.isPinned ? "Sabitlemeyi kaldır" : "Çentiği açık sabitle")
+                    .help(state.isPinned ? lang.t("Sabitlemeyi kaldır", "Unpin notch") : lang.t("Çentiği açık sabitle", "Pin notch open"))
 
                     Button {
                         NotchHubController.shared.collapse(force: true)
@@ -1053,7 +1230,7 @@ struct NotchHubView: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .help("Ayarları aç")
+                    .help(lang.t("Ayarları aç", "Open Settings"))
                 }
             }
             .frame(height: 30)
@@ -1069,14 +1246,17 @@ struct NotchHubView: View {
                         HStack(spacing: 5) {
                             Image(systemName: tab.icon)
                                 .font(.system(size: 10.5, weight: .medium))
-                            Text(tab.rawValue)
+                            Text(tab.title(lang))
                                 .font(.system(size: 11, weight: .medium))
                         }
                         .foregroundColor(state.selectedTab == tab ? .white : .white.opacity(0.62))
                         .padding(.horizontal, 10)
                         .padding(.vertical, 5)
                         .background(
-                            Capsule().fill(state.selectedTab == tab ? Color.white.opacity(0.18) : Color.clear)
+                            Capsule().fill(state.selectedTab == tab ? themeAccent.opacity(0.28) : Color.clear)
+                        )
+                        .overlay(
+                            Capsule().strokeBorder(state.selectedTab == tab ? themeAccent.opacity(0.55) : Color.clear, lineWidth: 0.7)
                         )
                     }
                     .buttonStyle(.plain)
@@ -1236,16 +1416,16 @@ struct NotchHubView: View {
         }
     }
 
-    // MARK: - Tab 2: Takvim (EventKit)
+    // MARK: - Tab 2: Takvim (Günlük / Haftalık / Aylık — EventKit)
 
     private var calendarTabContent: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 6) {
             if !state.calendarAuthorized {
                 VStack(spacing: 7) {
                     Image(systemName: "calendar.badge.clock")
                         .font(.system(size: 22, weight: .light))
-                        .foregroundColor(.cyan)
-                    Text("Takvim Etkinliklerini Çentikte Gör")
+                        .foregroundColor(themeAccent)
+                    Text(lang.t("Takvim Etkinliklerini Çentikte Gör", "View Calendar Events in Notch"))
                         .font(.system(size: 12.5, weight: .semibold))
                         .foregroundColor(.white)
                     if !state.calendarStatusMessage.isEmpty {
@@ -1256,17 +1436,17 @@ struct NotchHubView: View {
                             .lineLimit(2)
                     }
                     HStack(spacing: 8) {
-                        Button("Takvim İzni Ver") {
+                        Button(lang.t("Takvim İzni Ver", "Allow Calendar")) {
                             state.requestCalendarAccess()
                         }
                         .font(.system(size: 10.5, weight: .semibold))
                         .foregroundColor(.black)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 5)
-                        .background(Capsule().fill(Color.cyan))
+                        .background(Capsule().fill(themeAccent))
                         .buttonStyle(.plain)
 
-                        Button("Ayarları Aç") {
+                        Button(lang.t("Ayarları Aç", "Open Settings")) {
                             state.openCalendarPrivacySettings()
                         }
                         .font(.system(size: 10.5, weight: .medium))
@@ -1276,7 +1456,7 @@ struct NotchHubView: View {
                         .background(Capsule().fill(Color.white.opacity(0.14)))
                         .buttonStyle(.plain)
 
-                        Button("Yenile") {
+                        Button(lang.t("Yenile", "Refresh")) {
                             state.checkCalendarAuthAndFetch()
                         }
                         .font(.system(size: 10.5, weight: .medium))
@@ -1288,60 +1468,237 @@ struct NotchHubView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if state.calendarEvents.isEmpty {
-                VStack(spacing: 6) {
-                    Image(systemName: "checkmark.circle")
-                        .font(.system(size: 22, weight: .light))
-                        .foregroundColor(.green)
-                    Text("Önümüzdeki 3 gün için yaklaşan etkinlik yok.")
-                        .font(.system(size: 12))
-                        .foregroundColor(.white.opacity(0.75))
-                    Button("Takvim Uygulamasını Aç") {
+            } else {
+                // Üst Takvim Araç Çubuğu: Günlük | Haftalık | Aylık + Gezinme + Bugün
+                HStack(spacing: 6) {
+                    HStack(spacing: 2) {
+                        ForEach(NotchCalendarScope.allCases) { scope in
+                            Button {
+                                state.calendarScope = scope
+                            } label: {
+                                Text(scope.title(lang))
+                                    .font(.system(size: 10, weight: state.calendarScope == scope ? .semibold : .medium))
+                                    .foregroundColor(state.calendarScope == scope ? .black : .white.opacity(0.75))
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 3.5)
+                                    .background(Capsule().fill(state.calendarScope == scope ? themeAccent : Color.clear))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(2)
+                    .background(Capsule().fill(Color.white.opacity(0.10)))
+
+                    Spacer()
+
+                    HStack(spacing: 5) {
+                        Button {
+                            state.shiftCalendarPeriod(by: -1)
+                        } label: {
+                            Image(systemName: "chevron.left")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundColor(.white.opacity(0.85))
+                                .frame(width: 20, height: 20)
+                                .background(Circle().fill(Color.white.opacity(0.10)))
+                        }
+                        .buttonStyle(.plain)
+
+                        Text(state.calendarPeriodTitle(lang: lang))
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundColor(.white.opacity(0.92))
+                            .lineLimit(1)
+                            .frame(minWidth: 96)
+
+                        Button {
+                            state.shiftCalendarPeriod(by: 1)
+                        } label: {
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundColor(.white.opacity(0.85))
+                                .frame(width: 20, height: 20)
+                                .background(Circle().fill(Color.white.opacity(0.10)))
+                        }
+                        .buttonStyle(.plain)
+                    }
+
+                    Button(lang.t("Bugün", "Today")) {
+                        state.resetCalendarToToday()
+                    }
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .foregroundColor(themeAccent)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3.5)
+                    .background(Capsule().fill(themeAccent.opacity(0.16)))
+                    .buttonStyle(.plain)
+
+                    Button {
                         if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.iCal") {
                             NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
                         }
+                    } label: {
+                        Image(systemName: "arrow.up.right.square")
+                            .font(.system(size: 11))
+                            .foregroundColor(.white.opacity(0.7))
                     }
-                    .font(.system(size: 10.5))
-                    .foregroundColor(.cyan)
                     .buttonStyle(.plain)
+                    .help(lang.t("Takvim Uygulamasını Aç", "Open Calendar App"))
+                }
+
+                // Seçili görünüme göre içerik
+                switch state.calendarScope {
+                case .daily:
+                    calendarDayEventsList(for: state.selectedCalendarDate)
+                case .weekly:
+                    VStack(spacing: 6) {
+                        calendarWeekStrip
+                        calendarDayEventsList(for: state.selectedCalendarDate)
+                    }
+                case .monthly:
+                    HStack(alignment: .top, spacing: 10) {
+                        calendarMonthGrid
+                            .frame(width: 216)
+                        Divider().background(Color.white.opacity(0.12))
+                        calendarDayEventsList(for: state.selectedCalendarDate)
+                    }
+                }
+            }
+        }
+    }
+
+    private var calendarWeekStrip: some View {
+        let days = state.weekDates()
+        let cal = Calendar.current
+        let dayFormatter: DateFormatter = {
+            let df = DateFormatter()
+            df.locale = Locale(identifier: lang.localeIdentifier)
+            df.dateFormat = "EEE"
+            return df
+        }()
+        return HStack(spacing: 5) {
+            ForEach(days, id: \.self) { day in
+                let isSelected = cal.isDate(day, inSameDayAs: state.selectedCalendarDate)
+                let isToday = cal.isDateInToday(day)
+                let hasEv = state.hasEvents(on: day)
+                Button {
+                    state.selectedCalendarDate = day
+                } label: {
+                    VStack(spacing: 2) {
+                        Text(dayFormatter.string(from: day).prefix(3))
+                            .font(.system(size: 9, weight: .medium))
+                            .foregroundColor(isSelected ? .black.opacity(0.8) : .white.opacity(0.6))
+                        Text("\(cal.component(.day, from: day))")
+                            .font(.system(size: 11.5, weight: .bold).monospacedDigit())
+                            .foregroundColor(isSelected ? .black : (isToday ? themeAccent : .white))
+                        Circle()
+                            .fill(hasEv ? (isSelected ? Color.black : themeAccent) : Color.clear)
+                            .frame(width: 4, height: 4)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 4)
+                    .background(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(isSelected ? themeAccent : (isToday ? Color.white.opacity(0.10) : Color.white.opacity(0.04)))
+                    )
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private var calendarMonthGrid: some View {
+        let headers = lang == .tr ? ["Pt", "Sa", "Ça", "Pe", "Cu", "Ct", "Pz"] : ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]
+        let dates = state.monthGridDates()
+        let cal = Calendar.current
+        let cols = Array(repeating: GridItem(.flexible(), spacing: 2), count: 7)
+        return VStack(spacing: 3) {
+            LazyVGrid(columns: cols, spacing: 2) {
+                ForEach(Array(headers.enumerated()), id: \.offset) { _, h in
+                    Text(h)
+                        .font(.system(size: 8.5, weight: .semibold))
+                        .foregroundColor(.white.opacity(0.5))
+                }
+            }
+            LazyVGrid(columns: cols, spacing: 2) {
+                ForEach(Array(dates.enumerated()), id: \.offset) { _, dateOpt in
+                    if let day = dateOpt {
+                        let isSelected = cal.isDate(day, inSameDayAs: state.selectedCalendarDate)
+                        let isToday = cal.isDateInToday(day)
+                        let hasEv = state.hasEvents(on: day)
+                        Button {
+                            state.selectedCalendarDate = day
+                        } label: {
+                            VStack(spacing: 1) {
+                                Text("\(cal.component(.day, from: day))")
+                                    .font(.system(size: 10, weight: isSelected || isToday ? .bold : .medium).monospacedDigit())
+                                    .foregroundColor(isSelected ? .black : (isToday ? themeAccent : .white.opacity(0.88)))
+                                Circle()
+                                    .fill(hasEv ? (isSelected ? Color.black : themeAccent) : Color.clear)
+                                    .frame(width: 3, height: 3)
+                            }
+                            .frame(maxWidth: .infinity, minHeight: 20)
+                            .background(
+                                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                    .fill(isSelected ? themeAccent : (isToday ? themeAccent.opacity(0.18) : Color.clear))
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    } else {
+                        Color.clear.frame(height: 20)
+                    }
+                }
+            }
+        }
+    }
+
+    private func calendarDayEventsList(for date: Date) -> some View {
+        let dayEvents = state.events(on: date)
+        return Group {
+            if dayEvents.isEmpty {
+                VStack(spacing: 4) {
+                    Image(systemName: "calendar.badge.checkmark")
+                        .font(.system(size: 16, weight: .light))
+                        .foregroundColor(themeAccent.opacity(0.85))
+                    Text(lang.t("Bu gün için etkinlik yok.", "No events for this day."))
+                        .font(.system(size: 11))
+                        .foregroundColor(.white.opacity(0.62))
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView(.vertical, showsIndicators: false) {
-                    VStack(spacing: 6) {
-                        ForEach(state.calendarEvents) { ev in
-                            HStack(spacing: 10) {
+                    VStack(spacing: 5) {
+                        ForEach(dayEvents) { ev in
+                            HStack(spacing: 8) {
                                 RoundedRectangle(cornerRadius: 2)
                                     .fill(Color(nsColor: ev.calendarColor))
-                                    .frame(width: 4, height: 28)
+                                    .frame(width: 3.5, height: 26)
 
                                 VStack(alignment: .leading, spacing: 1) {
                                     Text(ev.title)
-                                        .font(.system(size: 12, weight: .semibold))
+                                        .font(.system(size: 11.5, weight: .semibold))
                                         .foregroundColor(.white)
                                         .lineLimit(1)
-                                    Text(ev.timeLabel)
-                                        .font(.system(size: 10.5).monospacedDigit())
+                                    Text(ev.timeLabel(lang))
+                                        .font(.system(size: 10).monospacedDigit())
                                         .foregroundColor(.white.opacity(0.62))
                                 }
 
                                 Spacer()
 
                                 if let url = ev.meetingURL {
-                                    Button("Katıl") {
+                                    Button(lang.t("Katıl", "Join")) {
                                         NSWorkspace.shared.open(url)
                                     }
-                                    .font(.system(size: 10, weight: .semibold))
-                                    .foregroundColor(.white)
-                                    .padding(.horizontal, 9)
-                                    .padding(.vertical, 4)
-                                    .background(Capsule().fill(Color.blue.opacity(0.65)))
+                                    .font(.system(size: 9.5, weight: .semibold))
+                                    .foregroundColor(.black)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 3.5)
+                                    .background(Capsule().fill(themeAccent))
                                     .buttonStyle(.plain)
                                 }
                             }
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                            .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.07)))
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 5)
+                            .background(RoundedRectangle(cornerRadius: 9).fill(Color.white.opacity(0.07)))
                         }
                     }
                 }
@@ -1610,11 +1967,16 @@ final class NotchHubController {
     private var hoverCollapseWorkItem: DispatchWorkItem?
     private var hudHideWorkItem: DispatchWorkItem?
     private var dragMonitor: Any?
+    private var activeScreenTimer: Timer?
+    private var lastTrackedScreenID: CGDirectDisplayID = 0
     private var screenIndex: Int = 0
     private var onOpenSettings: (() -> Void)?
 
     private func currentPanelSize() -> NSSize {
-        if state.isExpanded { return NSSize(width: 580, height: 200) }
+        if state.isExpanded {
+            let h: CGFloat = (state.selectedTab == .calendar && state.calendarScope == .monthly && state.calendarAuthorized) ? 252 : 200
+            return NSSize(width: 580, height: h)
+        }
         if state.hudVisible { return NSSize(width: 340, height: 46) }
         if state.nowPlaying.hasTrack { return NSSize(width: 290, height: 32) }
         return NSSize(width: 204, height: 32)
@@ -1624,6 +1986,13 @@ final class NotchHubController {
 
     func configure(onOpenSettings: @escaping () -> Void) {
         self.onOpenSettings = onOpenSettings
+        NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.repositionCurrentPanel()
+        }
         syncVisibility()
     }
 
@@ -1632,8 +2001,10 @@ final class NotchHubController {
             if DisplayAutomationManager.shared.config.menuPrefs.notchHubEnabled {
                 self.showPanel()
                 self.startDragMonitor()
+                self.startActiveScreenWatcher()
             } else {
                 self.stopDragMonitor()
+                self.stopActiveScreenWatcher()
                 self.panel?.orderOut(nil)
             }
         }
@@ -1705,12 +2076,67 @@ final class NotchHubController {
         }
     }
 
+    private func displayID(for screen: NSScreen) -> CGDirectDisplayID {
+        (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value ?? 0
+    }
+
+    private func startActiveScreenWatcher() {
+        guard activeScreenTimer == nil else { return }
+        activeScreenTimer = Timer.scheduledTimer(withTimeInterval: 0.40, repeats: true) { [weak self] _ in
+            guard let self = self else { return }
+            let mode = DisplayAutomationManager.shared.config.menuPrefs.notchScreenMode
+            guard mode == .followActive, !self.state.isExpanded, NSScreen.screens.count > 1 else { return }
+            let loc = NSEvent.mouseLocation
+            if let hovered = NSScreen.screens.first(where: { NSMouseInRect(loc, $0.frame, false) }) {
+                let sid = self.displayID(for: hovered)
+                if sid != 0 && sid != self.lastTrackedScreenID {
+                    self.lastTrackedScreenID = sid
+                    self.repositionCurrentPanel()
+                }
+            }
+        }
+    }
+
+    private func stopActiveScreenWatcher() {
+        activeScreenTimer?.invalidate()
+        activeScreenTimer = nil
+    }
+
     private func currentTargetScreen() -> NSScreen? {
         let screens = NSScreen.screens
-        if screens.indices.contains(screenIndex) {
-            return screens[screenIndex]
+        guard !screens.isEmpty else { return nil }
+        let mode = DisplayAutomationManager.shared.config.menuPrefs.notchScreenMode
+
+        switch mode {
+        case .followActive:
+            let loc = NSEvent.mouseLocation
+            if let hovered = screens.first(where: { NSMouseInRect(loc, $0.frame, false) }) {
+                lastTrackedScreenID = displayID(for: hovered)
+                return hovered
+            }
+            if lastTrackedScreenID != 0, let matched = screens.first(where: { displayID(for: $0) == lastTrackedScreenID }) {
+                return matched
+            }
+            return screens.first(where: { CGDisplayIsBuiltin(displayID(for: $0)) == 0 }) ?? NSScreen.main ?? screens.first
+
+        case .externalPreferred:
+            if let ext = screens.first(where: { CGDisplayIsBuiltin(displayID(for: $0)) == 0 }) {
+                return ext
+            }
+            return screens.first(where: { $0.frame.origin == .zero }) ?? NSScreen.main ?? screens.first
+
+        case .builtInOnly:
+            if let builtIn = screens.first(where: { CGDisplayIsBuiltin(displayID(for: $0)) != 0 }) {
+                return builtIn
+            }
+            return screens.first(where: { $0.frame.origin == .zero }) ?? NSScreen.main ?? screens.first
+
+        case .manual:
+            if screens.indices.contains(screenIndex) {
+                return screens[screenIndex]
+            }
+            return screens.first(where: { $0.frame.origin == .zero }) ?? NSScreen.main ?? screens.first
         }
-        return screens.first(where: { $0.frame.origin == .zero }) ?? NSScreen.main ?? screens.first
     }
 
     private func repositionPanel(_ panel: NSPanel) {
