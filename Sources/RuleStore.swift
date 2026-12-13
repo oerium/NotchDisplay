@@ -149,12 +149,29 @@ enum NotchVisualStyle: String, Codable, CaseIterable, Identifiable {
     }
 }
 
+enum MacBookNotchLayout: String, Codable, CaseIterable, Identifiable {
+    case notchEars = "notchEars"
+    case leftWing = "leftWing"
+    case underChin = "underChin"
+
+    var id: String { rawValue }
+
+    func label(_ lang: AppLanguage) -> String {
+        switch self {
+        case .notchEars: return lang.t("1 — Çift Kanat / Kulakçık (Notch Ears)", "1 — Dual Ears (Notch Ears)")
+        case .leftWing: return lang.t("2 — Geniş Sol Kanat + Sağ Ekolayzer", "2 — Wide Left Wing + Right EQ")
+        case .underChin: return lang.t("3 — Çentik Altı İnce Şerit", "3 — Under-Notch Chin Strip")
+        }
+    }
+}
+
 struct MenuPreferences: Codable {
     var showDockIcon: Bool = true
     var notchHubEnabled: Bool = true
     var notchHUDEnabled: Bool = true
     var notchScreenMode: NotchScreenMode = .followActive
     var notchVisualStyle: NotchVisualStyle = .ambientGlow
+    var macBookNotchLayout: MacBookNotchLayout = .notchEars
     var notchCollapsedHeight: Double = 25
     var notchCollapsedWidth: Double = 276
     var notchOpenOnHover: Bool = true
@@ -171,7 +188,7 @@ struct MenuPreferences: Codable {
 
     enum CodingKeys: String, CodingKey {
         case showDockIcon, notchHubEnabled, notchHUDEnabled, notchScreenMode,
-             notchVisualStyle, notchCollapsedHeight, notchCollapsedWidth,
+             notchVisualStyle, macBookNotchLayout, notchCollapsedHeight, notchCollapsedWidth,
              notchOpenOnHover, notchOpenDelay, notchCloseDelay,
              showBrightnessSlider, showBuiltInDisplay,
              showContrastSlider, showVolumeSlider, showReferenceModePicker,
@@ -187,6 +204,7 @@ struct MenuPreferences: Codable {
         notchHUDEnabled = try c.decodeIfPresent(Bool.self, forKey: .notchHUDEnabled) ?? true
         notchScreenMode = try c.decodeIfPresent(NotchScreenMode.self, forKey: .notchScreenMode) ?? .followActive
         notchVisualStyle = try c.decodeIfPresent(NotchVisualStyle.self, forKey: .notchVisualStyle) ?? .ambientGlow
+        macBookNotchLayout = try c.decodeIfPresent(MacBookNotchLayout.self, forKey: .macBookNotchLayout) ?? .notchEars
         notchCollapsedHeight = try c.decodeIfPresent(Double.self, forKey: .notchCollapsedHeight) ?? 25
         notchCollapsedWidth = try c.decodeIfPresent(Double.self, forKey: .notchCollapsedWidth) ?? 276
         notchOpenOnHover = try c.decodeIfPresent(Bool.self, forKey: .notchOpenOnHover) ?? true

@@ -1757,6 +1757,30 @@ struct MenuSettingsTab: View {
                 }
                 .disabled(!manager.config.menuPrefs.notchHubEnabled)
 
+                HStack {
+                    Text(lang.t("MacBook Çentik Düzeni:", "MacBook Notch Layout:"))
+                    Spacer()
+                    Picker("", selection: Binding(
+                        get: { manager.config.menuPrefs.macBookNotchLayout },
+                        set: {
+                            manager.config.menuPrefs.macBookNotchLayout = $0
+                            manager.saveConfig()
+                            NotchHubController.shared.repositionCurrentPanel()
+                        }
+                    )) {
+                        ForEach(MacBookNotchLayout.allCases) { layout in
+                            Text(layout.label(lang)).tag(layout)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(width: 260)
+                }
+                .disabled(!manager.config.menuPrefs.notchHubEnabled)
+
+                Text(lang.t("Donanım çentikli MacBook ekranında bu düzen otomatik uygulanır; çentiksiz harici monitörde aşağıdaki tek parça boyutlar kullanılır.", "Applied automatically on notched MacBook displays; flat external monitors use the single-pill dimensions below."))
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+
                 HStack(spacing: 10) {
                     Text(lang.t("Kapalı Yükseklik (Menü Hizası):", "Collapsed Height (Menu Flush):"))
                         .frame(width: 190, alignment: .leading)

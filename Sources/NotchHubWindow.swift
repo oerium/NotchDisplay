@@ -743,6 +743,9 @@ final class NotchHubState: ObservableObject {
     @Published var shelfItems: [ShelfFileItem] = []
     @Published var isDropTargeted: Bool = false
     @Published var customXOffset: CGFloat = 0
+    @Published var activeScreenHasHardwareNotch: Bool = false
+    @Published var hardwareNotchWidth: CGFloat = 186
+    @Published var hardwareNotchHeight: CGFloat = 32
 
     // Inline Notch HUD state
     @Published var hudVisible: Bool = false
@@ -1307,6 +1310,8 @@ struct NotchHubView: View {
         return Color(red: c.0, green: c.1, blue: c.2)
     }
 
+    private var macBookLayout: MacBookNotchLayout { manager.config.menuPrefs.macBookNotchLayout }
+
     private var collapsedHeight: CGFloat {
         CGFloat(max(22, min(38, manager.config.menuPrefs.notchCollapsedHeight)))
     }
@@ -1330,6 +1335,19 @@ struct NotchHubView: View {
     private var pillWidth: CGFloat {
         if state.isExpanded { return 580 }
         if state.hudVisible { return 340 }
+        if state.activeScreenHasHardwareNotch {
+            let hwW = state.hardwareNotchWidth
+            switch macBookLayout {
+            case .notchEars:
+                return hwW + (state.nowPlaying.hasTrack ? 84 : 56)
+            case .leftWing:
+                let leftW: CGFloat = state.nowPlaying.hasTrack ? 184 : 112
+                let rightW: CGFloat = state.nowPlaying.hasTrack ? 42 : 28
+                return leftW + hwW + rightW
+            case .underChin:
+                return state.nowPlaying.hasTrack ? max(hwW + 56, min(collapsedWidth, 300)) : max(hwW + 16, 210)
+            }
+        }
         if state.nowPlaying.hasTrack {
             return collapsedWidth
         }
@@ -1344,6 +1362,15 @@ struct NotchHubView: View {
             return 200
         }
         if state.hudVisible { return 46 }
+        if state.activeScreenHasHardwareNotch {
+            let hwH = state.hardwareNotchHeight
+            switch macBookLayout {
+            case .notchEars, .leftWing:
+                return hwH
+            case .underChin:
+                return hwH + 21
+            }
+        }
         return collapsedHeight
     }
 
@@ -1352,7 +1379,9 @@ struct NotchHubView: View {
     }
 
     private var pillShape: UnevenRoundedRectangle {
-        let collapsedRadius = min(14, collapsedHeight * 0.44)
+        let collapsedRadius: CGFloat = state.activeScreenHasHardwareNotch
+            ? (macBookLayout == .underChin ? 14 : 11)
+            : min(14, collapsedHeight * 0.44)
         return UnevenRoundedRectangle(
             topLeadingRadius: 0,
             bottomLeadingRadius: state.isExpanded ? 22 : collapsedRadius,
@@ -1471,6 +1500,9 @@ struct NotchHubView: View {
         .onChange(of: manager.config.menuPrefs.notchVisualStyle) { _, _ in
             NotchHubController.shared.repositionCurrentPanel()
         }
+        .onChange(of: manager.config.menuPrefs.macBookNotchLayout) { _, _ in
+            NotchHubController.shared.repositionCurrentPanel()
+        }
         .onChange(of: manager.config.menuPrefs.notchCollapsedHeight) { _, _ in
             NotchHubController.shared.repositionCurrentPanel()
         }
@@ -1514,9 +1546,188 @@ struct NotchHubView: View {
         .shadow(color: themeAccent.opacity(state.nowPlaying.isPlaying ? 0.55 : 0.15), radius: 4, x: 0, y: 0)
     }
 
+    @ViewBuilder
+    private func adaptiveMediaBadge(size: CGFloat) -> some View {
+        if visualStyle == .prismVinyl {
+            SpinningVinylArtwork(
+                image: state.nowPlaying.artwork,
+                isPlaying: state.nowPlaying.isPlaying,
+                accent: themeAccent,
+                fallbackSymbol: mediaPlatformSymbol,
+                size: size
+            )
+        } else {
+            let cr = max(4, size * 0.26)
+            ZStack {
+                RoundedRectangle(cornerRadius: cr, style: .continuous)
+                    .fill(LinearGradient(colors: mediaPlatformGradient, startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .frame(width: size, height: size)
+                if let art = state.nowPlaying.artwork {
+                    Image(nsImage: art)
+                        .resizable()
+                        .aspectRatio(contentMode: .fill)
+                        .frame(width: size, height: size)
+                        .clipShape(RoundedRectangle(cornerRadius: cr, style: .continuous))
+                } else {
+                    Image(systemName: mediaPlatformSymbol)
+                        .font(.system(size: max(8, size * 0.45), weight: .semibold))
+                        .foregroundColor(.white.opacity(0.92))
+                }
+            }
+            .overlay(RoundedRectangle(cornerRadius: cr, style: .continuous).strokeBorder(Color.white.opacity(0.22), lineWidth: 0.6))
+            .shadow(color: themeAccent.opacity(state.nowPlaying.isPlaying ? 0.55 : 0.15), radius: 4, x: 0, y: 0)
+        }
+    }
+
+    @ViewBuilder
+    private var macBookCollapsedContent: some View {
+        let hwW = state.hardwareNotchWidth
+        let hwH = state.hardwareNotchHeight
+        let isMultiEQ = (visualStyle == .cinematicSplit)
+
+        switch macBookLayout {
+        case .notchEars:
+            // 1. Çift Kanat / Kulakçık: Sol kulakçık mini kapak/vinil, orta fiziksel çentik boş, sağ kulakçık ekolayzer
+            let earW: CGFloat = state.nowPlaying.hasTrack ? 42 : 28
+            HStack(spacing: 0) {
+                Group {
+                    if state.nowPlaying.hasTrack {
+                        adaptiveMediaBadge(size: min(21, max(16, hwH - 11)))
+                    } else {
+                        Circle()
+                            .fill(manager.isWhiteDimmingTemporarilyPaused ? Color.orange : themeAccent.opacity(0.9))
+                            .frame(width: 6, height: 6)
+                    }
+                }
+                .frame(width: earW, height: hwH)
+
+                Spacer(minLength: hwW).frame(width: hwW)
+
+                Group {
+                    if state.nowPlaying.hasTrack {
+                        NotchEqualizerBars(
+                            isPlaying: state.nowPlaying.isPlaying,
+                            primary: themeAccent,
+                            secondary: themeSecondary,
+                            barCount: 4,
+                            multicolor: isMultiEQ,
+                            maxHeight: 12
+                        )
+                    } else if !state.shelfItems.isEmpty {
+                        Text("\(state.shelfItems.count)")
+                            .font(.system(size: 9.5, weight: .bold).monospacedDigit())
+                            .foregroundColor(themeAccent)
+                    } else if state.pomodoroRunning {
+                        Image(systemName: "timer")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundColor(.green)
+                    } else {
+                        PrismEmblemView(size: 10)
+                    }
+                }
+                .frame(width: earW, height: hwH)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+        case .leftWing:
+            // 2. Geniş Sol Kanat (Kapak + Kayan Başlık) + Orta Fiziksel Çentik + Sağ Kompakt Ekolayzer
+            let leftW: CGFloat = state.nowPlaying.hasTrack ? 184 : 112
+            let rightW: CGFloat = state.nowPlaying.hasTrack ? 42 : 28
+            HStack(spacing: 0) {
+                HStack(spacing: 7) {
+                    if state.nowPlaying.hasTrack {
+                        adaptiveMediaBadge(size: min(20, max(16, hwH - 12)))
+                        NotchMarqueeText(
+                            text: state.nowPlaying.title,
+                            isPlaying: state.nowPlaying.isPlaying,
+                            fontSize: 10.5
+                        )
+                    } else {
+                        Circle()
+                            .fill(manager.isWhiteDimmingTemporarilyPaused ? Color.orange : themeAccent.opacity(0.9))
+                            .frame(width: 5.5, height: 5.5)
+                        Text("Monitör Stüdyo")
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundColor(.white.opacity(0.72))
+                            .lineLimit(1)
+                    }
+                }
+                .padding(.leading, 10)
+                .padding(.trailing, 8)
+                .frame(width: leftW, height: hwH, alignment: .leading)
+
+                Spacer(minLength: hwW).frame(width: hwW)
+
+                Group {
+                    if state.nowPlaying.hasTrack {
+                        NotchEqualizerBars(
+                            isPlaying: state.nowPlaying.isPlaying,
+                            primary: themeAccent,
+                            secondary: themeSecondary,
+                            barCount: 4,
+                            multicolor: isMultiEQ,
+                            maxHeight: 12
+                        )
+                    } else if !state.shelfItems.isEmpty {
+                        Text("\(state.shelfItems.count)")
+                            .font(.system(size: 9.5, weight: .bold).monospacedDigit())
+                            .foregroundColor(themeAccent)
+                    } else {
+                        PrismEmblemView(size: 10)
+                    }
+                }
+                .frame(width: rightW, height: hwH)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+        case .underChin:
+            // 3. Çentik Altı İnce Şerit: Üst kısım fiziksel çentik yüksekliğinde boş, hemen altında 21 px net bilgi şeridi
+            VStack(spacing: 0) {
+                Color.clear.frame(height: hwH)
+                HStack(spacing: 7) {
+                    if state.nowPlaying.hasTrack {
+                        adaptiveMediaBadge(size: 15)
+                        NotchMarqueeText(
+                            text: state.nowPlaying.title,
+                            isPlaying: state.nowPlaying.isPlaying,
+                            fontSize: 10
+                        )
+                        NotchEqualizerBars(
+                            isPlaying: state.nowPlaying.isPlaying,
+                            primary: themeAccent,
+                            secondary: themeSecondary,
+                            barCount: 4,
+                            multicolor: isMultiEQ,
+                            maxHeight: 10
+                        )
+                    } else {
+                        Circle()
+                            .fill(manager.isWhiteDimmingTemporarilyPaused ? Color.orange : themeAccent.opacity(0.9))
+                            .frame(width: 5, height: 5)
+                        Text("Monitör Stüdyo")
+                            .font(.system(size: 9.5, weight: .medium))
+                            .foregroundColor(.white.opacity(0.72))
+                        Spacer()
+                        if !state.shelfItems.isEmpty {
+                            Label("\(state.shelfItems.count)", systemImage: "tray.fill")
+                                .font(.system(size: 9, weight: .bold).monospacedDigit())
+                                .foregroundColor(themeAccent)
+                        }
+                    }
+                }
+                .padding(.horizontal, 12)
+                .frame(maxWidth: .infinity)
+                .frame(height: 21)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        }
+    }
+
     private var collapsedContent: some View {
         Group {
-            if state.nowPlaying.hasTrack {
+            if state.activeScreenHasHardwareNotch {
+                macBookCollapsedContent
+            } else if state.nowPlaying.hasTrack {
                 switch visualStyle {
                 case .ambientGlow:
                     // Konsept A: Mini Kapak + Ortam Parıltısı + Kayan Başlık + 4 Barlı Ekolayzer
@@ -1809,6 +2020,21 @@ struct NotchHubView: View {
                                         Label(style.label(lang), systemImage: "checkmark")
                                     } else {
                                         Text(style.label(lang))
+                                    }
+                                }
+                            }
+                        }
+                        Menu(lang.t("MacBook Çentik Düzeni", "MacBook Notch Layout")) {
+                            ForEach(MacBookNotchLayout.allCases) { layout in
+                                Button {
+                                    manager.config.menuPrefs.macBookNotchLayout = layout
+                                    manager.saveConfig()
+                                    NotchHubController.shared.repositionCurrentPanel()
+                                } label: {
+                                    if manager.config.menuPrefs.macBookNotchLayout == layout {
+                                        Label(layout.label(lang), systemImage: "checkmark")
+                                    } else {
+                                        Text(layout.label(lang))
                                     }
                                 }
                             }
@@ -2656,6 +2882,36 @@ final class NotchHubController {
     private var screenIndex: Int = 0
     private var onOpenSettings: (() -> Void)?
 
+    private func updateScreenNotchMetrics(for screen: NSScreen) {
+        var hasNotch = false
+        var notchW: CGFloat = 186
+        var notchH: CGFloat = 32
+
+        if #available(macOS 12.0, *) {
+            let topInset = screen.safeAreaInsets.top
+            if topInset > 0 {
+                hasNotch = true
+                notchH = max(28, min(44, topInset))
+                if let leftArea = screen.auxiliaryTopLeftArea, let rightArea = screen.auxiliaryTopRightArea {
+                    let gap = rightArea.minX - leftArea.maxX
+                    if gap > 80 && gap < 340 {
+                        notchW = gap
+                    }
+                }
+            }
+        }
+
+        if state.activeScreenHasHardwareNotch != hasNotch {
+            state.activeScreenHasHardwareNotch = hasNotch
+        }
+        if abs(state.hardwareNotchWidth - notchW) > 0.5 {
+            state.hardwareNotchWidth = notchW
+        }
+        if abs(state.hardwareNotchHeight - notchH) > 0.5 {
+            state.hardwareNotchHeight = notchH
+        }
+    }
+
     private func currentPanelSize() -> NSSize {
         if state.isExpanded {
             let h: CGFloat = (state.selectedTab == .calendar && state.calendarScope == .monthly && state.calendarAuthorized) ? 252 : 200
@@ -2663,8 +2919,23 @@ final class NotchHubController {
         }
         if state.hudVisible { return NSSize(width: 340, height: 46) }
         let prefs = DisplayAutomationManager.shared.config.menuPrefs
-        let h = CGFloat(max(22, min(38, prefs.notchCollapsedHeight)))
         let w = CGFloat(max(220, min(420, prefs.notchCollapsedWidth)))
+        if state.activeScreenHasHardwareNotch {
+            let hwW = state.hardwareNotchWidth
+            let hwH = state.hardwareNotchHeight
+            switch prefs.macBookNotchLayout {
+            case .notchEars:
+                return NSSize(width: hwW + (state.nowPlaying.hasTrack ? 84 : 56), height: hwH)
+            case .leftWing:
+                let leftW: CGFloat = state.nowPlaying.hasTrack ? 184 : 112
+                let rightW: CGFloat = state.nowPlaying.hasTrack ? 42 : 28
+                return NSSize(width: leftW + hwW + rightW, height: hwH)
+            case .underChin:
+                let chinW = state.nowPlaying.hasTrack ? max(hwW + 56, min(w, 300)) : max(hwW + 16, 210)
+                return NSSize(width: chinW, height: hwH + 21)
+            }
+        }
+        let h = CGFloat(max(22, min(38, prefs.notchCollapsedHeight)))
         if state.nowPlaying.hasTrack {
             return NSSize(width: w, height: h)
         }
@@ -2830,9 +3101,19 @@ final class NotchHubController {
 
     private func repositionPanel(_ panel: NSPanel) {
         guard let screen = currentTargetScreen() else { return }
+        updateScreenNotchMetrics(for: screen)
         let frame = screen.frame
         let size = currentPanelSize()
-        let rawX = frame.midX - size.width / 2 + state.customXOffset
+        let prefs = DisplayAutomationManager.shared.config.menuPrefs
+        let rawX: CGFloat
+        if !state.isExpanded && !state.hudVisible && state.activeScreenHasHardwareNotch && prefs.macBookNotchLayout == .leftWing {
+            // Asimetrik sol kanat: fiziksel kamera çentiği orta boşluğa milimetrik hizalanır
+            let leftW: CGFloat = state.nowPlaying.hasTrack ? 184 : 112
+            let notchLeftX = frame.midX - state.hardwareNotchWidth / 2
+            rawX = notchLeftX - leftW + state.customXOffset
+        } else {
+            rawX = frame.midX - size.width / 2 + state.customXOffset
+        }
         let clampedX = max(frame.minX, min(frame.maxX - size.width, rawX))
         let y = frame.maxY - size.height
         panel.setFrame(NSRect(x: clampedX, y: y, width: size.width, height: size.height), display: true)
