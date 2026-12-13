@@ -69,10 +69,16 @@ struct OSDHUDView: View {
                             .strokeBorder(Color.white.opacity(0.22), lineWidth: 0.75)
                     )
                     .frame(width: 38, height: 38)
-                Image(systemName: iconName)
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundColor(iconColor)
-                    .contentTransition(.symbolEffect(.replace))
+                if #available(macOS 14.0, *) {
+                    Image(systemName: iconName)
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundColor(iconColor)
+                        .contentTransition(.symbolEffect(.replace))
+                } else {
+                    Image(systemName: iconName)
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundColor(iconColor)
+                }
             }
 
             if state.kind == .eyeRest {

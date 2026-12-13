@@ -62,7 +62,7 @@ jobs:
               <key>CFBundleVersion</key>
               <string>1</string>
               <key>LSMinimumSystemVersion</key>
-              <string>13.0</string>
+              <string>14.0</string>
               <key>LSUIElement</key>
               <true/>
               <key>NSHighResolutionCapable</key>
@@ -88,8 +88,8 @@ jobs:
             -framework IOKit -framework EventKit -framework ApplicationServices
           )
 
-          swiftc -O -parse-as-library -target arm64-apple-macos13.0 "${FRAMEWORKS[@]}" "${SRCS[@]}" -o build-bin/NotchDisplay-arm64
-          swiftc -O -parse-as-library -target x86_64-apple-macos13.0 "${FRAMEWORKS[@]}" "${SRCS[@]}" -o build-bin/NotchDisplay-x86_64
+          swiftc -O -parse-as-library -target arm64-apple-macos14.0 "${FRAMEWORKS[@]}" "${SRCS[@]}" -o build-bin/NotchDisplay-arm64
+          swiftc -O -parse-as-library -target x86_64-apple-macos14.0 "${FRAMEWORKS[@]}" "${SRCS[@]}" -o build-bin/NotchDisplay-x86_64
           lipo -create -output "$APP/Contents/MacOS/NotchDisplay" build-bin/NotchDisplay-arm64 build-bin/NotchDisplay-x86_64
 
           codesign --force --deep --sign - "$APP"
@@ -100,7 +100,13 @@ jobs:
           mkdir -p dmg-stage
           cp -R "$APP" dmg-stage/
           ln -s /Applications dmg-stage/Applications
-          hdiutil create -volname "NotchDisplay" -srcfolder dmg-stage -ov -format UDZO "dist-macos/NotchDisplay-v${VER}-macOS.dmg"
+          for attempt in 1 2 3; do
+            if hdiutil create -volname "NotchDisplay" -srcfolder dmg-stage -ov -format UDZO "dist-macos/NotchDisplay-v${VER}-macOS.dmg"; then
+              break
+            fi
+            [ "$attempt" -eq 3 ] && exit 1
+            sleep 3
+          done
 
       - name: Upload macOS artifacts
         uses: actions/upload-artifact@v6
