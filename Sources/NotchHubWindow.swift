@@ -300,7 +300,7 @@ final class NotchHubState: ObservableObject {
     func checkCalendarAuthAndFetch() {
         let status = EKEventStore.authorizationStatus(for: .event)
         if #available(macOS 14.0, *) {
-            calendarAuthorized = (status == .fullAccess || status == .authorized)
+            calendarAuthorized = (status == .fullAccess)
         } else {
             calendarAuthorized = (status == .authorized)
         }
@@ -439,14 +439,14 @@ struct NotchHubView: View {
     let onHoverChanged: (Bool) -> Void
 
     private var pillWidth: CGFloat {
-        if state.isExpanded { return 590 }
+        if state.isExpanded { return 580 }
         if state.hudVisible { return 340 }
         if state.nowPlaying.hasTrack { return 290 }
         return 204
     }
 
     private var pillHeight: CGFloat {
-        if state.isExpanded { return 238 }
+        if state.isExpanded { return 200 }
         if state.hudVisible { return 46 }
         return 32
     }
@@ -456,73 +456,72 @@ struct NotchHubView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            ZStack(alignment: .top) {
+        ZStack(alignment: .top) {
+            UnevenRoundedRectangle(
+                topLeadingRadius: 0,
+                bottomLeadingRadius: state.isExpanded ? 22 : 14,
+                bottomTrailingRadius: state.isExpanded ? 22 : 14,
+                topTrailingRadius: 0,
+                style: .continuous
+            )
+            .fill(Color.black)
+            .overlay(
                 UnevenRoundedRectangle(
                     topLeadingRadius: 0,
-                    bottomLeadingRadius: state.isExpanded ? 24 : 16,
-                    bottomTrailingRadius: state.isExpanded ? 24 : 16,
+                    bottomLeadingRadius: state.isExpanded ? 22 : 14,
+                    bottomTrailingRadius: state.isExpanded ? 22 : 14,
                     topTrailingRadius: 0,
                     style: .continuous
                 )
-                .fill(Color.black.opacity(0.96))
-                .overlay(
-                    UnevenRoundedRectangle(
-                        topLeadingRadius: 0,
-                        bottomLeadingRadius: state.isExpanded ? 24 : 16,
-                        bottomTrailingRadius: state.isExpanded ? 24 : 16,
-                        topTrailingRadius: 0,
-                        style: .continuous
-                    )
-                    .strokeBorder(
-                        LinearGradient(
-                            colors: [
-                                state.isDropTargeted ? Color.cyan.opacity(0.85) : Color.white.opacity(state.isExpanded ? 0.22 : 0.08),
-                                Color.white.opacity(0.05)
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        ),
-                        lineWidth: state.isDropTargeted ? 1.5 : 0.8
-                    )
+                .strokeBorder(
+                    LinearGradient(
+                        colors: [
+                            state.isDropTargeted ? Color.cyan.opacity(0.9) : Color.white.opacity(state.isExpanded ? 0.22 : 0.10),
+                            Color.white.opacity(0.06)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    ),
+                    lineWidth: state.isDropTargeted ? 1.5 : 0.8
                 )
-                .shadow(color: .black.opacity(state.isExpanded || state.hudVisible ? 0.45 : 0.18), radius: 18, x: 0, y: 8)
+            )
+            .shadow(color: .black.opacity(state.isExpanded || state.hudVisible ? 0.45 : 0.18), radius: 14, x: 0, y: 6)
 
-                if state.isExpanded {
-                    expandedContent
-                        .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
-                } else if state.hudVisible {
-                    inlineHUDContent
-                        .transition(.opacity)
-                } else {
-                    collapsedContent
-                }
+            if state.isExpanded {
+                expandedContent
+                    .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top)))
+            } else if state.hudVisible {
+                inlineHUDContent
+                    .transition(.opacity)
+            } else {
+                collapsedContent
             }
-            .frame(width: pillWidth, height: pillHeight)
-            .animation(.spring(response: 0.28, dampingFraction: 0.82), value: state.isExpanded)
-            .animation(.spring(response: 0.24, dampingFraction: 0.84), value: state.hudVisible)
-            .onHover { hovering in
-                onHoverChanged(hovering)
-            }
-            .onTapGesture {
-                if !state.isExpanded {
-                    NotchHubController.shared.expand()
-                }
-            }
-            .onDrop(of: [.fileURL], isTargeted: $state.isDropTargeted) { providers in
-                handleDrop(providers: providers)
-                return true
-            }
-            .onChange(of: state.isDropTargeted) { _, targeted in
-                if targeted {
-                    state.selectedTab = .shelf
-                    NotchHubController.shared.expand()
-                }
-            }
-
-            Spacer(minLength: 0)
         }
-        .frame(width: 620, height: 260, alignment: .top)
+        .frame(width: pillWidth, height: pillHeight, alignment: .top)
+        .preferredColorScheme(.dark)
+        .animation(.spring(response: 0.26, dampingFraction: 0.84), value: state.isExpanded)
+        .animation(.spring(response: 0.22, dampingFraction: 0.84), value: state.hudVisible)
+        .onHover { hovering in
+            onHoverChanged(hovering)
+        }
+        .onTapGesture {
+            if !state.isExpanded {
+                NotchHubController.shared.expand()
+            }
+        }
+        .onDrop(of: [.fileURL], isTargeted: $state.isDropTargeted) { providers in
+            handleDrop(providers: providers)
+            return true
+        }
+        .onChange(of: state.isDropTargeted) { _, targeted in
+            if targeted {
+                state.selectedTab = .shelf
+                NotchHubController.shared.expand()
+            }
+        }
+        .onChange(of: state.nowPlaying.hasTrack) { _, _ in
+            NotchHubController.shared.repositionCurrentPanel()
+        }
     }
 
     // MARK: - Collapsed Pill (Live Music + Shelf Count + Pomodoro)
@@ -631,89 +630,101 @@ struct NotchHubView: View {
     // MARK: - Expanded Notch Content
 
     private var expandedContent: some View {
-        VStack(spacing: 10) {
-            HStack(spacing: 6) {
-                PrismEmblemView(size: 13)
-                Text(state.clockText)
-                    .font(.system(size: 11.5, weight: .semibold).monospacedDigit())
-                    .foregroundColor(.white.opacity(0.85))
+        VStack(spacing: 6) {
+            // Satır 1: Fiziksel çentik / menü çubuğu seviyesi (orta kısım fiziksel çentiğe ayrılır)
+            HStack(spacing: 8) {
+                HStack(spacing: 6) {
+                    PrismEmblemView(size: 13)
+                    Text(state.clockText)
+                        .font(.system(size: 11.5, weight: .semibold).monospacedDigit())
+                        .foregroundColor(.white.opacity(0.9))
+                }
 
-                Spacer()
+                Spacer(minLength: 196)
 
-                HStack(spacing: 4) {
-                    ForEach(NotchTab.allCases) { tab in
-                        Button {
-                            state.selectedTab = tab
-                        } label: {
-                            HStack(spacing: 4) {
-                                Image(systemName: tab.icon)
-                                    .font(.system(size: 10, weight: .medium))
-                                Text(tab.rawValue)
-                                    .font(.system(size: 10.5, weight: .medium))
-                            }
-                            .foregroundColor(state.selectedTab == tab ? .white : .white.opacity(0.58))
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 4)
-                            .background(
-                                Capsule().fill(state.selectedTab == tab ? Color.white.opacity(0.16) : Color.clear)
-                            )
+                HStack(spacing: 8) {
+                    Menu {
+                        Button("Ortaya Sabitle") {
+                            state.customXOffset = 0
+                            NotchHubController.shared.repositionCurrentPanel()
                         }
-                        .buttonStyle(.plain)
+                        Button("Sola Kaydır") {
+                            state.customXOffset -= 140
+                            NotchHubController.shared.repositionCurrentPanel()
+                        }
+                        Button("Sağa Kaydır") {
+                            state.customXOffset += 140
+                            NotchHubController.shared.repositionCurrentPanel()
+                        }
+                        Divider()
+                        Button("Sonraki Ekrana Taşı") {
+                            NotchHubController.shared.cycleScreen()
+                        }
+                    } label: {
+                        Image(systemName: "arrow.up.and.down.and.arrow.left.and.right")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundColor(.white.opacity(0.85))
+                            .frame(width: 22, height: 22)
+                            .contentShape(Rectangle())
                     }
-                }
+                    .menuStyle(.borderlessButton)
+                    .tint(.white)
+                    .fixedSize()
+                    .help("Çentiği taşı veya diğer ekrana geçir")
 
-                Spacer()
+                    Button {
+                        state.isPinned.toggle()
+                    } label: {
+                        Image(systemName: state.isPinned ? "pin.fill" : "pin")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundColor(state.isPinned ? .cyan : .white.opacity(0.75))
+                            .frame(width: 22, height: 22)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(state.isPinned ? "Sabitlemeyi kaldır" : "Çentiği açık sabitle")
 
-                // Taşıma (Çentik konumunu sola/merkeze/sağa taşı)
-                Menu {
-                    Button("Ortaya Sabitle") {
-                        state.customXOffset = 0
-                        NotchHubController.shared.repositionCurrentPanel()
+                    Button {
+                        NotchHubController.shared.collapse(force: true)
+                        onOpenSettings()
+                    } label: {
+                        Image(systemName: "gearshape")
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundColor(.white.opacity(0.82))
+                            .frame(width: 22, height: 22)
+                            .contentShape(Rectangle())
                     }
-                    Button("Sola Kaydır") {
-                        state.customXOffset -= 140
-                        NotchHubController.shared.repositionCurrentPanel()
-                    }
-                    Button("Sağa Kaydır") {
-                        state.customXOffset += 140
-                        NotchHubController.shared.repositionCurrentPanel()
-                    }
-                    Divider()
-                    Button("Sonraki Ekrana Taşı") {
-                        NotchHubController.shared.cycleScreen()
-                    }
-                } label: {
-                    Image(systemName: "arrow.up.and.down.and.arrow.left.and.right")
-                        .font(.system(size: 10.5))
-                        .foregroundColor(.white.opacity(0.65))
+                    .buttonStyle(.plain)
+                    .help("Ayarları aç")
                 }
-                .menuStyle(.borderlessButton)
-                .frame(width: 18)
-                .help("Çentiği taşı veya diğer ekrana geçir")
-
-                Button {
-                    state.isPinned.toggle()
-                } label: {
-                    Image(systemName: state.isPinned ? "pin.fill" : "pin")
-                        .font(.system(size: 10.5))
-                        .foregroundColor(state.isPinned ? .cyan : .white.opacity(0.55))
-                }
-                .buttonStyle(.plain)
-                .help(state.isPinned ? "Sabitlemeyi kaldır" : "Çentiği açık sabitle")
-
-                Button {
-                    NotchHubController.shared.collapse(force: true)
-                    onOpenSettings()
-                } label: {
-                    Image(systemName: "gearshape")
-                        .font(.system(size: 11))
-                        .foregroundColor(.white.opacity(0.68))
-                }
-                .buttonStyle(.plain)
-                .help("Ayarları aç")
             }
-            .padding(.top, 12)
-            .padding(.horizontal, 18)
+            .frame(height: 30)
+            .padding(.top, 4)
+            .padding(.horizontal, 16)
+
+            // Satır 2: Fiziksel çentiğin hemen altında ortalanmış sekme çubuğu
+            HStack(spacing: 4) {
+                ForEach(NotchTab.allCases) { tab in
+                    Button {
+                        state.selectedTab = tab
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: tab.icon)
+                                .font(.system(size: 10.5, weight: .medium))
+                            Text(tab.rawValue)
+                                .font(.system(size: 11, weight: .medium))
+                        }
+                        .foregroundColor(state.selectedTab == tab ? .white : .white.opacity(0.62))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(
+                            Capsule().fill(state.selectedTab == tab ? Color.white.opacity(0.18) : Color.clear)
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 16)
 
             Divider().background(Color.white.opacity(0.12)).padding(.horizontal, 16)
 
@@ -730,7 +741,7 @@ struct NotchHubView: View {
                 }
             }
             .padding(.horizontal, 18)
-            .padding(.bottom, 14)
+            .padding(.bottom, 12)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
@@ -1180,7 +1191,12 @@ final class NotchHubController {
     private var screenIndex: Int = 0
     private var onOpenSettings: (() -> Void)?
 
-    private let panelSize = NSSize(width: 620, height: 260)
+    private func currentPanelSize() -> NSSize {
+        if state.isExpanded { return NSSize(width: 580, height: 200) }
+        if state.hudVisible { return NSSize(width: 340, height: 46) }
+        if state.nowPlaying.hasTrack { return NSSize(width: 290, height: 32) }
+        return NSSize(width: 204, height: 32)
+    }
 
     private init() {}
 
@@ -1205,13 +1221,13 @@ final class NotchHubController {
         DispatchQueue.main.async {
             self.hoverCollapseWorkItem?.cancel()
             guard DisplayAutomationManager.shared.config.menuPrefs.notchHubEnabled else { return }
-            self.showPanel()
             if !self.state.isExpanded {
                 DisplayAutomationManager.shared.refreshHardwareState()
                 self.state.refreshMedia()
                 if self.state.calendarAuthorized { self.state.fetchUpcomingEvents() }
                 self.state.isExpanded = true
             }
+            self.showPanel()
         }
     }
 
@@ -1220,6 +1236,7 @@ final class NotchHubController {
             self.hoverCollapseWorkItem?.cancel()
             if self.state.isPinned && !force { return }
             self.state.isExpanded = false
+            self.repositionCurrentPanel()
         }
     }
 
@@ -1239,7 +1256,6 @@ final class NotchHubController {
     func showInlineHUD(kind: OSDKind, title: String, subtitle: String = "", value: Double, isMuted: Bool, duration: TimeInterval = 1.45) {
         DispatchQueue.main.async {
             guard DisplayAutomationManager.shared.config.menuPrefs.notchHubEnabled else { return }
-            self.showPanel()
             self.hudHideWorkItem?.cancel()
 
             self.state.hudKind = kind
@@ -1248,9 +1264,11 @@ final class NotchHubController {
             self.state.hudValue = max(0.0, min(1.0, value))
             self.state.hudMuted = isMuted
             self.state.hudVisible = true
+            self.showPanel()
 
             let item = DispatchWorkItem { [weak self] in
                 self?.state.hudVisible = false
+                self?.repositionCurrentPanel()
             }
             self.hudHideWorkItem = item
             DispatchQueue.main.asyncAfter(deadline: .now() + duration, execute: item)
@@ -1276,17 +1294,20 @@ final class NotchHubController {
     private func repositionPanel(_ panel: NSPanel) {
         guard let screen = currentTargetScreen() else { return }
         let frame = screen.frame
-        let rawX = frame.midX - panelSize.width / 2 + state.customXOffset
-        let clampedX = max(frame.minX, min(frame.maxX - panelSize.width, rawX))
-        let y = frame.maxY - panelSize.height
-        panel.setFrameOrigin(NSPoint(x: clampedX, y: y))
+        let size = currentPanelSize()
+        let rawX = frame.midX - size.width / 2 + state.customXOffset
+        let clampedX = max(frame.minX, min(frame.maxX - size.width, rawX))
+        let y = frame.maxY - size.height
+        panel.setFrame(NSRect(x: clampedX, y: y, width: size.width, height: size.height), display: true)
+        panel.contentView?.frame = NSRect(origin: .zero, size: size)
     }
 
     private func ensurePanel() -> NSPanel {
         if let existing = panel { return existing }
 
+        let size = currentPanelSize()
         let p = NSPanel(
-            contentRect: NSRect(origin: .zero, size: panelSize),
+            contentRect: NSRect(origin: .zero, size: size),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
@@ -1309,7 +1330,7 @@ final class NotchHubController {
             }
         )
         let hosting = NSHostingView(rootView: root)
-        hosting.frame = NSRect(origin: .zero, size: panelSize)
+        hosting.frame = NSRect(origin: .zero, size: size)
         p.contentView = hosting
         panel = p
         return p
