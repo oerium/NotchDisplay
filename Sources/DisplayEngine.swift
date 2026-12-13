@@ -325,6 +325,25 @@ final class ColorSyncBridge {
         return nil
     }
 
+    func factoryICCProfile(for displayID: CGDirectDisplayID) -> ICCProfileInfo? {
+        guard let uuid = CGDisplayCreateUUIDFromDisplayID(displayID)?.takeRetainedValue() else {
+            return nil
+        }
+        let deviceClass = kColorSyncDisplayDeviceClass.takeUnretainedValue()
+        guard let info = ColorSyncDeviceCopyDeviceInfo(deviceClass, uuid)?.takeRetainedValue() as? [String: Any] else {
+            return nil
+        }
+        let factoryKey = kColorSyncFactoryProfiles.takeUnretainedValue() as String
+        let defaultScope = kColorSyncDeviceDefaultProfileID.takeUnretainedValue() as String
+        if let factoryProfiles = info[factoryKey] as? [String: Any],
+           let defaultDict = factoryProfiles[defaultScope] as? [String: Any],
+           let url = defaultDict[kColorSyncDeviceProfileURL.takeUnretainedValue() as String] as? URL {
+            let name = readProfileDescription(at: url) ?? url.deletingPathExtension().lastPathComponent
+            return ICCProfileInfo(id: url.standardizedFileURL.path, name: name, url: url)
+        }
+        return nil
+    }
+
     @discardableResult
     func setICCProfile(at path: String, for displayID: CGDirectDisplayID) -> Bool {
         let url = URL(fileURLWithPath: path)

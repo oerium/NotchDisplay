@@ -491,6 +491,7 @@ struct MenuBarPopoverView: View {
     @ObservedObject var manager: DisplayAutomationManager
     let onOpenSettings: () -> Void
     let onQuit: () -> Void
+    @State private var showAutoHelpPopover = false
 
     private var visibleDisplays: [DisplayInfo] {
         let externals = manager.displays.filter { !$0.isBuiltIn }
@@ -505,7 +506,7 @@ struct MenuBarPopoverView: View {
         let accent = manager.config.accentTheme.swiftUIColor
         VStack(alignment: .leading, spacing: 11) {
             // Üst Minimalist Cam Başlık
-            HStack(spacing: 6) {
+            HStack(spacing: 5) {
                 PrismEmblemView(size: 15)
                 Text("NotchDisplay")
                     .font(.system(size: 13.5, weight: .semibold))
@@ -546,7 +547,37 @@ struct MenuBarPopoverView: View {
                     .overlay(Capsule().strokeBorder(Color.white.opacity(0.16), lineWidth: 0.7))
                 }
                 .buttonStyle(.plain)
-                .help(lang.t("Otomatik referans geçişini aç/kapat", "Toggle automatic reference switching"))
+                .help(lang.t("Monitör bağlanınca kuralları otomatik uygula / elle kontrol et", "Auto-apply monitor rules on connect or keep manual control"))
+
+                Button {
+                    showAutoHelpPopover.toggle()
+                } label: {
+                    Image(systemName: "questionmark.circle")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundColor(.secondary)
+                }
+                .buttonStyle(.plain)
+                .help(lang.t("Otomatik / Manuel modu nedir?", "What is Auto / Manual mode?"))
+                .popover(isPresented: $showAutoHelpPopover, arrowEdge: .bottom) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Label(lang.t("Otomatik vs Manuel Mod", "Auto vs Manual Mode"), systemImage: "sparkles")
+                            .font(.system(size: 12, weight: .semibold))
+                        Text(lang.t(
+                            "• Otomatik: Harici monitör bağlandığında veya çıkarıldığında Ayarlar → Kurallar bölümündeki renk profili, parlaklık ve ses ayarlarını kendiliğinden uygular.",
+                            "• Auto: Automatically applies color profile, brightness, and audio rules from Settings → Rules when monitors connect or disconnect."
+                        ))
+                        .font(.system(size: 11))
+                        .foregroundColor(.primary.opacity(0.88))
+                        Text(lang.t(
+                            "• Manuel: Monitör takıp çıkarınca ayarlara kendiliğinden dokunmaz; yalnızca senin seçtiğin değerler kalır.",
+                            "• Manual: Never changes your settings on connect/disconnect; keeps only what you pick manually."
+                        ))
+                        .font(.system(size: 11))
+                        .foregroundColor(.secondary)
+                    }
+                    .padding(12)
+                    .frame(width: 268)
+                }
             }
             .padding(.horizontal, 3)
 
@@ -620,9 +651,558 @@ struct GlassFooterButton: View {
     }
 }
 
+// MARK: - Color Profile Guide & Hybrid Preset Popover (Konsept B + A + C)
+
+struct ColorGuideInfo: Identifiable, Equatable {
+    let id: String
+    let title: String
+    let gamutBadge: String
+    let summary: String
+    let referenceTip: String
+}
+
+enum ColorWorkflowPreset: String, CaseIterable, Identifiable {
+    case filmVideo
+    case design
+    case photoPrint
+    case webDaily
+
+    var id: String { rawValue }
+
+    var iconName: String {
+        switch self {
+        case .filmVideo: return "film"
+        case .design: return "paintpalette"
+        case .photoPrint: return "camera.aperture"
+        case .webDaily: return "globe"
+        }
+    }
+
+    func title(_ lang: AppLanguage) -> String {
+        switch self {
+        case .filmVideo: return lang.t("Film & Video", "Film & Video")
+        case .design: return lang.t("Tasarım", "Design")
+        case .photoPrint: return lang.t("Fotoğraf & Baskı", "Photo & Print")
+        case .webDaily: return lang.t("Web & Günlük", "Web & Daily")
+        }
+    }
+
+    func shortSpec(_ lang: AppLanguage) -> String {
+        switch self {
+        case .filmVideo: return "Rec.709 / Sinema"
+        case .design: return "Display P3"
+        case .photoPrint: return "Adobe RGB"
+        case .webDaily: return "sRGB"
+        }
+    }
+
+    func guideInfo(_ lang: AppLanguage) -> ColorGuideInfo {
+        switch self {
+        case .filmVideo:
+            return ColorGuideInfo(
+                id: id,
+                title: title(lang),
+                gamutBadge: "Rec.709 • Broadcast",
+                summary: lang.t(
+                    "YouTube, Reels, Shorts, dizi ve yayın kurgusu için standart video renk uzayıdır.",
+                    "Standard video color space for YouTube, Reels, Shorts, and broadcast editing."
+                ),
+                referenceTip: lang.t(
+                    "Referans İpucu: Monitörün kendi menüsünde (OSD) sRGB veya Rec.709 modu açıksa renkler diğer ekranlarla birebir tutar.",
+                    "Reference Tip: Pair with your monitor's sRGB or Rec.709 OSD preset for accurate cross-screen color."
+                )
+            )
+        case .design:
+            return ColorGuideInfo(
+                id: id,
+                title: title(lang),
+                gamutBadge: "%100 DCI-P3",
+                summary: lang.t(
+                    "Arayüz (UI/UX), dijital illüstrasyon ve Apple ekosistemi (iPhone/Mac) için canlı geniş renk gamıdır.",
+                    "Vibrant wide color gamut ideal for UI/UX design, digital art, and Apple displays."
+                ),
+                referenceTip: lang.t(
+                    "Referans İpucu: Monitörün P3/DCI-P3 destekliyorsa OSD menüsünde P3 veya Standart modda en doğru sonucu verir.",
+                    "Reference Tip: Best paired with a P3-capable monitor set to its P3 or Native OSD mode."
+                )
+            )
+        case .photoPrint:
+            return ColorGuideInfo(
+                id: id,
+                title: title(lang),
+                gamutBadge: "Adobe RGB • Baskı",
+                summary: lang.t(
+                    "Fotoğraf düzenleme, katalog, dergi ve CMYK baskı öncesi renk doğruluğu için geniş yeşil-camgöbeği aralığı sunar.",
+                    "Wide cyan-green range built for photography retouching and print/CMYK preparation."
+                ),
+                referenceTip: lang.t(
+                    "Referans İpucu: Baskıya gidecek işlerde monitör parlaklığını %40–%60 (yaklaşık 120 nit) aralığında tutman önerilir.",
+                    "Reference Tip: For print prep, keep monitor brightness around 40%–60% (~120 nits) to match paper."
+                )
+            )
+        case .webDaily:
+            return ColorGuideInfo(
+                id: id,
+                title: title(lang),
+                gamutBadge: "%100 sRGB • Evrensel",
+                summary: lang.t(
+                    "Web siteleri, e-ticaret ürün fotoğrafları (Shopier/Instagram) ve günlük okuma için tüm cihazlarda tutarlı görünüm sağlar.",
+                    "Universal standard for web, e-commerce product photos, and everyday use across all devices."
+                ),
+                referenceTip: lang.t(
+                    "Referans İpucu: Müşterilerin telefon ve bilgisayarlarında göreceği en yakın tonu almak için güvenli varsayılandır.",
+                    "Reference Tip: Safest baseline to preview how colors appear on most phones and laptops."
+                )
+            )
+        }
+    }
+
+    func matchTarget(display: DisplayInfo, iccProfiles: [ICCProfileInfo]) -> ColorTarget? {
+        if display.supportsReferenceModes {
+            let keywords: [String]
+            switch self {
+            case .filmVideo: keywords = ["hdtv", "bt.709", "709", "video"]
+            case .design: keywords = ["design", "p3-600", "apple display", "p3"]
+            case .photoPrint: keywords = ["photography", "print", "d50"]
+            case .webDaily: keywords = ["internet", "web", "srgb"]
+            }
+            for kw in keywords {
+                if let hit = display.availableReferenceModes.first(where: { $0.lowercased().contains(kw) }) {
+                    return ColorTarget(type: .referenceMode, value: hit, displayName: hit)
+                }
+            }
+        }
+        let iccKeywords: [String]
+        switch self {
+        case .filmVideo: iccKeywords = ["bt.709", "709", "dci", "p3"]
+        case .design: iccKeywords = ["display p3", "dci", "p3"]
+        case .photoPrint: iccKeywords = ["adobe rgb", "romm"]
+        case .webDaily: iccKeywords = ["srgb", "genel rgb", "generic rgb"]
+        }
+        for kw in iccKeywords {
+            if let hit = iccProfiles.first(where: { $0.name.lowercased().contains(kw) }) {
+                return ColorTarget(type: .iccProfile, value: hit.id, displayName: hit.name)
+            }
+        }
+        return nil
+    }
+}
+
+enum ColorProfileCategory: String, CaseIterable, Identifiable {
+    case filmVideo
+    case designPhoto
+    case webDaily
+    case other
+
+    var id: String { rawValue }
+
+    func title(_ lang: AppLanguage) -> String {
+        switch self {
+        case .filmVideo: return lang.t("Film & Video", "Film & Video")
+        case .designPhoto: return lang.t("Tasarım & Fotoğraf", "Design & Photo")
+        case .webDaily: return lang.t("Web & Günlük", "Web & Daily")
+        case .other: return lang.t("Diğer Sistem Profilleri", "Other System Profiles")
+        }
+    }
+
+    static func classify(profileName: String) -> ColorProfileCategory {
+        let lower = profileName.lowercased()
+        if lower.contains("709") || lower.contains("2020") || lower.contains("dci") || lower.contains("aces") || lower.contains("smpte") || lower.contains("video") || lower.contains("cinema") {
+            return .filmVideo
+        }
+        if lower.contains("display p3") || lower.contains("adobe") || lower.contains("romm") || lower.contains("prophoto") || lower.contains("p3") {
+            return .designPhoto
+        }
+        if lower.contains("srgb") || lower.contains("genel rgb") || lower.contains("generic rgb") || lower.contains("renkli lcd") || lower.contains("color lcd") {
+            return .webDaily
+        }
+        return .other
+    }
+
+    static func guideForProfile(name: String, lang: AppLanguage) -> ColorGuideInfo {
+        let lower = name.lowercased()
+        if lower.contains("709") {
+            return ColorWorkflowPreset.filmVideo.guideInfo(lang)
+        } else if lower.contains("2020") {
+            return ColorGuideInfo(
+                id: name, title: name, gamutBadge: "HDR • Ultra Geniş",
+                summary: lang.t("4K/8K HDR sinema ve yeni nesil yayın prodüksiyonu için ultra geniş renk uzayıdır.", "Ultra-wide color space for 4K/8K HDR cinema and broadcast production."),
+                referenceTip: lang.t("Referans İpucu: Yalnızca HDR/BT.2020 destekli kurgu işlerinde kullan; günlük kullanımda renkler soluk görünebilir.", "Reference Tip: Use only for HDR/BT.2020 workflows; colors may look muted in daily SDR use.")
+            )
+        } else if lower.contains("aces") {
+            return ColorGuideInfo(
+                id: name, title: name, gamutBadge: "VFX / 3D Lineer",
+                summary: lang.t("Görsel efekt (VFX), 3D render ve sinema renk düzenleme boru hatları için lineer akademi standardıdır.", "Linear Academy standard for VFX, 3D rendering, and cinema grading pipelines."),
+                referenceTip: lang.t("Referans İpucu: After Effects/DaVinci ACES renk yönetimi kullanmıyorsan günlük çalışma için Display P3 veya Rec.709 seç.", "Reference Tip: Unless working in an ACES pipeline, pick Display P3 or Rec.709 instead.")
+            )
+        } else if lower.contains("dci") || lower.contains("smpte") {
+            return ColorGuideInfo(
+                id: name, title: name, gamutBadge: "Sinema DCI-P3",
+                summary: lang.t("Dijital sinema projektörleri ve film renk düzenleme (color grading) için referans P3 profilidir.", "Reference P3 profile for digital cinema projection and film color grading."),
+                referenceTip: lang.t("Referans İpucu: Karanlık/loş oda ortamında sinema renk düzeltmesi yaparken en doğru kontrastı verir.", "Reference Tip: Ideal in a dim/dark grading suite for cinema contrast accuracy.")
+            )
+        } else if lower.contains("display p3") {
+            return ColorWorkflowPreset.design.guideInfo(lang)
+        } else if lower.contains("adobe") || lower.contains("romm") {
+            return ColorWorkflowPreset.photoPrint.guideInfo(lang)
+        } else if lower.contains("srgb") || lower.contains("genel rgb") || lower.contains("generic rgb") {
+            return ColorWorkflowPreset.webDaily.guideInfo(lang)
+        }
+        return ColorGuideInfo(
+            id: name, title: name, gamutBadge: lang.t("Sistem / Özel ICC", "System / Custom ICC"),
+            summary: lang.t("Bu profil macOS ColorSync sisteminde veya bağlı monitörün EDID verisinde kayıtlı özel bir RGB ekran profilidir.", "Custom or display-provided RGB profile registered in macOS ColorSync."),
+            referenceTip: lang.t("Referans İpucu: Özel kalibrasyon cihazı (Spyder/Calibrite) ile ölçtüysen veya monitörün fabrika profiliyse güvenle kullanabilirsin.", "Reference Tip: Safe to use if measured with a colorimeter or supplied by your monitor manufacturer.")
+        )
+    }
+}
+
+struct ColorProfileGuidePopoverView: View {
+    let display: DisplayInfo
+    @ObservedObject var manager: DisplayAutomationManager
+    @Binding var isPresented: Bool
+    @State private var activeGuide: ColorGuideInfo?
+    @State private var showAllProfiles = false
+
+    private var factoryProfile: ICCProfileInfo? {
+        if let fp = ColorSyncBridge.shared.factoryICCProfile(for: display.id) {
+            return fp
+        }
+        let lowerDisplay = display.name.lowercased()
+        if let byName = manager.iccProfiles.first(where: { lowerDisplay.contains($0.name.lowercased()) || $0.name.lowercased().contains(lowerDisplay) }) {
+            return byName
+        }
+        if display.isBuiltIn {
+            return manager.iccProfiles.first(where: { $0.name.lowercased().contains("lcd") || $0.name.lowercased().contains("apple") })
+        }
+        return nil
+    }
+
+    private func isTargetActive(_ target: ColorTarget?) -> Bool {
+        guard let t = target else { return false }
+        switch t.type {
+        case .referenceMode: return display.activeReferenceMode == t.displayName
+        case .iccProfile: return display.activeICCProfileName == t.displayName
+        case .none: return false
+        }
+    }
+
+    var body: some View {
+        let lang = manager.lang
+        let accent = manager.config.accentTheme.swiftUIColor
+        let nativeName = factoryProfile?.name ?? display.name
+        let nativeTarget: ColorTarget? = factoryProfile.map { ColorTarget(type: .iccProfile, value: $0.id, displayName: $0.name) }
+        let isNativeActive = isTargetActive(nativeTarget)
+
+        ScrollView {
+            VStack(alignment: .leading, spacing: 10) {
+                // Başlık
+                HStack(spacing: 6) {
+                    Image(systemName: "paintpalette.fill")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(accent)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(lang.t("Renk Profili & Referans", "Color Profile & Reference"))
+                            .font(.system(size: 12.5, weight: .semibold))
+                        Text(display.name)
+                            .font(.system(size: 10))
+                            .foregroundColor(.secondary)
+                            .lineLimit(1)
+                    }
+                    Spacer()
+                    Button {
+                        let generalGuide = ColorGuideInfo(
+                            id: "general",
+                            title: lang.t("Hangi Profili Seçmeliyim?", "Which Profile Should I Pick?"),
+                            gamutBadge: lang.t("Hızlı Rehber", "Quick Guide"),
+                            summary: lang.t(
+                                "Her monitörün kendi fabrika profili otomatik tanınır. Yaptığın işe göre yukarıdaki 4 hızlı moddan birini seçebilir veya '?' ile referans detayını okuyabilirsin.",
+                                "Your connected monitor's native profile is auto-detected. Pick one of the 4 workflow cards or tap '?' for reference tips."
+                            ),
+                            referenceTip: lang.t(
+                                "Kural: Video/Reels → Film & Video • UI/Grafik → Tasarım • Baskı → Fotoğraf • Günlük/Web → Web & Günlük.",
+                                "Rule of thumb: Video → Film & Video • UI/Art → Design • Print → Photo • Daily/Web → Web & Daily."
+                            )
+                        )
+                        activeGuide = (activeGuide?.id == generalGuide.id) ? nil : generalGuide
+                    } label: {
+                        Image(systemName: "questionmark.circle")
+                            .font(.system(size: 13))
+                            .foregroundColor(activeGuide?.id == "general" ? accent : .secondary)
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                // 1. Bağlı Monitörün Kendi Fabrika Profili (Her marka için evrensel)
+                HStack(spacing: 8) {
+                    Button {
+                        if let target = nativeTarget {
+                            manager.applyManualTarget(target, to: display)
+                            isPresented = false
+                        }
+                    } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: display.isBuiltIn ? "laptopcomputer" : "display")
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundColor(isNativeActive ? accent : .primary.opacity(0.82))
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(lang.t("Monitörün Kendi Profili", "Monitor's Native Profile"))
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundColor(.primary)
+                                Text(nativeName)
+                                    .font(.system(size: 9.5))
+                                    .foregroundColor(.secondary)
+                                    .lineLimit(1)
+                            }
+                            Spacer()
+                            if isNativeActive {
+                                Image(systemName: "checkmark.circle.fill")
+                                    .font(.system(size: 12))
+                                    .foregroundColor(accent)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(nativeTarget == nil)
+
+                    Button {
+                        let info = ColorGuideInfo(
+                            id: "native",
+                            title: lang.t("Monitörün Kendi Profili (\(nativeName))", "Monitor Native Profile (\(nativeName))"),
+                            gamutBadge: lang.t("Fabrika EDID • Otomatik", "Factory EDID • Auto"),
+                            summary: lang.t(
+                                "Bağlı olan monitörün (marka fark etmeksizin) macOS'a bildirdiği kendi fabrika renk kalibrasyonunu kullanır.",
+                                "Uses the factory color calibration reported directly by whatever monitor is connected."
+                            ),
+                            referenceTip: lang.t(
+                                "Referans İpucu: Monitörünü fabrika ayarlarında kullanıyorsan veya başka bir profilde renk sapması görürsen her zaman buna dönebilirsin.",
+                                "Reference Tip: Return here anytime if you want your monitor's default factory look."
+                            )
+                        )
+                        activeGuide = (activeGuide?.id == "native") ? nil : info
+                    } label: {
+                        Image(systemName: "questionmark.circle")
+                            .font(.system(size: 11.5))
+                            .foregroundColor(activeGuide?.id == "native" ? accent : .secondary)
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .background(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(isNativeActive ? accent.opacity(0.14) : Color.primary.opacity(0.06))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(isNativeActive ? accent.opacity(0.55) : Color.white.opacity(0.12), lineWidth: 0.8)
+                )
+
+                // 2. 4 Hızlı İş Akışı Kartı (Konsept B — 2x2 Grid)
+                let columns = [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)]
+                LazyVGrid(columns: columns, spacing: 8) {
+                    ForEach(ColorWorkflowPreset.allCases) { preset in
+                        let matched = preset.matchTarget(display: display, iccProfiles: manager.iccProfiles)
+                        let isSelected = isTargetActive(matched)
+                        let guide = preset.guideInfo(lang)
+                        let isGuideOpen = activeGuide?.id == guide.id
+
+                        ZStack(alignment: .topTrailing) {
+                            Button {
+                                if let target = matched {
+                                    manager.applyManualTarget(target, to: display)
+                                    isPresented = false
+                                }
+                            } label: {
+                                VStack(alignment: .leading, spacing: 5) {
+                                    Image(systemName: preset.iconName)
+                                        .font(.system(size: 15, weight: .medium))
+                                        .foregroundColor(isSelected ? accent : .primary.opacity(0.85))
+                                    Text(preset.title(lang))
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .foregroundColor(.primary)
+                                        .lineLimit(1)
+                                    Text(matched?.displayName ?? preset.shortSpec(lang))
+                                        .font(.system(size: 9))
+                                        .foregroundColor(.secondary)
+                                        .lineLimit(1)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(9)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                        .fill(isSelected ? accent.opacity(0.15) : Color.primary.opacity(0.06))
+                                )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                        .strokeBorder(isSelected ? accent.opacity(0.65) : Color.white.opacity(0.12), lineWidth: isSelected ? 1.1 : 0.7)
+                                )
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(matched == nil)
+                            .opacity(matched == nil ? 0.45 : 1.0)
+
+                            Button {
+                                activeGuide = isGuideOpen ? nil : guide
+                            } label: {
+                                Image(systemName: isGuideOpen ? "questionmark.circle.fill" : "questionmark.circle")
+                                    .font(.system(size: 11))
+                                    .foregroundColor(isGuideOpen ? accent : .secondary)
+                                    .padding(6)
+                            }
+                            .buttonStyle(.plain)
+                            .help(lang.t("Bu mod için referans rehberini göster", "Show reference guide for this mode"))
+                        }
+                    }
+                }
+
+                // 3. Canlı Referans Rehberi Kutusu (Konsept C)
+                if let guide = activeGuide {
+                    VStack(alignment: .leading, spacing: 5) {
+                        HStack(spacing: 6) {
+                            Text(guide.title)
+                                .font(.system(size: 11, weight: .semibold))
+                                .lineLimit(1)
+                            Spacer()
+                            Text(guide.gamutBadge)
+                                .font(.system(size: 9, weight: .semibold))
+                                .foregroundColor(accent)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Capsule().fill(accent.opacity(0.14)))
+                        }
+                        Text(guide.summary)
+                            .font(.system(size: 10.5))
+                            .foregroundColor(.primary.opacity(0.88))
+                        Text(guide.referenceTip)
+                            .font(.system(size: 10))
+                            .foregroundColor(.secondary)
+                    }
+                    .padding(9)
+                    .background(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(accent.opacity(0.08))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .strokeBorder(accent.opacity(0.28), lineWidth: 0.75)
+                    )
+                }
+
+                // 4. Kategorili Tüm Sistem Profilleri (Konsept A — Açılır Liste)
+                Button {
+                    withAnimation(.easeInOut(duration: 0.16)) {
+                        showAllProfiles.toggle()
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "list.bullet.indent")
+                            .font(.system(size: 10.5))
+                            .foregroundColor(.secondary)
+                        Text(lang.t("Tüm Sistem Profilleri (Kategorili)", "All System Profiles (Categorized)"))
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundColor(.primary.opacity(0.85))
+                        Spacer()
+                        Image(systemName: showAllProfiles ? "chevron.up" : "chevron.down")
+                            .font(.system(size: 9.5, weight: .semibold))
+                            .foregroundColor(.secondary)
+                    }
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 6)
+                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(0.05)))
+                }
+                .buttonStyle(.plain)
+
+                if showAllProfiles {
+                    VStack(alignment: .leading, spacing: 8) {
+                        if display.supportsReferenceModes && !display.availableReferenceModes.isEmpty {
+                            Text(lang.t("Apple Referans Modları", "Apple Reference Modes"))
+                                .font(.system(size: 9.5, weight: .bold))
+                                .foregroundColor(.secondary)
+                                .padding(.top, 2)
+                            ForEach(display.availableReferenceModes, id: \.self) { refName in
+                                let isCur = refName == display.activeReferenceMode
+                                HStack(spacing: 6) {
+                                    Button {
+                                        manager.applyManualTarget(ColorTarget(type: .referenceMode, value: refName, displayName: refName), to: display)
+                                        isPresented = false
+                                    } label: {
+                                        HStack(spacing: 6) {
+                                            Image(systemName: isCur ? "checkmark" : "circle")
+                                                .font(.system(size: 8.5, weight: .semibold))
+                                                .foregroundColor(isCur ? accent : .secondary.opacity(0.5))
+                                            Text(refName)
+                                                .font(.system(size: 10.5))
+                                                .foregroundColor(.primary)
+                                                .lineLimit(1)
+                                            Spacer()
+                                        }
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                                .padding(.vertical, 2)
+                            }
+                        }
+
+                        let filteredProfiles = manager.iccProfiles.filter { $0.id != factoryProfile?.id }
+                        ForEach(ColorProfileCategory.allCases) { cat in
+                            let items = filteredProfiles.filter { ColorProfileCategory.classify(profileName: $0.name) == cat }
+                            if !items.isEmpty {
+                                Text(cat.title(lang))
+                                    .font(.system(size: 9.5, weight: .bold))
+                                    .foregroundColor(.secondary)
+                                    .padding(.top, 3)
+                                ForEach(items) { profile in
+                                    let isCur = profile.name == display.activeICCProfileName
+                                    let guide = ColorProfileCategory.guideForProfile(name: profile.name, lang: lang)
+                                    HStack(spacing: 6) {
+                                        Button {
+                                            manager.applyManualTarget(ColorTarget(type: .iccProfile, value: profile.id, displayName: profile.name), to: display)
+                                            isPresented = false
+                                        } label: {
+                                            HStack(spacing: 6) {
+                                                Image(systemName: isCur ? "checkmark" : "circle")
+                                                    .font(.system(size: 8.5, weight: .semibold))
+                                                    .foregroundColor(isCur ? accent : .secondary.opacity(0.45))
+                                                Text(profile.name)
+                                                    .font(.system(size: 10.5))
+                                                    .foregroundColor(.primary)
+                                                    .lineLimit(1)
+                                                Spacer()
+                                            }
+                                            .contentShape(Rectangle())
+                                        }
+                                        .buttonStyle(.plain)
+
+                                        Button {
+                                            activeGuide = (activeGuide?.id == guide.id) ? nil : guide
+                                        } label: {
+                                            Image(systemName: "questionmark.circle")
+                                                .font(.system(size: 10.5))
+                                                .foregroundColor(activeGuide?.id == guide.id ? accent : .secondary.opacity(0.75))
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                    .padding(.vertical, 2)
+                                }
+                            }
+                        }
+                    }
+                    .padding(8)
+                    .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.primary.opacity(0.04)))
+                }
+            }
+            .padding(12)
+        }
+        .frame(width: 316)
+        .frame(maxHeight: 430)
+    }
+}
+
 struct GlassDisplayCard: View {
     let display: DisplayInfo
     @ObservedObject var manager: DisplayAutomationManager
+    @State private var showColorPickerPopover = false
 
     private var mode: BrightnessControlMode {
         manager.controlModes[display.id] ?? (display.isBuiltIn ? .appleNative : .softwareGamma)
@@ -664,38 +1244,8 @@ struct GlassDisplayCard: View {
                 Spacer()
 
                 if manager.config.menuPrefs.showReferenceModePicker {
-                    Menu {
-                        if display.supportsReferenceModes {
-                            ForEach(display.availableReferenceModes, id: \.self) { refName in
-                                Button {
-                                    manager.applyManualTarget(
-                                        ColorTarget(type: .referenceMode, value: refName, displayName: refName),
-                                        to: display
-                                    )
-                                } label: {
-                                    if refName == display.activeReferenceMode {
-                                        Label(refName, systemImage: "checkmark")
-                                    } else {
-                                        Text(refName)
-                                    }
-                                }
-                            }
-                        } else {
-                            ForEach(manager.iccProfiles.prefix(20)) { profile in
-                                Button {
-                                    manager.applyManualTarget(
-                                        ColorTarget(type: .iccProfile, value: profile.id, displayName: profile.name),
-                                        to: display
-                                    )
-                                } label: {
-                                    if profile.name == display.activeICCProfileName {
-                                        Label(profile.name, systemImage: "checkmark")
-                                    } else {
-                                        Text(profile.name)
-                                    }
-                                }
-                            }
-                        }
+                    Button {
+                        showColorPickerPopover.toggle()
                     } label: {
                         HStack(spacing: 4) {
                             Image(systemName: "triangle")
@@ -704,14 +1254,25 @@ struct GlassDisplayCard: View {
                                 .font(.system(size: 10, weight: .medium))
                                 .lineLimit(1)
                                 .truncationMode(.tail)
+                            Image(systemName: "chevron.down")
+                                .font(.system(size: 8, weight: .semibold))
+                                .foregroundColor(.secondary)
                         }
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)
                         .background(Capsule().fill(Color.primary.opacity(0.08)))
                         .overlay(Capsule().strokeBorder(Color.white.opacity(0.16), lineWidth: 0.65))
                     }
-                    .menuStyle(.borderlessButton)
+                    .buttonStyle(.plain)
                     .frame(maxWidth: 162, alignment: .trailing)
+                    .help(manager.lang.t("Renk profili ve referans rehberini aç", "Open color profile & reference guide"))
+                    .popover(isPresented: $showColorPickerPopover, arrowEdge: .trailing) {
+                        ColorProfileGuidePopoverView(
+                            display: display,
+                            manager: manager,
+                            isPresented: $showColorPickerPopover
+                        )
+                    }
                 }
             }
 
@@ -2444,7 +3005,7 @@ struct RuleEditorSheet: View {
             Text(existingRule == nil ? "Yeni Monitör Kuralı" : "Monitör Kuralını Düzenle")
                 .font(.title3.bold())
 
-            TextField("Kural Adı (örn: MateView Stüdyo)", text: $ruleName)
+            TextField("Kural Adı (örn: Stüdyo / Kurgu Masası)", text: $ruleName)
 
             Picker("Tetikleyici Monitör:", selection: $selectedMonitorKey) {
                 Text("Herhangi Bir Harici Monitör").tag(MonitorRule.anyExternalKey)
