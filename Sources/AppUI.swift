@@ -1952,14 +1952,13 @@ final class CrashFeedbackManager: ObservableObject {
     var appLogURL: URL { logsDirectory.appendingPathComponent("app.log") }
 
     var appVersion: String {
-        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "2.1.0"
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "3.0.0"
     }
 
     func install() {
         guard !installed else { return }
         installed = true
         ensureLogDir()
-        logEvent("Uygulama başlatıldı (v\(appVersion))")
 
         NSSetUncaughtExceptionHandler { exception in
             let stack = exception.callStackSymbols.joined(separator: "\n")
@@ -2020,6 +2019,7 @@ final class CrashFeedbackManager: ObservableObject {
         queue.async { [weak self] in
             guard let self = self else { return }
             try? FileManager.default.removeItem(at: self.crashLogURL)
+            try? FileManager.default.removeItem(at: self.appLogURL)
             self.refreshAsync()
         }
     }
@@ -2237,30 +2237,6 @@ struct CrashFeedbackSettingsTab: View {
                         .foregroundColor(.accentColor)
                 }
 
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Son Çökme ve Olay Kayıtları")
-                        .font(.subheadline.bold())
-                    let previewText: String = {
-                        if !crashManager.crashLogPreview.isEmpty { return crashManager.crashLogPreview }
-                        if !crashManager.systemCrashFiles.isEmpty {
-                            return "macOS DiagnosticReports tespit edildi:\n" + crashManager.systemCrashFiles.joined(separator: "\n")
-                        }
-                        return crashManager.appLogPreview.isEmpty
-                            ? "Henüz çökme veya hata kaydı bulunmuyor."
-                            : crashManager.appLogPreview
-                    }()
-                    ScrollView {
-                        Text(previewText)
-                            .font(.system(size: 11, design: .monospaced))
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .textSelection(.enabled)
-                            .padding(8)
-                    }
-                    .frame(height: 150)
-                    .background(RoundedRectangle(cornerRadius: 8).fill(Color.black.opacity(0.18)))
-                }
-                .padding(14)
-                .glassCard(cornerRadius: 14)
             }
             .padding(18)
         }
@@ -2274,7 +2250,7 @@ struct CrashFeedbackSettingsTab: View {
 
 struct AboutSettingsTab: View {
     private var appVersion: String {
-        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "2.1.0"
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "3.0.0"
     }
 
     var body: some View {
@@ -2311,14 +2287,14 @@ struct AboutSettingsTab: View {
 
             Text("Monitör Stüdyo")
                 .font(.title.bold())
-            Text("Sürüm v\(appVersion) — Minimalist Cam")
+            Text("Sürüm v\(appVersion) — Dinamik Çentik & Stüdyo")
                 .font(.callout)
                 .foregroundColor(.secondary)
-            Text("Otomatik referans modu geçişi, göz sağlığı beyaz kısma ve netlik eğrisi, güvenli RGB renk profili yönetimi, donanım DDC/CI parlaklık ve ses kontrolü.")
+            Text("Dinamik Çentik Merkezi (Evrensel Medya, Takvim, AirDrop Dosya Rafı), Göz Sağlığı Beyaz Kısma, Donanım DDC/CI parlaklık/kontrast kontrolü ve otomatik monitör kuralları.")
                 .font(.caption)
                 .foregroundColor(.secondary)
                 .multilineTextAlignment(.center)
-                .frame(maxWidth: 440)
+                .frame(maxWidth: 460)
             Spacer()
         }
         .padding(24)
