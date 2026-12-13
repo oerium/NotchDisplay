@@ -11,11 +11,11 @@ permissions:
 
 jobs:
   build-macos:
-    name: Build macOS (.dmg + .zip)
-    runs-on: macos-15
+    name: Build macOS Universal (.dmg + .zip)
+    runs-on: macos-15-intel
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Read version
         id: ver
@@ -29,11 +29,11 @@ jobs:
             swift scripts/generate_appicon.swift
           fi
 
-      - name: Build macOS Universal/Apple Silicon App Bundle
+      - name: Build macOS Universal (Apple Silicon + Intel) App Bundle
         run: |
           VER="${{ steps.ver.outputs.version }}"
           APP="dist-macos/NotchDisplay.app"
-          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" build-bin
           cp assets/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 
           cat > "$APP/Contents/Info.plist" <<EOF
@@ -77,13 +77,20 @@ jobs:
           </plist>
           EOF
 
-          swiftc -O -parse-as-library \
-            -framework Cocoa -framework SwiftUI -framework CoreGraphics \
-            -framework ColorSync -framework CoreAudio -framework AudioToolbox -framework IOKit -framework EventKit -framework ApplicationServices \
-            Sources/DisplayEngine.swift Sources/BrightnessEngine.swift Sources/AudioEngine.swift \
-            Sources/OSDHUDWindow.swift Sources/NotchHubWindow.swift Sources/MediaKeyEngine.swift \
-            Sources/RuleStore.swift Sources/AppUI.swift \
-            -o "$APP/Contents/MacOS/NotchDisplay"
+          SRCS=(
+            Sources/DisplayEngine.swift Sources/BrightnessEngine.swift Sources/AudioEngine.swift
+            Sources/OSDHUDWindow.swift Sources/NotchHubWindow.swift Sources/MediaKeyEngine.swift
+            Sources/RuleStore.swift Sources/AppUI.swift
+          )
+          FRAMEWORKS=(
+            -framework Cocoa -framework SwiftUI -framework CoreGraphics
+            -framework ColorSync -framework CoreAudio -framework AudioToolbox
+            -framework IOKit -framework EventKit -framework ApplicationServices
+          )
+
+          swiftc -O -parse-as-library -target arm64-apple-macos13.0 "${FRAMEWORKS[@]}" "${SRCS[@]}" -o build-bin/NotchDisplay-arm64
+          swiftc -O -parse-as-library -target x86_64-apple-macos13.0 "${FRAMEWORKS[@]}" "${SRCS[@]}" -o build-bin/NotchDisplay-x86_64
+          lipo -create -output "$APP/Contents/MacOS/NotchDisplay" build-bin/NotchDisplay-arm64 build-bin/NotchDisplay-x86_64
 
           codesign --force --deep --sign - "$APP"
           codesign --verify --deep --strict --verbose "$APP"
@@ -96,7 +103,7 @@ jobs:
           hdiutil create -volname "NotchDisplay" -srcfolder dmg-stage -ov -format UDZO "dist-macos/NotchDisplay-v${VER}-macOS.dmg"
 
       - name: Upload macOS artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: macos-artifacts
           path: |
@@ -108,12 +115,12 @@ jobs:
     runs-on: windows-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v6
         with:
-          node-version: '20'
+          node-version: '22'
 
       - name: Compile Native Win32 DDC/Gamma Helper
         shell: pwsh
@@ -130,7 +137,7 @@ jobs:
           npx electron-builder --win nsis portable --x64
 
       - name: Upload Windows artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: windows-artifacts
           path: |
@@ -144,10 +151,10 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Download all artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           path: release-assets
           merge-multiple: true

@@ -492,6 +492,8 @@ struct MenuBarPopoverView: View {
     let onOpenSettings: () -> Void
     let onQuit: () -> Void
     @State private var showAutoHelpPopover = false
+    @State private var modeStatusMessage: String? = nil
+    @State private var showAddRuleShortcut = false
 
     private var visibleDisplays: [DisplayInfo] {
         let externals = manager.displays.filter { !$0.isBuiltIn }
@@ -499,6 +501,22 @@ struct MenuBarPopoverView: View {
             ? manager.displays.filter { $0.isBuiltIn }
             : []
         return externals + builtIns
+    }
+
+    private func showTransientModeNotice(_ text: String, needsRule: Bool = false) {
+        withAnimation(.easeInOut(duration: 0.18)) {
+            modeStatusMessage = text
+            showAddRuleShortcut = needsRule
+        }
+        let delay: TimeInterval = needsRule ? 6.0 : 3.0
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+            if modeStatusMessage == text {
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    modeStatusMessage = nil
+                    showAddRuleShortcut = false
+                }
+            }
+        }
     }
 
     var body: some View {
@@ -532,6 +550,20 @@ struct MenuBarPopoverView: View {
                 Button {
                     manager.config.autoSwitchEnabled.toggle()
                     manager.saveConfig()
+                    if manager.config.autoSwitchEnabled {
+                        let hasActiveRule = manager.config.rules.contains(where: { $0.isEnabled })
+                        if hasActiveRule {
+                            manager.evaluateAndApply(force: true, reason: lang.t("Otomatik mod açıldı", "Auto mode enabled"))
+                            showTransientModeNotice(lang.t("Otomatik aktif — kural uygulandı.", "Auto active — rule applied."))
+                        } else {
+                            showTransientModeNotice(
+                                lang.t("Otomatik açık ama henüz kural yok.", "Auto is on, but no rules exist yet."),
+                                needsRule: true
+                            )
+                        }
+                    } else {
+                        showTransientModeNotice(lang.t("Manuel mod — monitör takılınca ayarlar değişmez.", "Manual mode — settings stay fixed on plug/unplug."))
+                    }
                 } label: {
                     HStack(spacing: 5) {
                         Circle()
@@ -539,12 +571,12 @@ struct MenuBarPopoverView: View {
                             .frame(width: 6, height: 6)
                         Text(manager.config.autoSwitchEnabled ? lang.t("Otomatik", "Auto") : lang.t("Manuel", "Manual"))
                             .font(.system(size: 10.5, weight: .medium))
-                            .foregroundColor(.primary.opacity(0.85))
+                            .foregroundColor(manager.config.autoSwitchEnabled ? accent : .primary.opacity(0.85))
                     }
                     .padding(.horizontal, 9)
                     .padding(.vertical, 4)
-                    .background(Capsule().fill(Color.primary.opacity(0.08)))
-                    .overlay(Capsule().strokeBorder(Color.white.opacity(0.16), lineWidth: 0.7))
+                    .background(Capsule().fill(manager.config.autoSwitchEnabled ? accent.opacity(0.14) : Color.primary.opacity(0.08)))
+                    .overlay(Capsule().strokeBorder(manager.config.autoSwitchEnabled ? accent.opacity(0.42) : Color.white.opacity(0.16), lineWidth: 0.75))
                 }
                 .buttonStyle(.plain)
                 .help(lang.t("Monitör bağlanınca kuralları otomatik uygula / elle kontrol et", "Auto-apply monitor rules on connect or keep manual control"))
@@ -580,6 +612,34 @@ struct MenuBarPopoverView: View {
                 }
             }
             .padding(.horizontal, 3)
+
+            if let notice = modeStatusMessage {
+                HStack(spacing: 6) {
+                    Image(systemName: showAddRuleShortcut ? "info.circle.fill" : "checkmark.circle.fill")
+                        .font(.system(size: 10.5))
+                        .foregroundColor(accent)
+                    Text(notice)
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundColor(.primary.opacity(0.9))
+                        .lineLimit(2)
+                    Spacer()
+                    if showAddRuleShortcut {
+                        Button(lang.t("Kural Ekle", "Add Rule")) {
+                            onOpenSettings()
+                        }
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundColor(accent)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(Capsule().fill(accent.opacity(0.16)))
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 9)
+                .padding(.vertical, 6)
+                .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(accent.opacity(0.09)))
+                .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(accent.opacity(0.28), lineWidth: 0.7))
+            }
 
             // Ekran Kartları
             ForEach(visibleDisplays) { display in
