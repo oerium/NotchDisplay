@@ -131,13 +131,13 @@ let purple = NSColor(red: 0.66, green: 0.33, blue: 0.97, alpha: 1.0)
 // 1. English Demo GIF
 saveGIF([
     SlideSpec(
-        badge: "macOS + Windows  •  v2.1.0",
-        title: "Monitor Studio",
-        subtitle: "Eye-comfort white dimming, hardware DDC/CI & color accuracy",
+        badge: "macOS + Windows  •  v3.0.0",
+        title: "Monitor Studio — Dynamic Notch",
+        subtitle: "Notch Hub + File Shelf, Eye Health LUT, DDC/CI & Studio Tools",
         cards: [
-            ("White Dimming (Highlight Roll-Off)", "72%", 0.72),
-            ("Text & Edge Clarity (S-Curve)", "+65%", 0.65),
-            ("Overall Brightness Drop", "-22%", 0.44)
+            ("Dynamic Notch Hub & Drag-Drop Shelf", "Active", 0.92),
+            ("White Dimming + Text Clarity S-Curve", "72% / +65%", 0.72),
+            ("Studio Tools: Pomodoro + #HEX Eyedropper", "25:00", 0.80)
         ], accent: cyan
     ),
     SlideSpec(
@@ -175,13 +175,13 @@ saveGIF([
 // 2. Turkish Demo GIF
 saveGIF([
     SlideSpec(
-        badge: "macOS + Windows  •  v2.1.0",
-        title: "Monitör Stüdyo",
-        subtitle: "Göz sağlığı beyaz kısma, donanım DDC/CI ve otomatik renk koruması",
+        badge: "macOS + Windows  •  v3.0.0",
+        title: "Monitör Stüdyo — Dinamik Çentik",
+        subtitle: "Çentik Merkezi + Dosya Rafı, Göz Sağlığı, DDC/CI & Stüdyo Araçları",
         cards: [
-            ("Beyaz Kısma (Parlak Ton Yumuşatma)", "%72", 0.72),
-            ("Metin ve Kenar Netliği (S-Eğrisi)", "+%65", 0.65),
-            ("Genel Parlaklık Düşüşü", "-%22", 0.44)
+            ("Dinamik Çentik & Sürükle-Bırak Dosya Rafı", "Aktif", 0.92),
+            ("Beyaz Kısma + Metin Netliği (S-Eğrisi)", "%72 / +%65", 0.72),
+            ("Stüdyo: 25/5 Pomodoro + #HEX Renk Seçici", "25:00", 0.80)
         ], accent: cyan
     ),
     SlideSpec(

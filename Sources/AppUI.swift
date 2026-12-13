@@ -91,6 +91,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private let manager = DisplayAutomationManager.shared
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        CrashFeedbackManager.shared.install()
         manager.syncDockIconVisibility()
         setupMainMenu()
         MediaKeyEngine.shared.start()
@@ -128,6 +129,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         pop.contentViewController = hosting
         popover = pop
 
+        NotchHubController.shared.configure { [weak self] in
+            self?.closeAllPopups()
+            self?.openSettingsWindow()
+        }
         manager.scheduleReevaluation(reason: "Uygulama başlatıldı", delay: 0.8)
     }
 
@@ -970,6 +975,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
     case rules = "Kurallar"
     case menu = "Menü"
     case displays = "Ekranlar"
+    case feedback = "Çökme & Destek"
     case about = "Hakkında"
 
     var id: String { rawValue }
@@ -981,6 +987,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .rules: return "sparkles"
         case .menu: return "menubar.rectangle"
         case .displays: return "display.2"
+        case .feedback: return "ladybug"
         case .about: return "info.circle"
         }
     }
@@ -1038,6 +1045,8 @@ struct PreferencesWindowView: View {
                     MenuSettingsTab(manager: manager)
                 case .displays:
                     DisplaysSettingsTab(manager: manager)
+                case .feedback:
+                    CrashFeedbackSettingsTab()
                 case .about:
                     AboutSettingsTab()
                 }
@@ -1547,7 +1556,23 @@ struct MenuSettingsTab: View {
 
     var body: some View {
         Form {
-            Section("Simge Görünürlüğü") {
+            Section("Dinamik Çentik & Simge Görünürlüğü") {
+                Toggle("Dinamik Çentik Merkezi'ni (Notch Hub + Dosya Rafı + Stüdyo) etkinleştir", isOn: Binding(
+                    get: { manager.config.menuPrefs.notchHubEnabled },
+                    set: {
+                        manager.config.menuPrefs.notchHubEnabled = $0
+                        manager.saveConfig()
+                        NotchHubController.shared.syncVisibility()
+                    }
+                ))
+                Toggle("Parlaklık ve ses göstergesini (HUD) Çentik içinde göster", isOn: Binding(
+                    get: { manager.config.menuPrefs.notchHUDEnabled },
+                    set: {
+                        manager.config.menuPrefs.notchHUDEnabled = $0
+                        manager.saveConfig()
+                    }
+                ))
+                .disabled(!manager.config.menuPrefs.notchHubEnabled)
                 Toggle("Dock'ta uygulama simgesini göster (MacBook çentiği menü simgesini gizlediğinde önerilir)", isOn: Binding(
                     get: { manager.config.menuPrefs.showDockIcon },
                     set: {
@@ -1680,6 +1705,351 @@ struct DisplaysSettingsTab: View {
                 }
             }
             .padding(18)
+        }
+    }
+}
+
+// MARK: - Crash & Feedback Manager (Çökme & Geri Bildirim Modülü)
+
+final class CrashFeedbackManager: ObservableObject {
+    static let shared = CrashFeedbackManager()
+    static let githubRepo = "oerium/Monitor-Studyo"
+    static let appDisplayName = "Monitör Stüdyo"
+    static let maxLogBytes: UInt64 = 1_500_000
+
+    @Published var hasCrashLog: Bool = false
+    @Published var crashLogPreview: String = ""
+    @Published var appLogPreview: String = ""
+    @Published var systemCrashFiles: [String] = []
+
+    private let queue = DispatchQueue(label: "com.monitorstudyo.crashlogger", qos: .utility)
+    private var installed = false
+
+    var logsDirectory: URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+        return base.appendingPathComponent("MonitorStudyo", isDirectory: true)
+            .appendingPathComponent("logs", isDirectory: true)
+    }
+
+    var crashLogURL: URL { logsDirectory.appendingPathComponent("crash.log") }
+    var appLogURL: URL { logsDirectory.appendingPathComponent("app.log") }
+
+    var appVersion: String {
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "2.1.0"
+    }
+
+    func install() {
+        guard !installed else { return }
+        installed = true
+        ensureLogDir()
+        logEvent("Uygulama başlatıldı (v\(appVersion))")
+
+        NSSetUncaughtExceptionHandler { exception in
+            let stack = exception.callStackSymbols.joined(separator: "\n")
+            let body = """
+            === UNCAUGHT EXCEPTION ===
+            Tarih: \(CrashFeedbackManager.isoTimestamp())
+            Ad: \(exception.name.rawValue)
+            Neden: \(exception.reason ?? "Bilinmiyor")
+            Yığın:
+            \(stack)
+            """
+            CrashFeedbackManager.shared.writeCrashSync(body)
+        }
+
+        refreshAsync()
+    }
+
+    func logEvent(_ message: String, level: String = "INFO") {
+        let line = "[\(Self.isoTimestamp())] [\(level)] \(Self.maskSensitive(message))\n"
+        queue.async { [weak self] in
+            guard let self = self else { return }
+            self.ensureLogDir()
+            self.appendWithRotation(line, to: self.appLogURL)
+        }
+    }
+
+    func recordError(_ context: String, details: String) {
+        let block = "[\(Self.isoTimestamp())] [ERROR] \(context): \(details)\n"
+        queue.async { [weak self] in
+            guard let self = self else { return }
+            self.ensureLogDir()
+            self.appendWithRotation(Self.maskSensitive(block), to: self.crashLogURL)
+            self.refreshAsync()
+        }
+    }
+
+    func writeCrashSync(_ text: String) {
+        ensureLogDir()
+        appendWithRotation(Self.maskSensitive(text) + "\n", to: crashLogURL)
+    }
+
+    func refreshAsync() {
+        queue.async { [weak self] in
+            guard let self = self else { return }
+            let crashText = self.readTail(url: self.crashLogURL, maxLines: 120)
+            let appText = self.readTail(url: self.appLogURL, maxLines: 80)
+            let diagFiles = self.scanDiagnosticReports()
+            DispatchQueue.main.async {
+                self.crashLogPreview = crashText
+                self.appLogPreview = appText
+                self.systemCrashFiles = diagFiles
+                self.hasCrashLog = !crashText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !diagFiles.isEmpty
+            }
+        }
+    }
+
+    func clearCrashLog() {
+        queue.async { [weak self] in
+            guard let self = self else { return }
+            try? FileManager.default.removeItem(at: self.crashLogURL)
+            self.refreshAsync()
+        }
+    }
+
+    func buildDiagnosticReport(userNote: String) -> String {
+        let osVer = ProcessInfo.processInfo.operatingSystemVersionString
+        let arch = Self.cpuArchitecture()
+        let cleanNote = userNote.trimmingCharacters(in: .whitespacesAndNewlines)
+        var lines: [String] = [
+            "=== \(Self.appDisplayName) — Tanılama & Geri Bildirim Raporu ===",
+            "Tarih: \(Self.isoTimestamp())",
+            "Uygulama Sürümü: v\(appVersion)",
+            "macOS: \(osVer)",
+            "Mimari: \(arch)",
+            "Çökme Kaydı Durumu: \(hasCrashLog ? "Tespit Edildi" : "Temiz")"
+        ]
+        if !cleanNote.isEmpty {
+            lines.append("\n--- Kullanıcı Notu ---")
+            lines.append(Self.maskSensitive(cleanNote))
+        }
+        if !systemCrashFiles.isEmpty {
+            lines.append("\n--- macOS DiagnosticReports ---")
+            lines.append(systemCrashFiles.joined(separator: "\n"))
+        }
+        if !crashLogPreview.isEmpty {
+            lines.append("\n--- Uygulama Çökme Kaydı (crash.log) ---")
+            lines.append(crashLogPreview)
+        }
+        if !appLogPreview.isEmpty {
+            lines.append("\n--- Son Uygulama Olayları (app.log) ---")
+            lines.append(appLogPreview)
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    func copySummaryToPasteboard(userNote: String) {
+        let text = buildDiagnosticReport(userNote: userNote)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+    }
+
+    func exportReportPanel(userNote: String) {
+        let panel = NSSavePanel()
+        panel.title = "Tanılama ve Çökme Raporunu Dışa Aktar"
+        panel.nameFieldStringValue = "MonitorStudyo-Rapor-\(Self.fileDateStamp()).txt"
+        panel.canCreateDirectories = true
+        if panel.runModal() == .OK, let dest = panel.url {
+            let report = buildDiagnosticReport(userNote: userNote)
+            try? report.write(to: dest, atomically: true, encoding: .utf8)
+        }
+    }
+
+    func openGitHubIssue(userNote: String) {
+        let cleanNote = userNote.trimmingCharacters(in: .whitespacesAndNewlines)
+        let title = hasCrashLog
+            ? "[Çökme Raporu] \(Self.appDisplayName) v\(appVersion)"
+            : "[Geri Bildirim] \(Self.appDisplayName) v\(appVersion)"
+        let snippet = String(buildDiagnosticReport(userNote: cleanNote).prefix(3200))
+        var comps = URLComponents(string: "https://github.com/\(Self.githubRepo)/issues/new")
+        comps?.queryItems = [
+            URLQueryItem(name: "title", value: title),
+            URLQueryItem(name: "body", value: snippet)
+        ]
+        if let url = comps?.url {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    private func ensureLogDir() {
+        try? FileManager.default.createDirectory(at: logsDirectory, withIntermediateDirectories: true)
+    }
+
+    private func appendWithRotation(_ text: String, to url: URL) {
+        let fm = FileManager.default
+        if let attrs = try? fm.attributesOfItem(atPath: url.path),
+           let size = attrs[.size] as? UInt64, size > Self.maxLogBytes {
+            let backup = url.appendingPathExtension("1")
+            try? fm.removeItem(at: backup)
+            try? fm.moveItem(at: url, to: backup)
+        }
+        guard let data = text.data(using: .utf8) else { return }
+        if fm.fileExists(atPath: url.path), let handle = try? FileHandle(forWritingTo: url) {
+            defer { try? handle.close() }
+            _ = try? handle.seekToEnd()
+            try? handle.write(contentsOf: data)
+        } else {
+            try? data.write(to: url, options: .atomic)
+        }
+    }
+
+    private func readTail(url: URL, maxLines: Int) -> String {
+        guard let content = try? String(contentsOf: url, encoding: .utf8) else { return "" }
+        let lines = content.components(separatedBy: .newlines).filter { !$0.isEmpty }
+        return lines.suffix(maxLines).joined(separator: "\n")
+    }
+
+    private func scanDiagnosticReports() -> [String] {
+        let diagURL = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Logs/DiagnosticReports", isDirectory: true)
+        guard let files = try? FileManager.default.contentsOfDirectory(atPath: diagURL.path) else { return [] }
+        return files.filter {
+            let lower = $0.lowercased()
+            return (lower.contains("monitorstudyo") || lower.contains("monitor_studyo"))
+                && (lower.hasSuffix(".ips") || lower.hasSuffix(".crash"))
+        }.sorted().suffix(5).map { String($0) }
+    }
+
+    static func maskSensitive(_ raw: String) -> String {
+        let user = NSUserName()
+        var out = raw
+        if !user.isEmpty {
+            out = out.replacingOccurrences(of: "/Users/\(user)", with: "/Users/<kullanici>")
+        }
+        return out
+    }
+
+    static func isoTimestamp() -> String {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime]
+        return f.string(from: Date())
+    }
+
+    static func fileDateStamp() -> String {
+        let f = DateFormatter()
+        f.dateFormat = "yyyy-MM-dd_HHmm"
+        return f.string(from: Date())
+    }
+
+    static func cpuArchitecture() -> String {
+        #if arch(arm64)
+        return "Apple Silicon (arm64)"
+        #else
+        return "Intel (x86_64)"
+        #endif
+    }
+}
+
+// MARK: - Tab: Çökme & Destek
+
+struct CrashFeedbackSettingsTab: View {
+    @ObservedObject private var crashManager = CrashFeedbackManager.shared
+    @State private var userNote: String = ""
+    @State private var statusBanner: String? = nil
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 12) {
+                    Image(systemName: crashManager.hasCrashLog ? "exclamationmark.triangle.fill" : "checkmark.shield.fill")
+                        .font(.system(size: 26))
+                        .foregroundColor(crashManager.hasCrashLog ? .orange : .green)
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 8) {
+                            Text("Geri Bildirim & Çökme Raporu")
+                                .font(.headline)
+                            Text(crashManager.hasCrashLog ? "Çökme Kaydı Var" : "Sistem Stabil")
+                                .font(.caption2.bold())
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 2)
+                                .background((crashManager.hasCrashLog ? Color.orange : Color.green).opacity(0.18))
+                                .foregroundColor(crashManager.hasCrashLog ? .orange : .green)
+                                .clipShape(Capsule())
+                        }
+                        Text("Kişisel yollar otomatik maskelenir. Hata veya önerini aşağıya yazıp tek tıkla raporlayabilirsin.")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                    Spacer()
+                    Button("Yenile") {
+                        crashManager.refreshAsync()
+                    }
+                }
+                .padding(14)
+                .glassCard(cornerRadius: 14)
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Geri Bildirim / Hata Açıklaması")
+                        .font(.subheadline.bold())
+                    TextEditor(text: $userNote)
+                        .font(.callout)
+                        .frame(height: 76)
+                        .padding(6)
+                        .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.05)))
+                        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.7))
+                }
+                .padding(14)
+                .glassCard(cornerRadius: 14)
+
+                HStack(spacing: 10) {
+                    Button("Log Dışa Aktar (.txt)") {
+                        crashManager.exportReportPanel(userNote: userNote)
+                        statusBanner = "Rapor dışa aktarma penceresi açıldı."
+                    }
+                    Button("Sistem & Hata Özetini Kopyala") {
+                        crashManager.copySummaryToPasteboard(userNote: userNote)
+                        statusBanner = "Tanılama özeti panoya kopyalandı."
+                    }
+                    Button("GitHub'da Hata / Çökme Bildir") {
+                        crashManager.openGitHubIssue(userNote: userNote)
+                        statusBanner = "GitHub Issue sayfası açıldı."
+                    }
+                    .buttonStyle(.borderedProminent)
+                    Spacer()
+                    if crashManager.hasCrashLog {
+                        Button("Kaydı Temizle", role: .destructive) {
+                            crashManager.clearCrashLog()
+                            statusBanner = "Çökme kaydı temizlendi."
+                        }
+                    }
+                }
+
+                if let banner = statusBanner {
+                    Text(banner)
+                        .font(.caption)
+                        .foregroundColor(.accentColor)
+                }
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Son Çökme ve Olay Kayıtları")
+                        .font(.subheadline.bold())
+                    let previewText: String = {
+                        if !crashManager.crashLogPreview.isEmpty { return crashManager.crashLogPreview }
+                        if !crashManager.systemCrashFiles.isEmpty {
+                            return "macOS DiagnosticReports tespit edildi:\n" + crashManager.systemCrashFiles.joined(separator: "\n")
+                        }
+                        return crashManager.appLogPreview.isEmpty
+                            ? "Henüz çökme veya hata kaydı bulunmuyor."
+                            : crashManager.appLogPreview
+                    }()
+                    ScrollView {
+                        Text(previewText)
+                            .font(.system(size: 11, design: .monospaced))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .textSelection(.enabled)
+                            .padding(8)
+                    }
+                    .frame(height: 150)
+                    .background(RoundedRectangle(cornerRadius: 8).fill(Color.black.opacity(0.18)))
+                }
+                .padding(14)
+                .glassCard(cornerRadius: 14)
+            }
+            .padding(18)
+        }
+        .onAppear {
+            crashManager.refreshAsync()
         }
     }
 }

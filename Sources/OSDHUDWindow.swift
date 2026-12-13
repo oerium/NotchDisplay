@@ -226,6 +226,19 @@ final class OSDHUDController {
 
     private func show(kind: OSDKind, title: String, subtitle: String = "", value: Double, isMuted: Bool, duration: TimeInterval = 1.35, on screen: NSScreen?) {
         DispatchQueue.main.async {
+            let prefs = DisplayAutomationManager.shared.config.menuPrefs
+            if prefs.notchHubEnabled && prefs.notchHUDEnabled {
+                NotchHubController.shared.showInlineHUD(
+                    kind: kind,
+                    title: title,
+                    subtitle: subtitle,
+                    value: value,
+                    isMuted: isMuted,
+                    duration: duration
+                )
+                return
+            }
+
             let panel = self.ensurePanel()
             self.hideWorkItem?.cancel()
             self.orderOutWorkItem?.cancel()

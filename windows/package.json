@@ -1,6 +1,6 @@
 {
   "name": "monitor-studyo",
-  "version": "2.1.0",
+  "version": "3.0.0",
   "description": "Monitor Studio — Eye-comfort white dimming, clarity curve, hardware DDC/CI brightness & contrast control for Windows",
   "main": "main.js",
   "author": "Okan Erdağı (oerium)",

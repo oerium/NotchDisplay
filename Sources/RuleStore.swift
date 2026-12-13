@@ -25,6 +25,8 @@ struct MonitorRule: Identifiable, Codable, Hashable {
 
 struct MenuPreferences: Codable {
     var showDockIcon: Bool = true
+    var notchHubEnabled: Bool = true
+    var notchHUDEnabled: Bool = true
     var showBrightnessSlider: Bool = true
     var showBuiltInDisplay: Bool = true
     var showContrastSlider: Bool = true
@@ -35,7 +37,8 @@ struct MenuPreferences: Codable {
     var snapSliders: Bool = false
 
     enum CodingKeys: String, CodingKey {
-        case showDockIcon, showBrightnessSlider, showBuiltInDisplay,
+        case showDockIcon, notchHubEnabled, notchHUDEnabled,
+             showBrightnessSlider, showBuiltInDisplay,
              showContrastSlider, showVolumeSlider, showReferenceModePicker,
              showAudioChannelPicker, showPercentage, snapSliders
     }
@@ -45,6 +48,8 @@ struct MenuPreferences: Codable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         showDockIcon = try c.decodeIfPresent(Bool.self, forKey: .showDockIcon) ?? true
+        notchHubEnabled = try c.decodeIfPresent(Bool.self, forKey: .notchHubEnabled) ?? true
+        notchHUDEnabled = try c.decodeIfPresent(Bool.self, forKey: .notchHUDEnabled) ?? true
         showBrightnessSlider = try c.decodeIfPresent(Bool.self, forKey: .showBrightnessSlider) ?? true
         showBuiltInDisplay = try c.decodeIfPresent(Bool.self, forKey: .showBuiltInDisplay) ?? true
         showContrastSlider = try c.decodeIfPresent(Bool.self, forKey: .showContrastSlider) ?? true

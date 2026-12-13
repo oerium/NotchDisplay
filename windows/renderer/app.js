@@ -2,8 +2,14 @@ const I18N = {
   tr: {
     brand: 'Monitör Stüdyo',
     tabDisplays: 'Ekranlar',
-    tabEyeHealth: 'Göz Sağlığı İçin Uygun',
+    tabEyeHealth: 'Göz Sağlığı',
+    tabStudio: 'Stüdyo',
     tabSettings: 'Ayarlar',
+    pomodoroTitle: 'Odak & Pomodoro Sayacı (25 / 5 dk)',
+    pomodoroDesc: 'Uzun kurgu ve okuma seanslarında düzenli mola vererek göz yorgunluğunu azalt.',
+    start: 'Başlat',
+    pause: 'Duraklat',
+    reset: 'Sıfırla',
     connectedDisplays: 'Bağlı Ekranlar',
     refresh: 'Yenile',
     eyeHealthTitle: 'Göz Sağlığı İçin Uygun Mod',
@@ -41,8 +47,14 @@ const I18N = {
   en: {
     brand: 'Monitor Studio',
     tabDisplays: 'Displays',
-    tabEyeHealth: 'Eye Health Mode',
+    tabEyeHealth: 'Eye Health',
+    tabStudio: 'Studio',
     tabSettings: 'Settings',
+    pomodoroTitle: 'Focus & Pomodoro Timer (25 / 5 min)',
+    pomodoroDesc: 'Take structured breaks during long editing and reading sessions to reduce eye strain.',
+    start: 'Start',
+    pause: 'Pause',
+    reset: 'Reset',
     connectedDisplays: 'Connected Displays',
     refresh: 'Refresh',
     eyeHealthTitle: 'Eye Health Comfort Mode',
@@ -322,6 +334,47 @@ async function init() {
 
   document.getElementById('btnDownloadUpdate').addEventListener('click', () => {
     if (latestUrl) window.monitorStudyo.openExternal(latestUrl);
+  });
+
+  let pomoSeconds = 25 * 60;
+  let pomoBreak = false;
+  let pomoInterval = null;
+  const pomoDisplay = document.getElementById('pomodoroDisplay');
+  const btnPomoToggle = document.getElementById('btnPomoToggle');
+  const renderPomo = () => {
+    const m = String(Math.floor(pomoSeconds / 60)).padStart(2, '0');
+    const s = String(pomoSeconds % 60).padStart(2, '0');
+    pomoDisplay.textContent = `${m}:${s}`;
+  };
+  btnPomoToggle.addEventListener('click', () => {
+    if (pomoInterval) {
+      clearInterval(pomoInterval);
+      pomoInterval = null;
+      btnPomoToggle.textContent = t('start');
+    } else {
+      btnPomoToggle.textContent = t('pause');
+      pomoInterval = setInterval(() => {
+        if (pomoSeconds > 0) {
+          pomoSeconds -= 1;
+          renderPomo();
+        } else {
+          clearInterval(pomoInterval);
+          pomoInterval = null;
+          pomoBreak = !pomoBreak;
+          pomoSeconds = pomoBreak ? 5 * 60 : 25 * 60;
+          btnPomoToggle.textContent = t('start');
+          renderPomo();
+          window.monitorStudyo.testEyeRest();
+        }
+      }, 1000);
+    }
+  });
+  document.getElementById('btnPomoReset').addEventListener('click', () => {
+    if (pomoInterval) { clearInterval(pomoInterval); pomoInterval = null; }
+    pomoBreak = false;
+    pomoSeconds = 25 * 60;
+    btnPomoToggle.textContent = t('start');
+    renderPomo();
   });
 }
 

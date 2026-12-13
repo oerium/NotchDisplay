@@ -75,7 +75,8 @@ jobs:
             -framework Cocoa -framework SwiftUI -framework CoreGraphics \
             -framework ColorSync -framework CoreAudio -framework AudioToolbox -framework IOKit \
             Sources/DisplayEngine.swift Sources/BrightnessEngine.swift Sources/AudioEngine.swift \
-            Sources/OSDHUDWindow.swift Sources/MediaKeyEngine.swift Sources/RuleStore.swift Sources/AppUI.swift \
+            Sources/OSDHUDWindow.swift Sources/NotchHubWindow.swift Sources/MediaKeyEngine.swift \
+            Sources/RuleStore.swift Sources/AppUI.swift \
             -o "$APP/Contents/MacOS/MonitorStudyo"
 
           codesign --force --deep --sign - "$APP"

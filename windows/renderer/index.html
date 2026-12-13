@@ -29,7 +29,8 @@
 
       <nav class="tabs" id="tabNav">
         <button class="tab-btn active" data-tab="displays" data-i18n="tabDisplays">Ekranlar</button>
-        <button class="tab-btn" data-tab="eyeHealth" data-i18n="tabEyeHealth">Göz Sağlığı İçin Uygun</button>
+        <button class="tab-btn" data-tab="eyeHealth" data-i18n="tabEyeHealth">Göz Sağlığı</button>
+        <button class="tab-btn" data-tab="studio" data-i18n="tabStudio">Stüdyo</button>
         <button class="tab-btn" data-tab="settings" data-i18n="tabSettings">Ayarlar</button>
       </nav>
     </header>
@@ -59,7 +60,7 @@
         <div id="eyeHealthMonitors" class="stack"></div>
 
         <div class="glass-card">
-          <h3 data-i18n="smartRulesTitle">Akıllı İstisnalar & Göz Dinlendirme</h3>
+          <h3 data-i18n="smartRulesTitle">Akıllı İstisnalar &amp; Göz Dinlendirme</h3>
           <label class="toggle-row">
             <input type="checkbox" id="chkPauseCreative" />
             <span data-i18n="pauseCreativeLabel">After Effects ve Premiere Pro aktifken Beyaz Kısma'yı otomatik duraklat</span>
@@ -71,6 +72,18 @@
               <span data-i18n="eyeRestLabel">20-20-20 Göz Dinlendirme Hatırlatıcısı (her 20 dk'da 20 sn uzağa bak)</span>
             </label>
             <button class="btn-ghost" id="btnTestEyeRest" data-i18n="test">Test Et</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="tab-panel" id="panel-studio">
+        <div class="glass-card">
+          <h2 data-i18n="pomodoroTitle">Odak &amp; Pomodoro Sayacı (25 / 5 dk)</h2>
+          <p class="muted" data-i18n="pomodoroDesc">Uzun kurgu ve okuma seanslarında düzenli mola vererek göz yorgunluğunu azalt.</p>
+          <div style="font-size:40px;font-weight:700;font-variant-numeric:tabular-nums;margin:8px 0 14px;" id="pomodoroDisplay">25:00</div>
+          <div class="btn-row">
+            <button class="btn-primary" id="btnPomoToggle" data-i18n="start">Başlat</button>
+            <button class="btn-ghost" id="btnPomoReset" data-i18n="reset">Sıfırla</button>
           </div>
         </div>
       </section>
@@ -93,7 +106,7 @@
         </div>
 
         <div class="glass-card">
-          <h3 data-i18n="updatesTitle">Güncellemeler & Hakkında</h3>
+          <h3 data-i18n="updatesTitle">Güncellemeler &amp; Hakkında</h3>
           <p class="muted" id="aboutSummary"></p>
           <div class="btn-row">
             <button class="btn-ghost" id="btnCheckUpdates" data-i18n="checkUpdates">Güncellemeleri Kontrol Et</button>

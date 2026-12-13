@@ -1,18 +1,21 @@
 # Monitor Studio (Monitör Stüdyo)
 
-**Eye-comfort white dimming, hardware DDC/CI brightness & contrast control, and smart creative-app color protection for macOS and Windows.**
+**Dynamic Notch Hub (Shelf + Inline HUD + Pomodoro + Color Eyedropper), eye-comfort white dimming, hardware DDC/CI brightness & contrast control, and Adobe AE/Premiere auto-pause for macOS and Windows.**
 
 [Türkçe Dokümantasyon (README.tr.md)](README.tr.md)
 
-**Platform:** macOS (Apple Silicon, macOS 13+) & Windows (10 / 11 x64) | **Version:** `2.1.0` | **License:** MIT
+**Platform:** macOS (Apple Silicon, macOS 13+) & Windows (10 / 11 x64) | **Version:** `3.0.0` | **License:** MIT
 
 <p align="center">
-  <img src="docs/kurulum/demo-en.gif" alt="Monitor Studio Overview" width="760" />
+  <img src="docs/kurulum/demo-en.gif" alt="Monitor Studio v3.0 Overview" width="760" />
 </p>
 
-## Why Monitor Studio?
+## What's New in v3.0 — Dynamic Notch Hub + Studio Suite
 
-Bright white backgrounds fatigue your eyes long before dark UI panels do. Monitor Studio uses a **4-stage monotonic GPU LUT** to soften harsh whites while preserving dark areas and boosting text clarity via an S-curve — and automatically pauses itself whenever you switch to **Adobe After Effects** or **Adobe Premiere Pro** so your color grading stays 100% accurate.
+- **Dynamic Notch Hub (macOS)**: Hover over the top-center MacBook notch (or top-center pill on external displays) to smoothly expand an interactive control center inspired by open-source Dynamic Island workflows — with 3 live tabs (**Monitor & Eye**, **File Shelf**, **Studio Tools**) and pin support.
+- **Drag & Drop File Shelf**: Drag files to the top notch to hold them temporarily, then drag them straight into After Effects, Premiere Pro, Mail, or Finder.
+- **Inline Notch HUD**: Brightness (`F1/F2`), Volume (`F10–F12`), Mute, and 20-20-20 Eye Rest alerts animate cleanly inside the top-center notch pill.
+- **Studio Tools (macOS + Windows)**: Built-in **25/5 Pomodoro Focus Timer**, live Clock & Battery glance, and 1-click **Screen Color Eyedropper** (macOS `NSColorSampler` → instant `#HEX` copy).
 
 ## How to Use
 
@@ -20,28 +23,24 @@ Bright white backgrounds fatigue your eyes long before dark UI panels do. Monito
   <img src="docs/kurulum/usage-en.gif" alt="How to Use Monitor Studio" width="760" />
 </p>
 
-1. **Open Quick Control**: Click the Prism icon in your macOS Menu Bar / Dock or Windows System Tray.
-2. **Enable Eye Health Mode**: Open the **Eye Health Mode** tab and click **Apply Eye Health Mode** (or **Night / Reading** for darker screens), or fine-tune all 5 per-monitor sliders:
-   - **White Dimming** (`0–100%`): Softens harsh bright whites without washing out dark UI panels.
-   - **Overall Brightness Drop** (`0 to -50%`): Adds extra brightness reduction on top of hardware dimming.
-   - **Clarity (Sharpness)** (`0 to +100%`): Applies a gentle S-curve to keep dark text and icons crisp.
-   - **Threshold** (`45–90%`): Controls which luminance level white dimming starts at.
-   - **White Tint** (`Cool / Neutral / Warm`): Tints only bright whites toward a comfortable paper tone.
-3. **Automatic Creative-App Protection**: Leave **Auto-pause in After Effects & Premiere Pro** enabled — white dimming pauses instantly when either editor is frontmost and resumes automatically when you switch back.
-4. **Hardware Brightness & Automation**: Drag the DDC/CI sliders for external monitors, enable the optional **20-20-20 Eye Rest Reminder**, and on macOS configure automatic monitor-connect rules (Reference Mode + ICC + Audio output).
+1. **Hover the Top Notch (macOS) or Open Menu Bar / Dock / Windows Tray**: Access monitors, Eye Health presets, File Shelf, and Studio Tools in one gesture.
+2. **Activate Eye Health Mode**: Choose **Eye Health** or **Night / Reading** in one click, or fine-tune all 5 per-monitor sliders (**White Dimming**, **Overall Brightness Drop**, **Clarity S-Curve**, **Threshold**, **White Tint**).
+3. **Drag Files onto the Notch Shelf**: Drop any files onto the top notch while editing and drag them back out into Premiere Pro, After Effects, or Finder anytime.
+4. **Automatic Creative-App Protection**: **After Effects** and **Premiere Pro** automatically pause white dimming for 100% accurate color grading, then resume seamlessly in every other app.
 
 ## Key Features
 
 | Feature | macOS (Native Swift/SwiftUI) | Windows (Electron + Win32 Native) |
 | :--- | :---: | :---: |
+| **Dynamic Notch Hub** (Hover/Drag Expand + Inline HUD + Pin) | Yes | — |
+| **Drag & Drop File Shelf** (Temporary File Holding Area) | Yes | — |
+| **Studio Tools** (25/5 Pomodoro Focus Timer + 1-Click `#HEX` Eyedropper) | Yes | Pomodoro |
 | **Eye Health Mode** (4-stage GPU LUT: White Dimming, Clarity, Overall Dim, Threshold, Tint) | Yes | Yes |
-| **6 Presets** (`Eye Health`, `Night / Reading`, `Crisp White`, `Soft Paper`, `Studio`, `Custom`) | Yes | Yes |
 | **Hardware DDC/CI Brightness & Contrast** for external monitors | Yes (`IOAVService`) | Yes (`dxva2.dll`) |
 | **Auto-Pause in Adobe After Effects & Premiere Pro** | Yes | Yes |
-| **20-20-20 Eye Rest Reminder** | Yes (Non-activating HUD) | Yes (System Notification) |
+| **20-20-20 Eye Rest Reminder** | Yes (Notch HUD) | Yes (System Notification) |
 | **Auto Reference Mode & Safe RGB ColorSync ICC Guard** | Yes | — |
 | **CoreAudio + DDC Volume Control & Media Keys (F1/F2, F10–F12)** | Yes | — |
-| **Menu Bar + Dock / System Tray Access** | Yes | Yes |
 | **100% Local & Offline (Zero Telemetry)** | Yes | Yes |
 
 ## Installation
@@ -52,7 +51,7 @@ Bright white backgrounds fatigue your eyes long before dark UI panels do. Monito
   <img src="docs/kurulum/macos-install.svg" alt="macOS Installation" width="760" />
 </p>
 
-1. Download **`MonitorStudyo-v2.1.0-macOS.dmg`** (or `.zip`) from the **Releases** section of this repository.
+1. Download **`MonitorStudyo-v3.0.0-macOS.dmg`** (or `.zip`) from the **Releases** section of this repository.
 2. Drag **`Monitör Stüdyo.app`** into `/Applications`.
 3. On first launch, if macOS asks for confirmation, open **System Settings → Privacy & Security** and click **Open Anyway**.
 4. *(Optional, for F1/F2 & F10–F12 media keys)* Open **System Settings → Privacy & Security → Accessibility** and add `/Applications/Monitör Stüdyo.app`.
@@ -63,7 +62,7 @@ Bright white backgrounds fatigue your eyes long before dark UI panels do. Monito
   <img src="docs/kurulum/windows-install.svg" alt="Windows Installation" width="760" />
 </p>
 
-1. Download either **`MonitorStudyo-Setup-v2.1.0.exe`** (installer) or **`MonitorStudyo-Portable-v2.1.0.exe`** (no installation required) from the **Releases** section of this repository.
+1. Download either **`MonitorStudyo-Setup-v3.0.0.exe`** (installer) or **`MonitorStudyo-Portable-v3.0.0.exe`** (no installation required) from the **Releases** section of this repository.
 2. If Windows SmartScreen prompts on first run, click **More info → Run anyway**.
 3. Monitor Studio runs quietly in your System Tray and restores linear gamma automatically when you quit.
 
@@ -76,10 +75,7 @@ Bright white backgrounds fatigue your eyes long before dark UI panels do. Monito
 
 ### Windows
 ```powershell
-# 1. Compile native Win32 DDC/CI + Gamma helper
 & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /optimize+ /target:exe /out:windows\native\MonitorStudyoHelper.exe windows\native\MonitorStudyoHelper.cs
-
-# 2. Build Setup.exe and Portable.exe
 cd windows
 npm install
 npm run build:win
