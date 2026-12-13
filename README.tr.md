@@ -7,12 +7,28 @@
 **Platform:** macOS (Apple Silicon, macOS 13+) ve Windows (10 / 11 x64) | **Sürüm:** `2.1.0` | **Lisans:** MIT
 
 <p align="center">
-  <img src="docs/kurulum/demo.gif" alt="Monitör Stüdyo Tanıtım" width="760" />
+  <img src="docs/kurulum/demo-tr.gif" alt="Monitör Stüdyo Tanıtım" width="760" />
 </p>
 
 ## Neden Monitör Stüdyo?
 
 Parlak beyaz sayfalar koyu arayüzlerden çok önce gözleri yorar. Monitör Stüdyo, **4 aşamalı monotonik GPU LUT** kullanarak koyu alanlara dokunmadan yalnızca göz alan beyazları yumuşatır, S-eğrisiyle metin ve kenar netliğini artırır ve **Adobe After Effects** veya **Adobe Premiere Pro** öne geldiğinde renk doğruluğu için otomatik olarak duraklatılır.
+
+## Nasıl Kullanılır?
+
+<p align="center">
+  <img src="docs/kurulum/usage-tr.gif" alt="Monitör Stüdyo Nasıl Kullanılır" width="760" />
+</p>
+
+1. **Hızlı Kontrolü Aç**: macOS Menü Çubuğu / Dock veya Windows Sistem Tepsisi'ndeki prizma simgesine tıkla.
+2. **Göz Sağlığı Modunu Aç**: **Göz Sağlığı İçin Uygun** sekmesinden tek tıkla **Göz Sağlığı Modu Uygula** (veya daha koyu ekran için **Gece / Okuma**) seç ya da her ekran için 5 kaydırıcıyı özelleştir:
+   - **Beyaz Kısma** (`%0–%100`): Koyu alanlara dokunmadan yalnızca göz alan parlak beyazları yumuşatır.
+   - **Parlaklık Düşüşü** (`%0` – `-%50`): Donanım parlaklığına ek olarak genel ekran parlaklığını aşağı çeker.
+   - **Netlik (Keskinlik)** (`%0` – `+%100`): Yumuşak S-eğrisiyle metin ve kenarları daha keskin tutar.
+   - **Kısma Eşiği** (`%45–%90`): Beyaz kısmanın hangi parlaklık seviyesinden itibaren devreye gireceğini belirler.
+   - **Beyaz Tonu** (`Serin / Nötr / Sıcak`): Yalnızca parlak beyazları kağıt sıcaklığına dengeler.
+3. **Kurgu Uygulamalarında Otomatik Koruma**: **After Effects ve Premiere Pro aktifken otomatik duraklat** seçeneği varsayılan olarak açıktır; bu iki uygulamaya geçtiğinde beyaz kısma anında durur, diğer tüm uygulamalara dönünce otomatik devam eder.
+4. **Donanım Parlaklığı ve Otomasyon**: Harici monitörlerde DDC/CI parlaklık/kontrast kaydırıcılarını kullan, isteğe bağlı **20-20-20 Göz Dinlendirme Hatırlatıcısı**nı aç ve macOS'ta monitör bağlandığında otomatik referans modu + ses çıkışı kuralları tanımla.
 
 ## Öne Çıkan Özellikler
 
@@ -33,7 +49,7 @@ Parlak beyaz sayfalar koyu arayüzlerden çok önce gözleri yorar. Monitör St�
 ### macOS (Apple Silicon / macOS 13+)
 
 <p align="center">
-  <img src="docs/kurulum/macos-install.svg" alt="macOS Kurulumu" width="760" />
+  <img src="docs/kurulum/macos-install-tr.svg" alt="macOS Kurulumu" width="760" />
 </p>
 
 1. Bu deponun **Releases** bölümünden **`MonitorStudyo-v2.1.0-macOS.dmg`** (veya `.zip`) dosyasını indirin.
@@ -44,7 +60,7 @@ Parlak beyaz sayfalar koyu arayüzlerden çok önce gözleri yorar. Monitör St�
 ### Windows (Windows 10 / 11 x64)
 
 <p align="center">
-  <img src="docs/kurulum/windows-install.svg" alt="Windows Kurulumu" width="760" />
+  <img src="docs/kurulum/windows-install-tr.svg" alt="Windows Kurulumu" width="760" />
 </p>
 
 1. Bu deponun **Releases** bölümünden **`MonitorStudyo-Setup-v2.1.0.exe`** (kurulumlu) veya **`MonitorStudyo-Portable-v2.1.0.exe`** (kurulumsuz taşınabilir) dosyasını indirin.

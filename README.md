@@ -7,12 +7,28 @@
 **Platform:** macOS (Apple Silicon, macOS 13+) & Windows (10 / 11 x64) | **Version:** `2.1.0` | **License:** MIT
 
 <p align="center">
-  <img src="docs/kurulum/demo.gif" alt="Monitor Studio Demo" width="760" />
+  <img src="docs/kurulum/demo-en.gif" alt="Monitor Studio Overview" width="760" />
 </p>
 
 ## Why Monitor Studio?
 
 Bright white backgrounds fatigue your eyes long before dark UI panels do. Monitor Studio uses a **4-stage monotonic GPU LUT** to soften harsh whites while preserving dark areas and boosting text clarity via an S-curve — and automatically pauses itself whenever you switch to **Adobe After Effects** or **Adobe Premiere Pro** so your color grading stays 100% accurate.
+
+## How to Use
+
+<p align="center">
+  <img src="docs/kurulum/usage-en.gif" alt="How to Use Monitor Studio" width="760" />
+</p>
+
+1. **Open Quick Control**: Click the Prism icon in your macOS Menu Bar / Dock or Windows System Tray.
+2. **Enable Eye Health Mode**: Open the **Eye Health Mode** tab and click **Apply Eye Health Mode** (or **Night / Reading** for darker screens), or fine-tune all 5 per-monitor sliders:
+   - **White Dimming** (`0–100%`): Softens harsh bright whites without washing out dark UI panels.
+   - **Overall Brightness Drop** (`0 to -50%`): Adds extra brightness reduction on top of hardware dimming.
+   - **Clarity (Sharpness)** (`0 to +100%`): Applies a gentle S-curve to keep dark text and icons crisp.
+   - **Threshold** (`45–90%`): Controls which luminance level white dimming starts at.
+   - **White Tint** (`Cool / Neutral / Warm`): Tints only bright whites toward a comfortable paper tone.
+3. **Automatic Creative-App Protection**: Leave **Auto-pause in After Effects & Premiere Pro** enabled — white dimming pauses instantly when either editor is frontmost and resumes automatically when you switch back.
+4. **Hardware Brightness & Automation**: Drag the DDC/CI sliders for external monitors, enable the optional **20-20-20 Eye Rest Reminder**, and on macOS configure automatic monitor-connect rules (Reference Mode + ICC + Audio output).
 
 ## Key Features
 
