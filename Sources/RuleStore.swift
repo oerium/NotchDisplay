@@ -1122,6 +1122,10 @@ final class DisplayAutomationManager: ObservableObject {
                 uniqueKey: old.uniqueKey,
                 name: old.name,
                 isBuiltIn: old.isBuiltIn,
+                isMain: old.isMain,
+                isMirrored: old.isMirrored,
+                originX: old.originX,
+                originY: old.originY,
                 logicalWidth: old.logicalWidth,
                 logicalHeight: old.logicalHeight,
                 pixelWidth: old.pixelWidth,
@@ -1153,6 +1157,10 @@ final class DisplayAutomationManager: ObservableObject {
                 uniqueKey: old.uniqueKey,
                 name: old.name,
                 isBuiltIn: old.isBuiltIn,
+                isMain: old.isMain,
+                isMirrored: old.isMirrored,
+                originX: old.originX,
+                originY: old.originY,
                 logicalWidth: old.logicalWidth,
                 logicalHeight: old.logicalHeight,
                 pixelWidth: old.pixelWidth,
@@ -1183,6 +1191,10 @@ final class DisplayAutomationManager: ObservableObject {
                 uniqueKey: old.uniqueKey,
                 name: old.name,
                 isBuiltIn: old.isBuiltIn,
+                isMain: old.isMain,
+                isMirrored: old.isMirrored,
+                originX: old.originX,
+                originY: old.originY,
                 logicalWidth: old.logicalWidth,
                 logicalHeight: old.logicalHeight,
                 pixelWidth: old.pixelWidth,
@@ -1199,6 +1211,51 @@ final class DisplayAutomationManager: ObservableObject {
             )
         }
         appendLog(t("Ekran döndürme → \(display.name): \(degrees)° \(ok ? "uygulandı" : "uygulanamadı").", "Display rotation → \(display.name): \(degrees)° \(ok ? "applied" : "failed")."))
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            self?.refreshHardwareState()
+        }
+    }
+
+    func arrangeDisplay(_ display: DisplayInfo, relativeTo anchor: DisplayInfo, side: DisplayArrangementSide) {
+        let ok = DisplayEngine.shared.arrangeDisplay(display.id, relativeTo: anchor.id, side: side)
+        appendLog(t(
+            "Ekran yerleşimi → \(display.name), \(anchor.name) ekranının \(side.label(lang)) tarafına \(ok ? "taşındı" : "taşınamadı").",
+            "Display arrangement → \(display.name) moved to \(side.label(lang)) of \(anchor.name) \(ok ? "successfully" : "failed")."
+        ))
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+            self?.refreshHardwareState()
+        }
+    }
+
+    func applyDisplayOrigins(_ origins: [CGDirectDisplayID: CGPoint]) {
+        let ok = DisplayEngine.shared.setDisplayOrigins(origins)
+        appendLog(t(
+            "Ekran yerleşimi \(ok ? "güncellendi" : "güncellenemedi").",
+            "Display arrangement \(ok ? "updated" : "failed")."
+        ))
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+            self?.refreshHardwareState()
+        }
+    }
+
+    func setMainDisplay(_ display: DisplayInfo) {
+        let ok = DisplayEngine.shared.setMainDisplay(display.id, allDisplays: displays)
+        appendLog(t(
+            "Ana ekran → \(display.name) \(ok ? "ayarlandı" : "ayarlanamadı").",
+            "Main display → \(display.name) \(ok ? "set" : "failed")."
+        ))
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+            self?.refreshHardwareState()
+        }
+    }
+
+    func toggleMirroring(target: DisplayInfo, source: DisplayInfo) {
+        let nextEnabled = !target.isMirrored
+        let ok = DisplayEngine.shared.setMirroring(enabled: nextEnabled, targetID: target.id, sourceID: source.id)
+        appendLog(t(
+            "Ekran yansıtma → \(nextEnabled ? "Açıldı" : "Genişletilmiş moda geçildi") (\(ok ? "tamam" : "başarısız")).",
+            "Display mirroring → \(nextEnabled ? "Enabled" : "Switched to extended") (\(ok ? "ok" : "failed"))."
+        ))
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
             self?.refreshHardwareState()
         }

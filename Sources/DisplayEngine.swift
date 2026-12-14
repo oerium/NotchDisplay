@@ -5,11 +5,42 @@ import Foundation
 
 // MARK: - Data Models
 
+enum DisplayArrangementSide: String, CaseIterable, Identifiable {
+    case left
+    case right
+    case top
+    case bottom
+
+    var id: String { rawValue }
+
+    func label(_ lang: AppLanguage) -> String {
+        switch self {
+        case .left: return lang.t("Sol", "Left")
+        case .right: return lang.t("Sağ", "Right")
+        case .top: return lang.t("Üst", "Top")
+        case .bottom: return lang.t("Alt", "Bottom")
+        }
+    }
+
+    var iconName: String {
+        switch self {
+        case .left: return "arrow.left.to.line"
+        case .right: return "arrow.right.to.line"
+        case .top: return "arrow.up.to.line"
+        case .bottom: return "arrow.down.to.line"
+        }
+    }
+}
+
 struct DisplayInfo: Identifiable, Hashable {
     let id: CGDirectDisplayID
     let uniqueKey: String
     let name: String
     let isBuiltIn: Bool
+    let isMain: Bool
+    let isMirrored: Bool
+    let originX: Int
+    let originY: Int
     let logicalWidth: Int
     let logicalHeight: Int
     let pixelWidth: Int
@@ -508,12 +539,19 @@ final class DisplayEngine {
             let rawRot = MonitorPanelBridge.shared.orientation(mpDisplay: mpObj) ?? Int(CGDisplayRotation(id).rounded())
             let normRot = ((rawRot % 360) + 360) % 360
             let canRot = MonitorPanelBridge.shared.canChangeOrientation(mpDisplay: mpObj)
+            let bounds = CGDisplayBounds(id)
+            let isMain = CGDisplayIsMain(id) != 0
+            let isMirrored = CGDisplayIsInMirrorSet(id) != 0
 
             return DisplayInfo(
                 id: id,
                 uniqueKey: uniqueKey,
                 name: screenName,
                 isBuiltIn: isBuiltIn,
+                isMain: isMain,
+                isMirrored: isMirrored,
+                originX: Int(bounds.origin.x.rounded()),
+                originY: Int(bounds.origin.y.rounded()),
                 logicalWidth: logicalW,
                 logicalHeight: logicalH,
                 pixelWidth: pixelW,
@@ -586,6 +624,76 @@ final class DisplayEngine {
     @discardableResult
     func setRotation(_ degrees: Int, for displayID: CGDirectDisplayID) -> Bool {
         return MonitorPanelBridge.shared.setOrientation(degrees, for: displayID)
+    }
+
+    @discardableResult
+    func setDisplayOrigins(_ origins: [CGDirectDisplayID: CGPoint]) -> Bool {
+        guard !origins.isEmpty else { return false }
+        var configRef: CGDisplayConfigRef?
+        guard CGBeginDisplayConfiguration(&configRef) == .success, let cfg = configRef else {
+            return false
+        }
+        for (dispID, pt) in origins {
+            let status = CGConfigureDisplayOrigin(cfg, dispID, Int32(pt.x.rounded()), Int32(pt.y.rounded()))
+            if status != .success {
+                CGCancelDisplayConfiguration(cfg)
+                return false
+            }
+        }
+        return CGCompleteDisplayConfiguration(cfg, .permanently) == .success
+    }
+
+    @discardableResult
+    func arrangeDisplay(_ targetID: CGDirectDisplayID, relativeTo anchorID: CGDirectDisplayID, side: DisplayArrangementSide) -> Bool {
+        guard targetID != anchorID else { return false }
+        let anchorBounds = CGDisplayBounds(anchorID)
+        let targetBounds = CGDisplayBounds(targetID)
+        let newX: CGFloat
+        let newY: CGFloat
+        switch side {
+        case .left:
+            newX = anchorBounds.minX - targetBounds.width
+            newY = anchorBounds.minY + (anchorBounds.height - targetBounds.height) / 2.0
+        case .right:
+            newX = anchorBounds.maxX
+            newY = anchorBounds.minY + (anchorBounds.height - targetBounds.height) / 2.0
+        case .top:
+            newX = anchorBounds.minX + (anchorBounds.width - targetBounds.width) / 2.0
+            newY = anchorBounds.minY - targetBounds.height
+        case .bottom:
+            newX = anchorBounds.minX + (anchorBounds.width - targetBounds.width) / 2.0
+            newY = anchorBounds.maxY
+        }
+        return setDisplayOrigins([targetID: CGPoint(x: newX, y: newY)])
+    }
+
+    @discardableResult
+    func setMainDisplay(_ targetID: CGDirectDisplayID, allDisplays: [DisplayInfo]) -> Bool {
+        let targetBounds = CGDisplayBounds(targetID)
+        let dx = -targetBounds.origin.x
+        let dy = -targetBounds.origin.y
+        var origins: [CGDirectDisplayID: CGPoint] = [:]
+        for d in allDisplays {
+            let b = CGDisplayBounds(d.id)
+            origins[d.id] = CGPoint(x: b.origin.x + dx, y: b.origin.y + dy)
+        }
+        origins[targetID] = .zero
+        return setDisplayOrigins(origins)
+    }
+
+    @discardableResult
+    func setMirroring(enabled: Bool, targetID: CGDirectDisplayID, sourceID: CGDirectDisplayID) -> Bool {
+        guard targetID != sourceID else { return false }
+        var configRef: CGDisplayConfigRef?
+        guard CGBeginDisplayConfiguration(&configRef) == .success, let cfg = configRef else {
+            return false
+        }
+        let status = CGConfigureDisplayMirrorOfDisplay(cfg, targetID, enabled ? sourceID : kCGNullDirectDisplay)
+        if status != .success {
+            CGCancelDisplayConfiguration(cfg)
+            return false
+        }
+        return CGCompleteDisplayConfiguration(cfg, .permanently) == .success
     }
 
     @discardableResult

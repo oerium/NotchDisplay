@@ -1627,6 +1627,61 @@ struct GlassDisplayCard: View {
                     .help(lang.t("Ekranı döndür (0° / 90° / 180° / 270°)", "Rotate display (0° / 90° / 180° / 270°)"))
                 }
 
+                if manager.displays.count > 1,
+                   let anchor = manager.displays.first(where: { $0.id != display.id }) {
+                    Menu {
+                        Text(lang.t("Ekran Yerleşimi", "Display Arrangement"))
+                        Divider()
+                        ForEach(DisplayArrangementSide.allCases) { side in
+                            Button {
+                                manager.arrangeDisplay(display, relativeTo: anchor, side: side)
+                            } label: {
+                                Label(
+                                    lang.t("\(side.label(lang)) Tarafa Al", "Place on \(side.label(lang))"),
+                                    systemImage: side.iconName
+                                )
+                            }
+                        }
+                        Divider()
+                        if !display.isMain {
+                            Button {
+                                manager.setMainDisplay(display)
+                            } label: {
+                                Label(lang.t("Ana Ekran Yap", "Set as Main Display"), systemImage: "star.fill")
+                            }
+                        }
+                        Button {
+                            manager.toggleMirroring(target: display, source: anchor)
+                        } label: {
+                            Label(
+                                display.isMirrored
+                                    ? lang.t("Genişletilmiş Moda Geç", "Switch to Extended")
+                                    : lang.t("Ekranları Yansıt", "Mirror Displays"),
+                                systemImage: display.isMirrored ? "rectangle.split.2x1" : "rectangle.on.rectangle"
+                            )
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "rectangle.split.2x1")
+                                .font(.system(size: 10, weight: .medium))
+                                .foregroundColor(display.isMain ? accent : .secondary)
+                            Text(lang.t("Yerleşim", "Arrange"))
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundColor(.primary.opacity(0.88))
+                            Image(systemName: "chevron.up.chevron.down")
+                                .font(.system(size: 7.5))
+                                .foregroundColor(.secondary)
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(Capsule().fill(Color.primary.opacity(0.07)))
+                        .overlay(Capsule().strokeBorder(Color.white.opacity(0.15), lineWidth: 0.65))
+                    }
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
+                    .help(lang.t("Monitörün konumunu, ana ekranı veya yansıtmayı değiştir", "Change monitor position, main display, or mirroring"))
+                }
+
                 Spacer()
             }
 
@@ -2816,6 +2871,188 @@ struct MenuSettingsTab: View {
 
 // MARK: - Tab 4: Ekranlar
 
+struct DisplayArrangementCard: View {
+    @ObservedObject var manager: DisplayAutomationManager
+    @State private var selectedDisplayID: CGDirectDisplayID? = nil
+    @State private var dragDisplayID: CGDirectDisplayID? = nil
+    @State private var dragOffset: CGSize = .zero
+
+    private var activeDisplay: DisplayInfo? {
+        if let id = selectedDisplayID, let found = manager.displays.first(where: { $0.id == id }) {
+            return found
+        }
+        return manager.displays.first(where: { !$0.isBuiltIn }) ?? manager.displays.first
+    }
+
+    var body: some View {
+        let lang = manager.lang
+        let accent = manager.config.accentTheme.swiftUIColor
+        let displays = manager.displays
+
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label(lang.t("Ekran Yerleşimi (Sürükle & Hizala)", "Display Arrangement (Drag & Align)"), systemImage: "rectangle.split.2x1")
+                    .font(.subheadline.bold())
+                Spacer()
+                if displays.count > 1, let sel = activeDisplay {
+                    Text(lang.t("Seçili: \(lang.localizeSystemName(sel.name))", "Selected: \(lang.localizeSystemName(sel.name))"))
+                        .font(.caption)
+                        .foregroundColor(accent)
+                }
+            }
+
+            // Etkileşimli Görsel Kanvas
+            GeometryReader { geo in
+                let canvasW = geo.size.width
+                let canvasH = geo.size.height
+
+                let rects: [(DisplayInfo, CGRect)] = displays.map { d in
+                    (d, CGRect(x: CGFloat(d.originX), y: CGFloat(d.originY), width: CGFloat(max(d.logicalWidth, 640)), height: CGFloat(max(d.logicalHeight, 400))))
+                }
+                let unionRect = rects.reduce(CGRect.null) { $0.union($1.1) }
+                let safeW = max(unionRect.width, 1)
+                let safeH = max(unionRect.height, 1)
+                let scale = min((canvasW - 44) / safeW, (canvasH - 36) / safeH)
+                let offsetX = (canvasW - safeW * scale) / 2.0 - unionRect.minX * scale
+                let offsetY = (canvasH - safeH * scale) / 2.0 - unionRect.minY * scale
+
+                ZStack(alignment: .topLeading) {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(Color.primary.opacity(0.04))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.7)
+                        )
+
+                    ForEach(rects, id: \.0.id) { pair in
+                        let disp = pair.0
+                        let r = pair.1
+                        let isSelected = activeDisplay?.id == disp.id
+                        let isDragging = dragDisplayID == disp.id
+                        let x = r.minX * scale + offsetX + (isDragging ? dragOffset.width : 0)
+                        let y = r.minY * scale + offsetY + (isDragging ? dragOffset.height : 0)
+                        let w = max(r.width * scale, 56)
+                        let h = max(r.height * scale, 38)
+
+                        ZStack(alignment: .top) {
+                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                .fill(isSelected ? accent.opacity(0.24) : Color.primary.opacity(0.10))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                        .strokeBorder(isSelected ? accent : Color.primary.opacity(0.28), lineWidth: isSelected ? 1.8 : 1.0)
+                                )
+
+                            if disp.isMain {
+                                Rectangle()
+                                    .fill(accent.opacity(0.85))
+                                    .frame(height: 5)
+                                    .clipShape(RoundedRectangle(cornerRadius: 2))
+                                    .padding(.horizontal, 4)
+                                    .padding(.top, 3)
+                            }
+
+                            VStack(spacing: 2) {
+                                Spacer(minLength: 8)
+                                Text(lang.localizeSystemName(disp.name))
+                                    .font(.system(size: 9.5, weight: .semibold))
+                                    .lineLimit(1)
+                                    .padding(.horizontal, 4)
+                                Text("\(disp.logicalWidth)×\(disp.logicalHeight) • \(disp.rotationDegrees)°")
+                                    .font(.system(size: 8).monospacedDigit())
+                                    .foregroundColor(.secondary)
+                                Spacer(minLength: 4)
+                            }
+                        }
+                        .frame(width: w, height: h)
+                        .offset(x: x, y: y)
+                        .zIndex(isDragging ? 10 : (isSelected ? 5 : 1))
+                        .onTapGesture {
+                            selectedDisplayID = disp.id
+                        }
+                        .gesture(
+                            DragGesture()
+                                .onChanged { value in
+                                    guard displays.count > 1 else { return }
+                                    selectedDisplayID = disp.id
+                                    dragDisplayID = disp.id
+                                    dragOffset = value.translation
+                                }
+                                .onEnded { value in
+                                    guard displays.count > 1 else { return }
+                                    let dx = value.translation.width / max(scale, 0.01)
+                                    let dy = value.translation.height / max(scale, 0.01)
+                                    let proposedX = CGFloat(disp.originX) + dx
+                                    let proposedY = CGFloat(disp.originY) + dy
+                                    dragDisplayID = nil
+                                    dragOffset = .zero
+                                    if let anchor = displays.first(where: { $0.id != disp.id }) {
+                                        // En yakın kenara yapıştırarak temiz yerleşim sağla
+                                        let anchorCenterX = CGFloat(anchor.originX) + CGFloat(anchor.logicalWidth) / 2.0
+                                        let anchorCenterY = CGFloat(anchor.originY) + CGFloat(anchor.logicalHeight) / 2.0
+                                        let targetCenterX = proposedX + CGFloat(disp.logicalWidth) / 2.0
+                                        let targetCenterY = proposedY + CGFloat(disp.logicalHeight) / 2.0
+                                        let relX = targetCenterX - anchorCenterX
+                                        let relY = targetCenterY - anchorCenterY
+                                        let snapped: CGPoint
+                                        if abs(relX) >= abs(relY) {
+                                            let sx = relX < 0 ? CGFloat(anchor.originX - disp.logicalWidth) : CGFloat(anchor.originX + anchor.logicalWidth)
+                                            snapped = CGPoint(x: sx, y: proposedY)
+                                        } else {
+                                            let sy = relY < 0 ? CGFloat(anchor.originY - disp.logicalHeight) : CGFloat(anchor.originY + anchor.logicalHeight)
+                                            snapped = CGPoint(x: proposedX, y: sy)
+                                        }
+                                        manager.applyDisplayOrigins([disp.id: snapped])
+                                    }
+                                }
+                        )
+                    }
+                }
+            }
+            .frame(height: 156)
+
+            if displays.count > 1, let sel = activeDisplay, let anchor = displays.first(where: { $0.id != sel.id }) {
+                HStack(spacing: 6) {
+                    Text(lang.t("Hızlı Konum:", "Quick Align:"))
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+
+                    ForEach(DisplayArrangementSide.allCases) { side in
+                        Button {
+                            manager.arrangeDisplay(sel, relativeTo: anchor, side: side)
+                        } label: {
+                            Label(side.label(lang), systemImage: side.iconName)
+                                .font(.caption)
+                        }
+                    }
+
+                    Spacer()
+
+                    if !sel.isMain {
+                        Button(lang.t("Ana Ekran Yap", "Set as Main")) {
+                            manager.setMainDisplay(sel)
+                        }
+                        .font(.caption)
+                    }
+
+                    Button(sel.isMirrored ? lang.t("Genişlet", "Extend") : lang.t("Yansıt", "Mirror")) {
+                        manager.toggleMirroring(target: sel, source: anchor)
+                    }
+                    .font(.caption)
+                }
+            } else {
+                Text(lang.t(
+                    "İkinci bir monitör bağlandığında ekranları yukarıdaki alanda sürükleyerek veya Sol/Sağ/Üst/Alt düğmeleriyle hizalayabilirsin.",
+                    "Connect a second monitor to drag displays above or align them with Left/Right/Top/Bottom buttons."
+                ))
+                .font(.caption)
+                .foregroundColor(.secondary)
+            }
+        }
+        .padding(14)
+        .glassCard(cornerRadius: 14)
+    }
+}
+
 struct DisplaysSettingsTab: View {
     @ObservedObject var manager: DisplayAutomationManager
 
@@ -2836,6 +3073,8 @@ struct DisplaysSettingsTab: View {
                         manager.refreshHardwareState()
                     }
                 }
+
+                DisplayArrangementCard(manager: manager)
 
                 ForEach(manager.displays) { display in
                     let mode = manager.controlModes[display.id] ?? (display.isBuiltIn ? .appleNative : .softwareGamma)
