@@ -86,18 +86,119 @@ namespace NotchDisplayHelper
         [DllImport("user32.dll")]
         static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
 
+        const int ENUM_CURRENT_SETTINGS = -1;
+        const int CDS_UPDATEREGISTRY = 0x00000001;
+        const int CDS_SET_PRIMARY = 0x00000010;
+        const int CDS_NORESET = 0x10000000;
+        const int DISP_CHANGE_SUCCESSFUL = 0;
+        const int DM_POSITION = 0x00000020;
+        const int DM_DISPLAYORIENTATION = 0x00000080;
+        const int DM_PELSWIDTH = 0x00080000;
+        const int DM_PELSHEIGHT = 0x00100000;
+        const int DM_DISPLAYFREQUENCY = 0x00400000;
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Ansi)]
+        struct DEVMODE
+        {
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
+            public string dmDeviceName;
+            public ushort dmSpecVersion;
+            public ushort dmDriverVersion;
+            public ushort dmSize;
+            public ushort dmDriverExtra;
+            public int dmFields;
+            public int dmPositionX;
+            public int dmPositionY;
+            public int dmDisplayOrientation;
+            public int dmDisplayFixedOutput;
+            public short dmColor;
+            public short dmDuplex;
+            public short dmYResolution;
+            public short dmTTOption;
+            public short dmCollate;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
+            public string dmFormName;
+            public ushort dmLogPixels;
+            public int dmBitsPerPel;
+            public int dmPelsWidth;
+            public int dmPelsHeight;
+            public int dmDisplayFlags;
+            public int dmDisplayFrequency;
+            public int dmICMMethod;
+            public int dmICMIntent;
+            public int dmMediaType;
+            public int dmDitherType;
+            public int dmReserved1;
+            public int dmReserved2;
+            public int dmPanningWidth;
+            public int dmPanningHeight;
+        }
+
+        [DllImport("user32.dll", CharSet = CharSet.Ansi)]
+        static extern bool EnumDisplaySettingsEx(string lpszDeviceName, int iModeNum, ref DEVMODE lpDevMode, uint dwFlags);
+
+        [DllImport("user32.dll", CharSet = CharSet.Ansi)]
+        static extern int ChangeDisplaySettingsEx(string lpszDeviceName, ref DEVMODE lpDevMode, IntPtr hwnd, uint dwflags, IntPtr lParam);
+
+        [DllImport("user32.dll", CharSet = CharSet.Ansi)]
+        static extern int ChangeDisplaySettingsEx(string lpszDeviceName, IntPtr lpDevMode, IntPtr hwnd, uint dwflags, IntPtr lParam);
+
         class DisplayEntry
         {
             public int Index;
             public IntPtr HMonitor;
             public string DeviceName;
             public string FriendlyName;
+            public int OriginX;
+            public int OriginY;
             public int Width;
             public int Height;
+            public int RefreshRateHz;
+            public List<int> AvailableRefreshRates;
+            public int RotationDegrees;
             public bool IsPrimary;
             public bool SupportsDDC;
             public int Brightness;
             public int Contrast;
+        }
+
+        static int OrientationToDegrees(int dmOrientation)
+        {
+            switch (dmOrientation)
+            {
+                case 1: return 90;
+                case 2: return 180;
+                case 3: return 270;
+                default: return 0;
+            }
+        }
+
+        static int DegreesToOrientation(int deg)
+        {
+            switch (deg)
+            {
+                case 90: return 1;
+                case 180: return 2;
+                case 270: return 3;
+                default: return 0;
+            }
+        }
+
+        static List<int> QueryRefreshRates(string deviceName, int curW, int curH, int curHz)
+        {
+            var set = new SortedSet<int>();
+            if (curHz > 0) set.Add(curHz);
+            var dm = new DEVMODE();
+            dm.dmSize = (ushort)Marshal.SizeOf(typeof(DEVMODE));
+            int modeIdx = 0;
+            while (EnumDisplaySettingsEx(deviceName, modeIdx++, ref dm, 0))
+            {
+                if (dm.dmPelsWidth == curW && dm.dmPelsHeight == curH && dm.dmDisplayFrequency > 0)
+                {
+                    set.Add(dm.dmDisplayFrequency);
+                }
+            }
+            return new List<int>(set);
         }
 
         static List<DisplayEntry> EnumerateDisplays(bool queryDDC)
@@ -116,13 +217,29 @@ namespace NotchDisplayHelper
                         HMonitor = hMon,
                         DeviceName = mi.szDevice,
                         FriendlyName = "Display " + idx,
+                        OriginX = rect.left,
+                        OriginY = rect.top,
                         Width = rect.right - rect.left,
                         Height = rect.bottom - rect.top,
+                        RefreshRateHz = 60,
+                        AvailableRefreshRates = new List<int>(),
+                        RotationDegrees = 0,
                         IsPrimary = (mi.dwFlags & 1) != 0,
                         SupportsDDC = false,
                         Brightness = 75,
                         Contrast = 50
                     };
+
+                    var curDm = new DEVMODE();
+                    curDm.dmSize = (ushort)Marshal.SizeOf(typeof(DEVMODE));
+                    if (EnumDisplaySettingsEx(mi.szDevice, ENUM_CURRENT_SETTINGS, ref curDm, 0))
+                    {
+                        entry.OriginX = curDm.dmPositionX;
+                        entry.OriginY = curDm.dmPositionY;
+                        entry.RefreshRateHz = curDm.dmDisplayFrequency > 0 ? curDm.dmDisplayFrequency : 60;
+                        entry.RotationDegrees = OrientationToDegrees(curDm.dmDisplayOrientation);
+                        entry.AvailableRefreshRates = QueryRefreshRates(mi.szDevice, curDm.dmPelsWidth, curDm.dmPelsHeight, entry.RefreshRateHz);
+                    }
 
                     if (queryDDC)
                     {
@@ -185,10 +302,12 @@ namespace NotchDisplayHelper
                         var d = displays[i];
                         if (i > 0) sb.Append(",");
                         sb.Append("{");
+                        string ratesJson = "[" + string.Join(",", d.AvailableRefreshRates) + "]";
                         sb.AppendFormat(CultureInfo.InvariantCulture,
-                            "\"index\":{0},\"deviceName\":\"{1}\",\"name\":\"{2}\",\"width\":{3},\"height\":{4},\"isPrimary\":{5},\"supportsDDC\":{6},\"brightness\":{7},\"contrast\":{8}",
+                            "\"index\":{0},\"deviceName\":\"{1}\",\"name\":\"{2}\",\"originX\":{3},\"originY\":{4},\"width\":{5},\"height\":{6},\"refreshRateHz\":{7},\"availableRefreshRates\":{8},\"rotationDegrees\":{9},\"isPrimary\":{10},\"supportsDDC\":{11},\"brightness\":{12},\"contrast\":{13}",
                             d.Index, EscapeJson(d.DeviceName), EscapeJson(d.FriendlyName),
-                            d.Width, d.Height, d.IsPrimary ? "true" : "false",
+                            d.OriginX, d.OriginY, d.Width, d.Height, d.RefreshRateHz, ratesJson, d.RotationDegrees,
+                            d.IsPrimary ? "true" : "false",
                             d.SupportsDDC ? "true" : "false", d.Brightness, d.Contrast);
                         sb.Append("}");
                     }
@@ -265,6 +384,128 @@ namespace NotchDisplayHelper
                     bool ok = ApplyGamma(dev, 0.0, 0.0, 0.0, 0.72, 0.0);
                     Console.WriteLine(ok ? "{\"ok\":true}" : "{\"ok\":false}");
                     return ok ? 0 : 3;
+                }
+                else if (cmd == "set-rotation" && args.Length >= 3)
+                {
+                    string dev = args[1];
+                    int targetDeg = int.Parse(args[2], CultureInfo.InvariantCulture);
+                    int targetOri = DegreesToOrientation(targetDeg);
+                    var dm = new DEVMODE();
+                    dm.dmSize = (ushort)Marshal.SizeOf(typeof(DEVMODE));
+                    if (!EnumDisplaySettingsEx(dev, ENUM_CURRENT_SETTINGS, ref dm, 0))
+                    {
+                        Console.WriteLine("{\"ok\":false}");
+                        return 3;
+                    }
+                    bool wasPortrait = (dm.dmDisplayOrientation == 1 || dm.dmDisplayOrientation == 3);
+                    bool willBePortrait = (targetOri == 1 || targetOri == 3);
+                    if (wasPortrait != willBePortrait)
+                    {
+                        int tmp = dm.dmPelsWidth;
+                        dm.dmPelsWidth = dm.dmPelsHeight;
+                        dm.dmPelsHeight = tmp;
+                    }
+                    dm.dmDisplayOrientation = targetOri;
+                    dm.dmFields = DM_DISPLAYORIENTATION | DM_PELSWIDTH | DM_PELSHEIGHT;
+                    int res = ChangeDisplaySettingsEx(dev, ref dm, IntPtr.Zero, CDS_UPDATEREGISTRY, IntPtr.Zero);
+                    Console.WriteLine(res == DISP_CHANGE_SUCCESSFUL ? "{\"ok\":true}" : "{\"ok\":false}");
+                    return res == DISP_CHANGE_SUCCESSFUL ? 0 : 3;
+                }
+                else if (cmd == "set-refresh-rate" && args.Length >= 3)
+                {
+                    string dev = args[1];
+                    int targetHz = int.Parse(args[2], CultureInfo.InvariantCulture);
+                    var dm = new DEVMODE();
+                    dm.dmSize = (ushort)Marshal.SizeOf(typeof(DEVMODE));
+                    if (!EnumDisplaySettingsEx(dev, ENUM_CURRENT_SETTINGS, ref dm, 0))
+                    {
+                        Console.WriteLine("{\"ok\":false}");
+                        return 3;
+                    }
+                    dm.dmDisplayFrequency = targetHz;
+                    dm.dmFields = DM_DISPLAYFREQUENCY;
+                    int res = ChangeDisplaySettingsEx(dev, ref dm, IntPtr.Zero, CDS_UPDATEREGISTRY, IntPtr.Zero);
+                    Console.WriteLine(res == DISP_CHANGE_SUCCESSFUL ? "{\"ok\":true}" : "{\"ok\":false}");
+                    return res == DISP_CHANGE_SUCCESSFUL ? 0 : 3;
+                }
+                else if (cmd == "arrange" && args.Length >= 4)
+                {
+                    string targetDev = args[1];
+                    string anchorDev = args[2];
+                    string side = args[3].ToLowerInvariant();
+                    var targetDm = new DEVMODE();
+                    targetDm.dmSize = (ushort)Marshal.SizeOf(typeof(DEVMODE));
+                    var anchorDm = new DEVMODE();
+                    anchorDm.dmSize = (ushort)Marshal.SizeOf(typeof(DEVMODE));
+                    if (!EnumDisplaySettingsEx(targetDev, ENUM_CURRENT_SETTINGS, ref targetDm, 0) ||
+                        !EnumDisplaySettingsEx(anchorDev, ENUM_CURRENT_SETTINGS, ref anchorDm, 0))
+                    {
+                        Console.WriteLine("{\"ok\":false}");
+                        return 3;
+                    }
+                    int nx = targetDm.dmPositionX;
+                    int ny = targetDm.dmPositionY;
+                    if (side == "left")
+                    {
+                        nx = anchorDm.dmPositionX - targetDm.dmPelsWidth;
+                        ny = anchorDm.dmPositionY + (anchorDm.dmPelsHeight - targetDm.dmPelsHeight) / 2;
+                    }
+                    else if (side == "right")
+                    {
+                        nx = anchorDm.dmPositionX + anchorDm.dmPelsWidth;
+                        ny = anchorDm.dmPositionY + (anchorDm.dmPelsHeight - targetDm.dmPelsHeight) / 2;
+                    }
+                    else if (side == "top")
+                    {
+                        nx = anchorDm.dmPositionX + (anchorDm.dmPelsWidth - targetDm.dmPelsWidth) / 2;
+                        ny = anchorDm.dmPositionY - targetDm.dmPelsHeight;
+                    }
+                    else if (side == "bottom")
+                    {
+                        nx = anchorDm.dmPositionX + (anchorDm.dmPelsWidth - targetDm.dmPelsWidth) / 2;
+                        ny = anchorDm.dmPositionY + anchorDm.dmPelsHeight;
+                    }
+                    targetDm.dmPositionX = nx;
+                    targetDm.dmPositionY = ny;
+                    targetDm.dmFields = DM_POSITION;
+                    ChangeDisplaySettingsEx(targetDev, ref targetDm, IntPtr.Zero, CDS_UPDATEREGISTRY | CDS_NORESET, IntPtr.Zero);
+                    int commit = ChangeDisplaySettingsEx(null, IntPtr.Zero, IntPtr.Zero, 0, IntPtr.Zero);
+                    Console.WriteLine(commit == DISP_CHANGE_SUCCESSFUL ? "{\"ok\":true}" : "{\"ok\":false}");
+                    return commit == DISP_CHANGE_SUCCESSFUL ? 0 : 3;
+                }
+                else if (cmd == "set-primary" && args.Length >= 2)
+                {
+                    string targetDev = args[1];
+                    var displays = EnumerateDisplays(false);
+                    var targetDm = new DEVMODE();
+                    targetDm.dmSize = (ushort)Marshal.SizeOf(typeof(DEVMODE));
+                    if (!EnumDisplaySettingsEx(targetDev, ENUM_CURRENT_SETTINGS, ref targetDm, 0))
+                    {
+                        Console.WriteLine("{\"ok\":false}");
+                        return 3;
+                    }
+                    int dx = -targetDm.dmPositionX;
+                    int dy = -targetDm.dmPositionY;
+                    foreach (var d in displays)
+                    {
+                        var dm = new DEVMODE();
+                        dm.dmSize = (ushort)Marshal.SizeOf(typeof(DEVMODE));
+                        if (!EnumDisplaySettingsEx(d.DeviceName, ENUM_CURRENT_SETTINGS, ref dm, 0)) continue;
+                        dm.dmPositionX += dx;
+                        dm.dmPositionY += dy;
+                        dm.dmFields = DM_POSITION;
+                        uint flags = (uint)(CDS_UPDATEREGISTRY | CDS_NORESET);
+                        if (string.Equals(d.DeviceName, targetDev, StringComparison.OrdinalIgnoreCase))
+                        {
+                            dm.dmPositionX = 0;
+                            dm.dmPositionY = 0;
+                            flags |= CDS_SET_PRIMARY;
+                        }
+                        ChangeDisplaySettingsEx(d.DeviceName, ref dm, IntPtr.Zero, flags, IntPtr.Zero);
+                    }
+                    int commit = ChangeDisplaySettingsEx(null, IntPtr.Zero, IntPtr.Zero, 0, IntPtr.Zero);
+                    Console.WriteLine(commit == DISP_CHANGE_SUCCESSFUL ? "{\"ok\":true}" : "{\"ok\":false}");
+                    return commit == DISP_CHANGE_SUCCESSFUL ? 0 : 3;
                 }
                 else if (cmd == "frontmost-app")
                 {

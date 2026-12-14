@@ -16,7 +16,18 @@ const I18N = {
     eyeHealthDesc: 'Parlak beyazları güçlü şekilde kısarken metin ve kenar netliğini S-eğrisiyle artırır. After Effects ve Premiere Pro aktifken otomatik duraklatılır.',
     applyEyeHealth: 'Göz Sağlığı Modu Uygula',
     applyNight: 'Gece / Okuma',
+    applyGaming: 'Oyun',
+    applyCode: 'Kod & Okuma',
     disableAll: 'Kapat',
+    refreshRate: 'Yenileme (Hz / FPS)',
+    rotation: 'Ekran Döndürme',
+    arrangement: 'Ekran Yerleşimi',
+    left: 'Sol',
+    right: 'Sağ',
+    top: 'Üst',
+    bottom: 'Alt',
+    setPrimary: 'Ana Ekran Yap',
+    primaryBadge: 'Ana Ekran',
     smartRulesTitle: 'Akıllı İstisnalar & Göz Dinlendirme',
     pauseCreativeLabel: "After Effects ve Premiere Pro aktifken Beyaz Kısma'yı otomatik duraklat",
     eyeRestLabel: "20-20-20 Göz Dinlendirme Hatırlatıcısı (her 20 dk'da 20 sn uzağa bak)",
@@ -61,7 +72,18 @@ const I18N = {
     eyeHealthDesc: 'Softens bright whites while boosting text & edge clarity via an S-curve LUT. Automatically pauses when After Effects or Premiere Pro is active.',
     applyEyeHealth: 'Apply Eye Health Mode',
     applyNight: 'Night / Reading',
+    applyGaming: 'Gaming',
+    applyCode: 'Code & Reading',
     disableAll: 'Disable',
+    refreshRate: 'Refresh (Hz / FPS)',
+    rotation: 'Display Rotation',
+    arrangement: 'Arrangement',
+    left: 'Left',
+    right: 'Right',
+    top: 'Top',
+    bottom: 'Bottom',
+    setPrimary: 'Set as Main',
+    primaryBadge: 'Main',
     smartRulesTitle: 'Smart Exclusions & Eye Rest',
     pauseCreativeLabel: 'Auto-pause White Dimming when After Effects or Premiere Pro is active',
     eyeRestLabel: '20-20-20 Eye Rest Reminder (look 6m away for 20s every 20 min)',
@@ -137,11 +159,15 @@ function renderDisplays() {
   displays.forEach((d) => {
     const card = document.createElement('div');
     card.className = 'glass-card';
+    const rates = Array.isArray(d.availableRefreshRates) && d.availableRefreshRates.length ? d.availableRefreshRates : [d.refreshRateHz || 60];
+    const curHz = d.refreshRateHz || 60;
+    const curRot = d.rotationDegrees || 0;
+    const anchor = displays.find((o) => o.deviceName !== d.deviceName);
     card.innerHTML = `
       <div class="card-head">
         <div>
-          <strong>${d.name}</strong>
-          <div class="muted" style="margin:2px 0 0">${d.width} × ${d.height} • ${d.deviceName}</div>
+          <strong>${d.name} ${d.isPrimary ? `<span class="badge" style="margin-left:6px">${t('primaryBadge')}</span>` : ''}</strong>
+          <div class="muted" style="margin:2px 0 0">${d.width} × ${d.height} • ${curHz} Hz • ${curRot}° • ${d.deviceName}</div>
         </div>
         <span class="badge">${d.supportsDDC ? t('ddcSupported') : t('gpuOnly')}</span>
       </div>
@@ -157,6 +183,30 @@ function renderDisplays() {
           <span class="val">${d.contrast}%</span>
         </div>
       ` : ''}
+      <div class="setting-row" style="margin-top:8px">
+        <span>${t('refreshRate')}</span>
+        <select class="glass-select" data-hz="${d.deviceName}" ${rates.length <= 1 ? 'disabled' : ''}>
+          ${rates.map((r) => `<option value="${r}" ${r === curHz ? 'selected' : ''}>${r} Hz (${r} FPS)</option>`).join('')}
+        </select>
+      </div>
+      <div class="setting-row" style="margin-top:6px">
+        <span>${t('rotation')}</span>
+        <select class="glass-select" data-rot="${d.deviceName}">
+          ${[0, 90, 180, 270].map((deg) => `<option value="${deg}" ${deg === curRot ? 'selected' : ''}>${deg}°</option>`).join('')}
+        </select>
+      </div>
+      ${anchor ? `
+        <div class="setting-row" style="margin-top:8px;flex-wrap:wrap;gap:6px">
+          <span>${t('arrangement')}</span>
+          <div class="btn-row" style="margin:0;gap:6px">
+            <button class="btn-ghost" data-arr="left">${t('left')}</button>
+            <button class="btn-ghost" data-arr="right">${t('right')}</button>
+            <button class="btn-ghost" data-arr="top">${t('top')}</button>
+            <button class="btn-ghost" data-arr="bottom">${t('bottom')}</button>
+            ${!d.isPrimary ? `<button class="btn-ghost" data-primary="1">${t('setPrimary')}</button>` : ''}
+          </div>
+        </div>
+      ` : ''}
     `;
     card.querySelectorAll('input[data-ddc]').forEach((inp) => {
       inp.addEventListener('input', (e) => {
@@ -170,6 +220,39 @@ function renderDisplays() {
         }
       });
     });
+    const hzSel = card.querySelector('select[data-hz]');
+    if (hzSel) {
+      hzSel.addEventListener('change', async (e) => {
+        await window.notchDisplay.setRefreshRate(d.deviceName, Number(e.target.value));
+        displays = await window.notchDisplay.getDisplays();
+        renderDisplays();
+      });
+    }
+    const rotSel = card.querySelector('select[data-rot]');
+    if (rotSel) {
+      rotSel.addEventListener('change', async (e) => {
+        await window.notchDisplay.setRotation(d.deviceName, Number(e.target.value));
+        displays = await window.notchDisplay.getDisplays();
+        renderDisplays();
+      });
+    }
+    if (anchor) {
+      card.querySelectorAll('button[data-arr]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          await window.notchDisplay.arrangeDisplay(d.deviceName, anchor.deviceName, btn.dataset.arr);
+          displays = await window.notchDisplay.getDisplays();
+          renderDisplays();
+        });
+      });
+      const primBtn = card.querySelector('button[data-primary]');
+      if (primBtn) {
+        primBtn.addEventListener('click', async () => {
+          await window.notchDisplay.setPrimaryDisplay(d.deviceName);
+          displays = await window.notchDisplay.getDisplays();
+          renderDisplays();
+        });
+      }
+    }
     container.appendChild(card);
   });
 }
@@ -285,6 +368,16 @@ async function init() {
 
   document.getElementById('btnPresetNight').addEventListener('click', async () => {
     config = await window.notchDisplay.applyPresetAll('nightReading');
+    renderEyeHealth();
+  });
+
+  document.getElementById('btnPresetGaming').addEventListener('click', async () => {
+    config = await window.notchDisplay.applyPresetAll('gaming');
+    renderEyeHealth();
+  });
+
+  document.getElementById('btnPresetCode').addEventListener('click', async () => {
+    config = await window.notchDisplay.applyPresetAll('codeReading');
     renderEyeHealth();
   });
 

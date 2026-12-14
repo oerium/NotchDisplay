@@ -12,7 +12,9 @@ const PRESETS = {
   nightReading: { strength: 0.85, overallDim: 0.34, clarity: 0.75, threshold: 0.50, warmth: 0.35 },
   crispWhite:   { strength: 0.42, overallDim: 0.08, clarity: 0.55, threshold: 0.72, warmth: 0.0  },
   softPaper:    { strength: 0.65, overallDim: 0.16, clarity: 0.50, threshold: 0.60, warmth: 0.45 },
-  studio:       { strength: 0.28, overallDim: 0.04, clarity: 0.30, threshold: 0.80, warmth: 0.0  }
+  studio:       { strength: 0.28, overallDim: 0.04, clarity: 0.30, threshold: 0.80, warmth: 0.0  },
+  gaming:       { strength: 0.18, overallDim: 0.00, clarity: 0.45, threshold: 0.85, warmth: 0.0  },
+  codeReading:  { strength: 0.68, overallDim: 0.18, clarity: 0.72, threshold: 0.58, warmth: 0.28 }
 };
 
 let mainWindow = null;
@@ -291,6 +293,22 @@ app.whenReady().then(async () => {
 
   ipcMain.handle('set-contrast', async (_e, index, value) => {
     return runHelper(['set-contrast', String(index), String(Math.round(value))]);
+  });
+
+  ipcMain.handle('set-rotation', async (_e, deviceName, degrees) => {
+    return runHelper(['set-rotation', String(deviceName), String(degrees)]);
+  });
+
+  ipcMain.handle('set-refresh-rate', async (_e, deviceName, hz) => {
+    return runHelper(['set-refresh-rate', String(deviceName), String(hz)]);
+  });
+
+  ipcMain.handle('arrange-display', async (_e, deviceName, anchorDeviceName, side) => {
+    return runHelper(['arrange', String(deviceName), String(anchorDeviceName), String(side)]);
+  });
+
+  ipcMain.handle('set-primary-display', async (_e, deviceName) => {
+    return runHelper(['set-primary', String(deviceName)]);
   });
 
   ipcMain.handle('apply-profile', async (_e, deviceName, profile) => {

@@ -2736,7 +2736,7 @@ struct MenuSettingsTab: View {
                 }
                 .disabled(!manager.config.menuPrefs.notchHubEnabled)
 
-                Text(lang.t("Donanım çentikli MacBook ekranında bu düzen otomatik uygulanır; çentiksiz harici monitörde aşağıdaki tek parça boyutlar kullanılır.", "Applied automatically on notched MacBook displays; flat external monitors use the single-pill dimensions below."))
+                Text(lang.t("Aşağıdaki yükseklik ve genişlik ayarları hem MacBook çentiğinde hem harici monitörlerde anlık olarak uygulanır.", "Height and width sliders below apply live on both MacBook notched screens and external displays."))
                     .font(.caption)
                     .foregroundColor(.secondary)
 
@@ -2750,7 +2750,7 @@ struct MenuSettingsTab: View {
                             manager.saveConfig()
                             NotchHubController.shared.repositionCurrentPanel()
                         }
-                    ), in: 22...38, step: 1)
+                    ), in: 22...52, step: 1)
                     Text("\(Int(manager.config.menuPrefs.notchCollapsedHeight.rounded())) px")
                         .font(.caption.monospacedDigit())
                         .foregroundColor(.secondary)
@@ -2768,7 +2768,7 @@ struct MenuSettingsTab: View {
                             manager.saveConfig()
                             NotchHubController.shared.repositionCurrentPanel()
                         }
-                    ), in: 220...420, step: 4)
+                    ), in: 220...460, step: 4)
                     Text("\(Int(manager.config.menuPrefs.notchCollapsedWidth.rounded())) px")
                         .font(.caption.monospacedDigit())
                         .foregroundColor(.secondary)

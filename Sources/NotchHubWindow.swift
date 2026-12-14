@@ -1367,19 +1367,19 @@ struct NotchHubView: View {
     private var macBookLayout: MacBookNotchLayout { manager.config.menuPrefs.macBookNotchLayout }
 
     private var collapsedHeight: CGFloat {
-        CGFloat(max(22, min(38, manager.config.menuPrefs.notchCollapsedHeight)))
+        CGFloat(max(22, min(52, manager.config.menuPrefs.notchCollapsedHeight)))
     }
 
     private var collapsedWidth: CGFloat {
-        CGFloat(max(220, min(420, manager.config.menuPrefs.notchCollapsedWidth)))
+        CGFloat(max(220, min(460, manager.config.menuPrefs.notchCollapsedWidth)))
     }
 
     private var collapsedThumbSize: CGFloat {
-        max(15, min(22, collapsedHeight - 7))
+        max(15, min(24, collapsedHeight - 7))
     }
 
     private var collapsedEQHeight: CGFloat {
-        max(9, min(14, collapsedHeight - 13))
+        max(9, min(16, collapsedHeight - 13))
     }
 
     private var collapsedTitleFontSize: CGFloat {
@@ -1393,19 +1393,16 @@ struct NotchHubView: View {
             let hwW = state.hardwareNotchWidth
             switch macBookLayout {
             case .notchEars:
-                return hwW + (state.nowPlaying.hasTrack ? 84 : 56)
+                return max(hwW + 48, collapsedWidth)
             case .leftWing:
-                let leftW: CGFloat = state.nowPlaying.hasTrack ? 184 : 112
                 let rightW: CGFloat = state.nowPlaying.hasTrack ? 42 : 28
+                let leftW: CGFloat = max(84, collapsedWidth - hwW - rightW)
                 return leftW + hwW + rightW
             case .underChin:
-                return state.nowPlaying.hasTrack ? max(hwW + 56, min(collapsedWidth, 300)) : max(hwW + 16, 210)
+                return max(hwW + 16, collapsedWidth)
             }
         }
-        if state.nowPlaying.hasTrack {
-            return collapsedWidth
-        }
-        return min(204, collapsedWidth)
+        return collapsedWidth
     }
 
     private var pillHeight: CGFloat {
@@ -1420,9 +1417,9 @@ struct NotchHubView: View {
             let hwH = state.hardwareNotchHeight
             switch macBookLayout {
             case .notchEars, .leftWing:
-                return hwH
+                return collapsedHeight
             case .underChin:
-                return hwH + 21
+                return hwH + max(16, collapsedHeight - 6)
             }
         }
         return collapsedHeight
@@ -1639,21 +1636,22 @@ struct NotchHubView: View {
         let hwH = state.hardwareNotchHeight
         let isMultiEQ = (visualStyle == .cinematicSplit)
 
+        let targetH = collapsedHeight
         switch macBookLayout {
         case .notchEars:
             // 1. Çift Kanat / Kulakçık: Sol kulakçık mini kapak/vinil, orta fiziksel çentik boş, sağ kulakçık ekolayzer
-            let earW: CGFloat = state.nowPlaying.hasTrack ? 42 : 28
+            let earW: CGFloat = max(24, (pillWidth - hwW) / 2.0)
             HStack(spacing: 0) {
                 Group {
                     if state.nowPlaying.hasTrack {
-                        adaptiveMediaBadge(size: min(21, max(16, hwH - 11)))
+                        adaptiveMediaBadge(size: min(22, max(15, targetH - 9)))
                     } else {
                         Circle()
                             .fill(manager.isWhiteDimmingTemporarilyPaused ? Color.orange : themeAccent.opacity(0.9))
                             .frame(width: 6, height: 6)
                     }
                 }
-                .frame(width: earW, height: hwH)
+                .frame(width: earW, height: targetH)
 
                 Spacer(minLength: hwW).frame(width: hwW)
 
@@ -1665,7 +1663,7 @@ struct NotchHubView: View {
                             secondary: themeSecondary,
                             barCount: 4,
                             multicolor: isMultiEQ,
-                            maxHeight: 12
+                            maxHeight: collapsedEQHeight
                         )
                     } else if !state.shelfItems.isEmpty {
                         Text("\(state.shelfItems.count)")
@@ -1679,22 +1677,22 @@ struct NotchHubView: View {
                         PrismEmblemView(size: 10)
                     }
                 }
-                .frame(width: earW, height: hwH)
+                .frame(width: earW, height: targetH)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
         case .leftWing:
             // 2. Geniş Sol Kanat (Kapak + Kayan Başlık) + Orta Fiziksel Çentik + Sağ Kompakt Ekolayzer
-            let leftW: CGFloat = state.nowPlaying.hasTrack ? 184 : 112
             let rightW: CGFloat = state.nowPlaying.hasTrack ? 42 : 28
+            let leftW: CGFloat = max(84, collapsedWidth - hwW - rightW)
             HStack(spacing: 0) {
                 HStack(spacing: 7) {
                     if state.nowPlaying.hasTrack {
-                        adaptiveMediaBadge(size: min(20, max(16, hwH - 12)))
+                        adaptiveMediaBadge(size: min(22, max(15, targetH - 10)))
                         NotchMarqueeText(
                             text: state.nowPlaying.title,
                             isPlaying: state.nowPlaying.isPlaying,
-                            fontSize: 10.5
+                            fontSize: collapsedTitleFontSize
                         )
                     } else {
                         Circle()
@@ -1708,7 +1706,7 @@ struct NotchHubView: View {
                 }
                 .padding(.leading, 10)
                 .padding(.trailing, 8)
-                .frame(width: leftW, height: hwH, alignment: .leading)
+                .frame(width: leftW, height: targetH, alignment: .leading)
 
                 Spacer(minLength: hwW).frame(width: hwW)
 
@@ -1720,7 +1718,7 @@ struct NotchHubView: View {
                             secondary: themeSecondary,
                             barCount: 4,
                             multicolor: isMultiEQ,
-                            maxHeight: 12
+                            maxHeight: collapsedEQHeight
                         )
                     } else if !state.shelfItems.isEmpty {
                         Text("\(state.shelfItems.count)")
@@ -1730,21 +1728,22 @@ struct NotchHubView: View {
                         PrismEmblemView(size: 10)
                     }
                 }
-                .frame(width: rightW, height: hwH)
+                .frame(width: rightW, height: targetH)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
         case .underChin:
-            // 3. Çentik Altı İnce Şerit: Üst kısım fiziksel çentik yüksekliğinde boş, hemen altında 21 px net bilgi şeridi
+            // 3. Çentik Altı İnce Şerit: Üst kısım fiziksel çentik yüksekliğinde boş, altında ayarlanabilir bilgi şeridi
+            let chinH: CGFloat = max(16, targetH - 6)
             VStack(spacing: 0) {
                 Color.clear.frame(height: hwH)
                 HStack(spacing: 7) {
                     if state.nowPlaying.hasTrack {
-                        adaptiveMediaBadge(size: 15)
+                        adaptiveMediaBadge(size: min(20, max(13, chinH - 5)))
                         NotchMarqueeText(
                             text: state.nowPlaying.title,
                             isPlaying: state.nowPlaying.isPlaying,
-                            fontSize: 10
+                            fontSize: collapsedTitleFontSize
                         )
                         NotchEqualizerBars(
                             isPlaying: state.nowPlaying.isPlaying,
@@ -1752,7 +1751,7 @@ struct NotchHubView: View {
                             secondary: themeSecondary,
                             barCount: 4,
                             multicolor: isMultiEQ,
-                            maxHeight: 10
+                            maxHeight: min(14, max(8, chinH - 8))
                         )
                     } else {
                         Circle()
@@ -1771,7 +1770,7 @@ struct NotchHubView: View {
                 }
                 .padding(.horizontal, 12)
                 .frame(maxWidth: .infinity)
-                .frame(height: 21)
+                .frame(height: chinH)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
@@ -2973,27 +2972,23 @@ final class NotchHubController {
         }
         if state.hudVisible { return NSSize(width: 340, height: 46) }
         let prefs = DisplayAutomationManager.shared.config.menuPrefs
-        let w = CGFloat(max(220, min(420, prefs.notchCollapsedWidth)))
+        let w = CGFloat(max(220, min(460, prefs.notchCollapsedWidth)))
+        let h = CGFloat(max(22, min(52, prefs.notchCollapsedHeight)))
         if state.activeScreenHasHardwareNotch {
             let hwW = state.hardwareNotchWidth
             let hwH = state.hardwareNotchHeight
             switch prefs.macBookNotchLayout {
             case .notchEars:
-                return NSSize(width: hwW + (state.nowPlaying.hasTrack ? 84 : 56), height: hwH)
+                return NSSize(width: max(hwW + 48, w), height: h)
             case .leftWing:
-                let leftW: CGFloat = state.nowPlaying.hasTrack ? 184 : 112
                 let rightW: CGFloat = state.nowPlaying.hasTrack ? 42 : 28
-                return NSSize(width: leftW + hwW + rightW, height: hwH)
+                let leftW: CGFloat = max(84, w - hwW - rightW)
+                return NSSize(width: leftW + hwW + rightW, height: h)
             case .underChin:
-                let chinW = state.nowPlaying.hasTrack ? max(hwW + 56, min(w, 300)) : max(hwW + 16, 210)
-                return NSSize(width: chinW, height: hwH + 21)
+                return NSSize(width: max(hwW + 16, w), height: hwH + max(16, h - 6))
             }
         }
-        let h = CGFloat(max(22, min(38, prefs.notchCollapsedHeight)))
-        if state.nowPlaying.hasTrack {
-            return NSSize(width: w, height: h)
-        }
-        return NSSize(width: min(204, w), height: h)
+        return NSSize(width: w, height: h)
     }
 
     private init() {}
@@ -3162,7 +3157,9 @@ final class NotchHubController {
         let rawX: CGFloat
         if !state.isExpanded && !state.hudVisible && state.activeScreenHasHardwareNotch && prefs.macBookNotchLayout == .leftWing {
             // Asimetrik sol kanat: fiziksel kamera çentiği orta boşluğa milimetrik hizalanır
-            let leftW: CGFloat = state.nowPlaying.hasTrack ? 184 : 112
+            let w = CGFloat(max(220, min(460, prefs.notchCollapsedWidth)))
+            let rightW: CGFloat = state.nowPlaying.hasTrack ? 42 : 28
+            let leftW: CGFloat = max(84, w - state.hardwareNotchWidth - rightW)
             let notchLeftX = frame.midX - state.hardwareNotchWidth / 2
             rawX = notchLeftX - leftW + state.customXOffset
         } else {
