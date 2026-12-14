@@ -2,9 +2,9 @@
 
 **Dinamik Çentik Merkezi (Uyarlanabilir MacBook Donanım Çentiği Düzenleri, Evrensel Medya & Video Kapak Görseli, Günlük/Haftalık/Aylık Takvim, AirDrop Dosya Rafı, Çentik İçi HUD, Pomodoro & Renk Seçici), Göz Sağlığı Beyaz Kısma, Donanım DDC/CI Parlaklık & Kontrast Kontrolü, Otomatik Monitör Kuralları ve Adobe AE/Premiere Otomatik Renk Koruması — macOS ve Windows için.**
 
-[English Documentation (README.md)](README.md)
+[🇹🇷 Türkçe Rehber](README.tr.md) · [🇬🇧 English Guide](README.md) · [⬇️ Son Sürümü İndir / Download Latest (.dmg & .exe)](https://github.com/oerium/NotchDisplay/releases/latest)
 
-**Platform:** macOS (Apple Silicon, macOS 13+) ve Windows (10 / 11 x64) | **Sürüm:** `3.0.0` | **Lisans:** MIT
+**Platform:** macOS (Apple Silicon & Intel, macOS 14+) ve Windows (10 / 11 x64) | **Sürüm:** `3.0.0` | **Lisans:** MIT
 
 <p align="center">
   <img src="docs/kurulum/demo-tr.gif" alt="NotchDisplay v3.0 Tanıtım" width="760" />
@@ -85,15 +85,27 @@ NotchDisplay, macOS için geliştirilmiş **Dinamik Çentik Merkezi** ile hem ma
 | **Otomatik Referans Modu & Güvenli RGB ColorSync ICC Koruması** | Evet | — |
 | **Yerel Odaklı ve Sıfır Telemetri** | Evet | Evet |
 
-## Kurulum
+## İndirme ve Kurulum (`.dmg` ve `.exe` Dosyaları Nerede?)
 
-### macOS (Apple Silicon / macOS 13+)
+Kurulum dosyaları (`.dmg` ve `.exe`) kaynak kod listesinde yer almaz; GitHub sayfasının sağındaki **[Releases (Sürümler)](https://github.com/oerium/NotchDisplay/releases/latest)** bölümünde **Assets** başlığı altında paylaşılır:
+
+<p align="center">
+  <a href="https://github.com/oerium/NotchDisplay/releases/latest">
+    <img src="docs/kurulum/download-where-tr.jpg" alt="NotchDisplay .dmg ve .exe dosyaları nerede?" width="780" />
+  </a>
+</p>
+
+- **Doğrudan İndirme Sayfası:** [github.com/oerium/NotchDisplay/releases/latest](https://github.com/oerium/NotchDisplay/releases/latest)
+- **macOS (Apple Silicon & Intel, macOS 14+):** `NotchDisplay-v3.0.0-macOS.dmg` *(önerilen)* veya `NotchDisplay-v3.0.0-macOS.zip`
+- **Windows (10 / 11 x64):** `NotchDisplay-Setup-v3.0.0.exe` *(kurulumlu, önerilen)* veya `NotchDisplay-Portable-v3.0.0.exe` *(kurulumsuz)*
+
+### macOS (Apple Silicon & Intel / macOS 14+)
 
 <p align="center">
   <img src="docs/kurulum/macos-install-tr.svg" alt="macOS Kurulumu" width="760" />
 </p>
 
-1. Bu deponun **Releases** bölümünden **`NotchDisplay-v3.0.0-macOS.dmg`** (veya **`NotchDisplay-v3.0.0-macOS.zip`**) dosyasını indirin.
+1. **[Releases](https://github.com/oerium/NotchDisplay/releases/latest) → Assets** bölümünden **`NotchDisplay-v3.0.0-macOS.dmg`** (veya **`NotchDisplay-v3.0.0-macOS.zip`**) dosyasını indirin.
 2. **`NotchDisplay.app`** uygulamasını `/Applications` klasörüne sürükleyin.
 3. İlk açılışta macOS onay isterse **Sistem Ayarları → Gizlilik ve Güvenlik** ekranından **Yine de Aç** seçeneğini kullanın.
 4. *(İsteğe bağlı, F1/F2 ve F10–F12 medya tuşları için)* Uygulama kapalıyken **Sistem Ayarları → Gizlilik ve Güvenlik → Erişilebilirlik** ekranından `/Applications/NotchDisplay.app` dosyasını ekleyip açın.
@@ -104,7 +116,7 @@ NotchDisplay, macOS için geliştirilmiş **Dinamik Çentik Merkezi** ile hem ma
   <img src="docs/kurulum/windows-install-tr.svg" alt="Windows Kurulumu" width="760" />
 </p>
 
-1. **Releases** bölümünden **`NotchDisplay-Setup-v3.0.0.exe`** (kurulumlu) veya **`NotchDisplay-Portable-v3.0.0.exe`** (kurulumsuz taşınabilir) dosyasını indirin.
+1. **[Releases](https://github.com/oerium/NotchDisplay/releases/latest) → Assets** bölümünden **`NotchDisplay-Setup-v3.0.0.exe`** (kurulumlu) veya **`NotchDisplay-Portable-v3.0.0.exe`** (kurulumsuz taşınabilir) dosyasını indirin.
 2. Windows SmartScreen uyarısı çıkarsa **Ek bilgi → Yine de çalıştır** seçeneğini kullanın.
 3. Uygulama sistem tepsisinde hafifçe çalışır ve çıkışta ekran gamasını otomatik sıfırlar.
 

@@ -2,9 +2,9 @@
 
 **Dynamic Notch Control Center (Adaptive MacBook Hardware-Notch Layouts, Universal Media & Video Artwork, Daily/Weekly/Monthly Calendar, AirDrop File Shelf, Inline HUD, Pomodoro & Color Eyedropper), Eye-Comfort White Dimming, Hardware DDC/CI Brightness & Contrast Control, Monitor Automation Rules, and Adobe AE/Premiere Auto-Pause — for macOS and Windows.**
 
-[Türkçe Dokümantasyon (README.tr.md)](README.tr.md)
+[🇹🇷 Türkçe Rehber](README.tr.md) · [🇬🇧 English Guide](README.md) · [⬇️ Son Sürümü İndir / Download Latest (.dmg & .exe)](https://github.com/oerium/NotchDisplay/releases/latest)
 
-**Platform:** macOS (Apple Silicon, macOS 13+) & Windows (10 / 11 x64) | **Version:** `3.0.0` | **License:** MIT
+**Platform:** macOS (Apple Silicon & Intel, macOS 14+) & Windows (10 / 11 x64) | **Version:** `3.0.0` | **License:** MIT
 
 <p align="center">
   <img src="docs/kurulum/demo-en.gif" alt="NotchDisplay v3.0 Overview" width="760" />
@@ -85,15 +85,27 @@ NotchDisplay combines a **Dynamic Notch Hub** for macOS with a **cross-platform 
 | **Auto Reference Mode & Safe RGB ColorSync ICC Guard** | Yes | — |
 | **Local-First & Zero Telemetry** | Yes | Yes |
 
-## Installation
+## Download & Installation (Where Are the `.dmg` & `.exe` Files?)
 
-### macOS (Apple Silicon / macOS 13+)
+Prebuilt installers (`.dmg` and `.exe`) are not inside the source code file list — download them from **[Releases](https://github.com/oerium/NotchDisplay/releases/latest)** on the right sidebar under **Assets**:
+
+<p align="center">
+  <a href="https://github.com/oerium/NotchDisplay/releases/latest">
+    <img src="docs/kurulum/download-where-en.jpg" alt="Where to download NotchDisplay .dmg and .exe files" width="780" />
+  </a>
+</p>
+
+- **Direct Download Page:** [github.com/oerium/NotchDisplay/releases/latest](https://github.com/oerium/NotchDisplay/releases/latest)
+- **macOS (Apple Silicon & Intel, macOS 14+):** `NotchDisplay-v3.0.0-macOS.dmg` *(recommended)* or `NotchDisplay-v3.0.0-macOS.zip`
+- **Windows (10 / 11 x64):** `NotchDisplay-Setup-v3.0.0.exe` *(installer, recommended)* or `NotchDisplay-Portable-v3.0.0.exe` *(portable)*
+
+### macOS (Apple Silicon & Intel / macOS 14+)
 
 <p align="center">
   <img src="docs/kurulum/macos-install.svg" alt="macOS Installation" width="760" />
 </p>
 
-1. Download **`NotchDisplay-v3.0.0-macOS.dmg`** (or **`NotchDisplay-v3.0.0-macOS.zip`**) from the **Releases** section of this repository.
+1. Download **`NotchDisplay-v3.0.0-macOS.dmg`** (or **`NotchDisplay-v3.0.0-macOS.zip`**) from **[Releases](https://github.com/oerium/NotchDisplay/releases/latest) → Assets**.
 2. Drag **`NotchDisplay.app`** into `/Applications`.
 3. On first launch, if macOS asks for confirmation, open **System Settings → Privacy & Security** and click **Open Anyway**.
 4. *(Optional, for F1/F2 & F10–F12 media keys)* Open **System Settings → Privacy & Security → Accessibility** and add `/Applications/NotchDisplay.app`.
@@ -104,7 +116,7 @@ NotchDisplay combines a **Dynamic Notch Hub** for macOS with a **cross-platform 
   <img src="docs/kurulum/windows-install.svg" alt="Windows Installation" width="760" />
 </p>
 
-1. Download **`NotchDisplay-Setup-v3.0.0.exe`** (installer) or **`NotchDisplay-Portable-v3.0.0.exe`** (portable, no installation) from the **Releases** section.
+1. Download **`NotchDisplay-Setup-v3.0.0.exe`** (installer) or **`NotchDisplay-Portable-v3.0.0.exe`** (portable, no installation) from **[Releases](https://github.com/oerium/NotchDisplay/releases/latest) → Assets**.
 2. If Windows SmartScreen prompts on first run, click **More info → Run anyway**.
 3. NotchDisplay runs quietly in your System Tray and restores linear gamma automatically on exit.
 
