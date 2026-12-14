@@ -1127,6 +1127,9 @@ final class DisplayAutomationManager: ObservableObject {
                 pixelWidth: old.pixelWidth,
                 pixelHeight: old.pixelHeight,
                 refreshRateHz: old.refreshRateHz,
+                availableRefreshRates: old.availableRefreshRates,
+                rotationDegrees: old.rotationDegrees,
+                canRotate: old.canRotate,
                 isHiDPI: old.isHiDPI,
                 supportsReferenceModes: old.supportsReferenceModes,
                 availableReferenceModes: old.availableReferenceModes,
@@ -1137,6 +1140,66 @@ final class DisplayAutomationManager: ObservableObject {
         let ok = DisplayEngine.shared.apply(target: target, to: display.id)
         appendLog(t("Manuel geçiş → \(display.name): '\(target.displayName)' \(ok ? "uygulandı" : "uygulanamadı").", "Manual switch → \(display.name): '\(target.displayName)' \(ok ? "applied" : "failed")."))
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+            self?.refreshHardwareState()
+        }
+    }
+
+    func setRefreshRate(_ hz: Int, for display: DisplayInfo) {
+        let ok = DisplayEngine.shared.setRefreshRate(hz, for: display.id)
+        if ok, let idx = displays.firstIndex(where: { $0.id == display.id }) {
+            let old = displays[idx]
+            displays[idx] = DisplayInfo(
+                id: old.id,
+                uniqueKey: old.uniqueKey,
+                name: old.name,
+                isBuiltIn: old.isBuiltIn,
+                logicalWidth: old.logicalWidth,
+                logicalHeight: old.logicalHeight,
+                pixelWidth: old.pixelWidth,
+                pixelHeight: old.pixelHeight,
+                refreshRateHz: hz,
+                availableRefreshRates: old.availableRefreshRates,
+                rotationDegrees: old.rotationDegrees,
+                canRotate: old.canRotate,
+                isHiDPI: old.isHiDPI,
+                supportsReferenceModes: old.supportsReferenceModes,
+                availableReferenceModes: old.availableReferenceModes,
+                activeReferenceMode: old.activeReferenceMode,
+                activeICCProfileName: old.activeICCProfileName
+            )
+        }
+        appendLog(t("Yenileme hızı → \(display.name): \(hz) Hz \(ok ? "uygulandı" : "uygulanamadı").", "Refresh rate → \(display.name): \(hz) Hz \(ok ? "applied" : "failed")."))
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+            self?.refreshHardwareState()
+        }
+    }
+
+    func setRotation(_ degrees: Int, for display: DisplayInfo) {
+        let ok = DisplayEngine.shared.setRotation(degrees, for: display.id)
+        if ok, let idx = displays.firstIndex(where: { $0.id == display.id }) {
+            let old = displays[idx]
+            displays[idx] = DisplayInfo(
+                id: old.id,
+                uniqueKey: old.uniqueKey,
+                name: old.name,
+                isBuiltIn: old.isBuiltIn,
+                logicalWidth: old.logicalWidth,
+                logicalHeight: old.logicalHeight,
+                pixelWidth: old.pixelWidth,
+                pixelHeight: old.pixelHeight,
+                refreshRateHz: old.refreshRateHz,
+                availableRefreshRates: old.availableRefreshRates,
+                rotationDegrees: degrees,
+                canRotate: old.canRotate,
+                isHiDPI: old.isHiDPI,
+                supportsReferenceModes: old.supportsReferenceModes,
+                availableReferenceModes: old.availableReferenceModes,
+                activeReferenceMode: old.activeReferenceMode,
+                activeICCProfileName: old.activeICCProfileName
+            )
+        }
+        appendLog(t("Ekran döndürme → \(display.name): \(degrees)° \(ok ? "uygulandı" : "uygulanamadı").", "Display rotation → \(display.name): \(degrees)° \(ok ? "applied" : "failed")."))
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
             self?.refreshHardwareState()
         }
     }

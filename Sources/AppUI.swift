@@ -728,6 +728,8 @@ enum ColorWorkflowPreset: String, CaseIterable, Identifiable {
     case design
     case photoPrint
     case webDaily
+    case gaming
+    case codeReading
 
     var id: String { rawValue }
 
@@ -737,6 +739,8 @@ enum ColorWorkflowPreset: String, CaseIterable, Identifiable {
         case .design: return "paintpalette"
         case .photoPrint: return "camera.aperture"
         case .webDaily: return "globe"
+        case .gaming: return "gamecontroller"
+        case .codeReading: return "chevron.left.forwardslash.chevron.right"
         }
     }
 
@@ -746,6 +750,8 @@ enum ColorWorkflowPreset: String, CaseIterable, Identifiable {
         case .design: return lang.t("Tasarım", "Design")
         case .photoPrint: return lang.t("Fotoğraf & Baskı", "Photo & Print")
         case .webDaily: return lang.t("Web & Günlük", "Web & Daily")
+        case .gaming: return lang.t("Oyun", "Gaming")
+        case .codeReading: return lang.t("Kod & Okuma", "Code & Reading")
         }
     }
 
@@ -755,6 +761,8 @@ enum ColorWorkflowPreset: String, CaseIterable, Identifiable {
         case .design: return "Display P3"
         case .photoPrint: return "Adobe RGB"
         case .webDaily: return "sRGB"
+        case .gaming: return lang.t("Canlı P3 • HDR", "Vivid P3 • HDR")
+        case .codeReading: return lang.t("Dengeli Konfor", "Balanced Comfort")
         }
     }
 
@@ -816,6 +824,34 @@ enum ColorWorkflowPreset: String, CaseIterable, Identifiable {
                     "Reference Tip: Safest baseline to preview how colors appear on most phones and laptops."
                 )
             )
+        case .gaming:
+            return ColorGuideInfo(
+                id: id,
+                title: title(lang),
+                gamutBadge: lang.t("Canlı P3 • Yüksek Hz", "Vivid P3 • High Hz"),
+                summary: lang.t(
+                    "Oyunlar ve yüksek dinamik aralıklı (HDR) sahneler için canlı renkler ve yüksek parlaklık sunar; F1/F2 tuşlarını kilitlemez.",
+                    "Delivers vibrant colors and high peak luminance for gaming & HDR without locking F1/F2 brightness keys."
+                ),
+                referenceTip: lang.t(
+                    "Referans İpucu: En akıcı deneyim için ekran kartındaki Hz / FPS seçiciden en yüksek yenileme hızını (120/144 Hz+) seçebilirsin.",
+                    "Reference Tip: Pair with the highest refresh rate (120/144 Hz+) in the Hz / FPS picker for smoothest motion."
+                )
+            )
+        case .codeReading:
+            return ColorGuideInfo(
+                id: id,
+                title: title(lang),
+                gamutBadge: lang.t("Dengeli • Uzun Çalışma", "Balanced • Long Sessions"),
+                summary: lang.t(
+                    "Kod yazma, metin editörü, belge okuma ve uzun süreli odaklanma için gözü yormayan dengeli kontrast ve nötr beyaz sunar.",
+                    "Balanced contrast and neutral whites tuned for long coding, writing, and reading sessions."
+                ),
+                referenceTip: lang.t(
+                    "Referans İpucu: Gece veya yoğun okuma saatlerinde Beyaz Kısma (Göz Sağlığı) ile birlikte kullanıldığında göz yorgunluğunu minimuma indirir.",
+                    "Reference Tip: Combine with White Dimming (Eye Comfort) during late-night sessions to minimize glare."
+                )
+            )
         }
     }
 
@@ -824,9 +860,11 @@ enum ColorWorkflowPreset: String, CaseIterable, Identifiable {
             let keywords: [String]
             switch self {
             case .filmVideo: keywords = ["hdtv", "bt.709", "709", "video"]
-            case .design: keywords = ["apple xdr", "apple display", "p3-600", "p3-500", "design", "p3"]
+            case .design: keywords = ["design", "p3-600", "apple display", "p3"]
             case .photoPrint: keywords = ["photography", "print", "d50"]
             case .webDaily: keywords = ["internet", "web", "srgb"]
+            case .gaming: keywords = ["apple xdr", "p3-1600", "apple display", "p3"]
+            case .codeReading: keywords = ["apple display", "p3-500", "apple xdr", "srgb"]
             }
             for kw in keywords {
                 if let hit = display.availableReferenceModes.first(where: { $0.lowercased().contains(kw) }) {
@@ -840,6 +878,8 @@ enum ColorWorkflowPreset: String, CaseIterable, Identifiable {
         case .design: iccKeywords = ["display p3", "dci", "p3"]
         case .photoPrint: iccKeywords = ["adobe rgb", "romm"]
         case .webDaily: iccKeywords = ["srgb", "genel rgb", "generic rgb"]
+        case .gaming: iccKeywords = ["dci", "display p3", "p3"]
+        case .codeReading: iccKeywords = ["genel rgb", "generic rgb", "renkli lcd", "color lcd", "srgb"]
         }
         for kw in iccKeywords {
             if let hit = iccProfiles.first(where: { $0.name.lowercased().contains(kw) }) {
@@ -1027,12 +1067,12 @@ struct ColorProfileGuidePopoverView: View {
                             title: lang.t("Hangi Profili Seçmeliyim?", "Which Profile Should I Pick?"),
                             gamutBadge: lang.t("Hızlı Rehber", "Quick Guide"),
                             summary: lang.t(
-                                "Her monitörün kendi fabrika profili otomatik tanınır. Yaptığın işe göre yukarıdaki 4 hızlı moddan birini seçebilir veya '?' ile referans detayını okuyabilirsin.",
-                                "Your connected monitor's native profile is auto-detected. Pick one of the 4 workflow cards or tap '?' for reference tips."
+                                "Her monitörün kendi fabrika profili otomatik tanınır. Yaptığın işe göre yukarıdaki 6 hızlı moddan birini seçebilir veya '?' ile referans detayını okuyabilirsin.",
+                                "Your connected monitor's native profile is auto-detected. Pick one of the 6 workflow cards or tap '?' for reference tips."
                             ),
                             referenceTip: lang.t(
-                                "Kural: Video/Reels → Film & Video • UI/Grafik → Tasarım • Baskı → Fotoğraf • Günlük/Web → Web & Günlük.",
-                                "Rule of thumb: Video → Film & Video • UI/Art → Design • Print → Photo • Daily/Web → Web & Daily."
+                                "Kural: Video → Film & Video • UI → Tasarım • Baskı → Fotoğraf • Web → Web • Oyun → Oyun • Kod/Metin → Kod & Okuma.",
+                                "Rule of thumb: Video → Film & Video • UI → Design • Print → Photo • Web → Web • Games → Gaming • Reading → Code & Reading."
                             )
                         )
                         activeGuide = (activeGuide?.id == generalGuide.id) ? nil : generalGuide
@@ -1329,8 +1369,10 @@ struct ColorProfileGuidePopoverView: View {
             }
             .padding(12)
         }
-        .frame(width: 316)
-        .frame(maxHeight: 440)
+        .frame(width: 344)
+        .frame(height: showAllProfiles ? 640 : nil)
+        .frame(maxHeight: showAllProfiles ? 640 : 500)
+        .animation(.easeInOut(duration: 0.18), value: showAllProfiles)
     }
 }
 
@@ -1486,6 +1528,106 @@ struct GlassDisplayCard: View {
                 ) { newVal in
                     manager.setContrast(newVal, for: display)
                 }
+            }
+
+            // Yenileme Hızı (Hz / FPS) & Ekran Döndürme (0° / 90° / 180° / 270°)
+            HStack(spacing: 6) {
+                if display.availableRefreshRates.count > 1 {
+                    Menu {
+                        Text(lang.t("Yenileme Hızı (Hz / FPS)", "Refresh Rate (Hz / FPS)"))
+                        Divider()
+                        ForEach(display.availableRefreshRates, id: \.self) { hz in
+                            Button {
+                                manager.setRefreshRate(hz, for: display)
+                            } label: {
+                                if hz == display.refreshRateHz {
+                                    Label("\(hz) Hz (\(hz) FPS)", systemImage: "checkmark")
+                                } else {
+                                    Text("\(hz) Hz (\(hz) FPS)")
+                                }
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "speedometer")
+                                .font(.system(size: 10, weight: .medium))
+                                .foregroundColor(accent)
+                            Text("\(display.refreshRateHz) Hz")
+                                .font(.system(size: 10, weight: .semibold).monospacedDigit())
+                                .foregroundColor(.primary.opacity(0.9))
+                            Image(systemName: "chevron.up.chevron.down")
+                                .font(.system(size: 7.5))
+                                .foregroundColor(.secondary)
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(Capsule().fill(Color.primary.opacity(0.07)))
+                        .overlay(Capsule().strokeBorder(Color.white.opacity(0.15), lineWidth: 0.65))
+                    }
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
+                    .help(lang.t("Yenileme hızını (Hz / FPS) değiştir", "Change refresh rate (Hz / FPS)"))
+                } else if display.refreshRateHz > 0 {
+                    HStack(spacing: 4) {
+                        Image(systemName: "speedometer")
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundColor(.secondary)
+                        Text("\(display.refreshRateHz) Hz")
+                            .font(.system(size: 10, weight: .medium).monospacedDigit())
+                            .foregroundColor(.secondary)
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(Capsule().fill(Color.primary.opacity(0.05)))
+                    .help(lang.t("Mevcut yenileme hızı (Hz / FPS)", "Current refresh rate (Hz / FPS)"))
+                }
+
+                if display.canRotate {
+                    Menu {
+                        Text(lang.t("Ekran Döndürme", "Display Rotation"))
+                        Divider()
+                        ForEach([0, 90, 180, 270], id: \.self) { deg in
+                            Button {
+                                manager.setRotation(deg, for: display)
+                            } label: {
+                                let labelText: String = {
+                                    switch deg {
+                                    case 0: return lang.t("0° — Standart", "0° — Standard")
+                                    case 90: return lang.t("90° — Dikey", "90° — Portrait")
+                                    case 180: return lang.t("180° — Ters", "180° — Flipped")
+                                    default: return lang.t("270° — Dikey (Ters)", "270° — Portrait (Flipped)")
+                                    }
+                                }()
+                                if deg == display.rotationDegrees {
+                                    Label(labelText, systemImage: "checkmark")
+                                } else {
+                                    Text(labelText)
+                                }
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "rotate.right")
+                                .font(.system(size: 10, weight: .medium))
+                                .foregroundColor(display.rotationDegrees == 0 ? .secondary : accent)
+                            Text("\(display.rotationDegrees)°")
+                                .font(.system(size: 10, weight: .semibold).monospacedDigit())
+                                .foregroundColor(display.rotationDegrees == 0 ? .primary.opacity(0.88) : accent)
+                            Image(systemName: "chevron.up.chevron.down")
+                                .font(.system(size: 7.5))
+                                .foregroundColor(.secondary)
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(Capsule().fill(display.rotationDegrees == 0 ? Color.primary.opacity(0.07) : accent.opacity(0.14)))
+                        .overlay(Capsule().strokeBorder(display.rotationDegrees == 0 ? Color.white.opacity(0.15) : accent.opacity(0.42), lineWidth: 0.65))
+                    }
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
+                    .help(lang.t("Ekranı döndür (0° / 90° / 180° / 270°)", "Rotate display (0° / 90° / 180° / 270°)"))
+                }
+
+                Spacer()
             }
 
             // Ekran bazlı Beyaz Kısma (Yüksek Eşikli Highlight Roll-Off + Modlar)
@@ -2747,6 +2889,46 @@ struct DisplaysSettingsTab: View {
                                     Text(lang.localizeSystemName(display.supportsReferenceModes
                                          ? (display.activeReferenceMode ?? "-")
                                          : (display.activeICCProfileName ?? "-")))
+                                }
+                                if display.availableRefreshRates.count > 1 {
+                                    GridRow {
+                                        Text(lang.t("Yenileme (Hz / FPS):", "Refresh (Hz / FPS):")).foregroundColor(.secondary)
+                                        Picker("", selection: Binding(
+                                            get: { display.refreshRateHz },
+                                            set: { manager.setRefreshRate($0, for: display) }
+                                        )) {
+                                            ForEach(display.availableRefreshRates, id: \.self) { hz in
+                                                Text("\(hz) Hz (\(hz) FPS)").tag(hz)
+                                            }
+                                        }
+                                        .labelsHidden()
+                                        .frame(width: 170)
+                                    }
+                                }
+                                if display.canRotate {
+                                    GridRow {
+                                        Text(lang.t("Ekran Döndürme:", "Display Rotation:")).foregroundColor(.secondary)
+                                        HStack(spacing: 8) {
+                                            Picker("", selection: Binding(
+                                                get: { display.rotationDegrees },
+                                                set: { manager.setRotation($0, for: display) }
+                                            )) {
+                                                Text("0°").tag(0)
+                                                Text("90°").tag(90)
+                                                Text("180°").tag(180)
+                                                Text("270°").tag(270)
+                                            }
+                                            .pickerStyle(.segmented)
+                                            .labelsHidden()
+                                            .frame(width: 210)
+                                            if display.rotationDegrees != 0 {
+                                                Button(lang.t("Sıfırla", "Reset")) {
+                                                    manager.setRotation(0, for: display)
+                                                }
+                                                .font(.caption)
+                                            }
+                                        }
+                                    }
                                 }
                             }
                             .font(.callout)

@@ -15,6 +15,9 @@ struct DisplayInfo: Identifiable, Hashable {
     let pixelWidth: Int
     let pixelHeight: Int
     let refreshRateHz: Int
+    let availableRefreshRates: [Int]
+    let rotationDegrees: Int
+    let canRotate: Bool
     let isHiDPI: Bool
     let supportsReferenceModes: Bool
     let availableReferenceModes: [String]
@@ -76,6 +79,7 @@ final class MonitorPanelBridge {
     private var isLoaded = false
 
     private typealias SetActivePresetIMP = @convention(c) (AnyObject, Selector, AnyObject) -> ObjCBool
+    private typealias SetOrientationIMP = @convention(c) (AnyObject, Selector, Int32) -> Void
 
     private init() {
         let path = "/System/Library/PrivateFrameworks/MonitorPanel.framework"
@@ -183,6 +187,44 @@ final class MonitorPanelBridge {
             object: nil
         )
         return success
+    }
+
+    func canChangeOrientation(mpDisplay: NSObject?) -> Bool {
+        guard let disp = mpDisplay,
+              disp.responds(to: NSSelectorFromString("canChangeOrientation")),
+              let val = disp.value(forKey: "canChangeOrientation") as? NSNumber else {
+            return true
+        }
+        return val.boolValue
+    }
+
+    func orientation(mpDisplay: NSObject?) -> Int? {
+        guard let disp = mpDisplay,
+              disp.responds(to: NSSelectorFromString("orientation")),
+              let val = disp.value(forKey: "orientation") as? NSNumber else {
+            return nil
+        }
+        let norm = ((val.intValue % 360) + 360) % 360
+        return [0, 90, 180, 270].contains(norm) ? norm : 0
+    }
+
+    @discardableResult
+    func setOrientation(_ degrees: Int, for displayID: CGDirectDisplayID) -> Bool {
+        let valid = [0, 90, 180, 270]
+        guard valid.contains(degrees), let disp = snapshotMPDisplays()[displayID] else {
+            return false
+        }
+        let sel = NSSelectorFromString("setOrientation:")
+        guard disp.responds(to: sel), let imp = disp.method(for: sel) else {
+            return false
+        }
+        let fn = unsafeBitCast(imp, to: SetOrientationIMP.self)
+        fn(disp, sel, Int32(degrees))
+        DistributedNotificationCenter.default().post(
+            name: NSNotification.Name("com.apple.ControlCenter.DisplayChanged"),
+            object: nil
+        )
+        return true
     }
 }
 
@@ -462,6 +504,10 @@ final class DisplayEngine {
             let refModes = hasRef ? MonitorPanelBridge.shared.availableReferenceModes(mpDisplay: mpObj) : []
             let activeRef = hasRef ? MonitorPanelBridge.shared.activeReferenceMode(mpDisplay: mpObj) : nil
             let activeICC = ColorSyncBridge.shared.activeICCProfileName(for: id)
+            let availRates = availableRefreshRates(for: id, logicalW: logicalW, logicalH: logicalH, isHiDPI: isHiDPI, currentHz: hz)
+            let rawRot = MonitorPanelBridge.shared.orientation(mpDisplay: mpObj) ?? Int(CGDisplayRotation(id).rounded())
+            let normRot = ((rawRot % 360) + 360) % 360
+            let canRot = MonitorPanelBridge.shared.canChangeOrientation(mpDisplay: mpObj)
 
             return DisplayInfo(
                 id: id,
@@ -473,6 +519,9 @@ final class DisplayEngine {
                 pixelWidth: pixelW,
                 pixelHeight: pixelH,
                 refreshRateHz: hz,
+                availableRefreshRates: availRates,
+                rotationDegrees: [0, 90, 180, 270].contains(normRot) ? normRot : 0,
+                canRotate: canRot,
                 isHiDPI: isHiDPI,
                 supportsReferenceModes: hasRef,
                 availableReferenceModes: refModes,
@@ -484,6 +533,59 @@ final class DisplayEngine {
             if lhs.isBuiltIn != rhs.isBuiltIn { return lhs.isBuiltIn }
             return lhs.name < rhs.name
         }
+    }
+
+    func availableRefreshRates(for displayID: CGDirectDisplayID, logicalW: Int, logicalH: Int, isHiDPI: Bool, currentHz: Int) -> [Int] {
+        let options: CFDictionary = [kCGDisplayShowDuplicateLowResolutionModes: kCFBooleanTrue!] as CFDictionary
+        guard let modes = CGDisplayCopyAllDisplayModes(displayID, options) as? [CGDisplayMode] else {
+            return currentHz > 0 ? [currentHz] : []
+        }
+        let sameSize = modes.filter { $0.width == logicalW && $0.height == logicalH }
+        let hiDPIMatch = sameSize.filter { ($0.pixelWidth >= $0.width * 2) == isHiDPI }
+        let pool = hiDPIMatch.isEmpty ? sameSize : hiDPIMatch
+        var rates = Set<Int>()
+        for m in pool {
+            let r = Int(m.refreshRate.rounded())
+            if r > 0 { rates.insert(r) }
+        }
+        if currentHz > 0 { rates.insert(currentHz) }
+        return rates.sorted()
+    }
+
+    @discardableResult
+    func setRefreshRate(_ targetHz: Int, for displayID: CGDirectDisplayID) -> Bool {
+        guard targetHz > 0, let currentMode = CGDisplayCopyDisplayMode(displayID) else {
+            return false
+        }
+        let targetW = currentMode.width
+        let targetH = currentMode.height
+        let targetHiDPI = currentMode.pixelWidth >= currentMode.width * 2
+        let options: CFDictionary = [kCGDisplayShowDuplicateLowResolutionModes: kCFBooleanTrue!] as CFDictionary
+        guard let modes = CGDisplayCopyAllDisplayModes(displayID, options) as? [CGDisplayMode] else {
+            return false
+        }
+        let sameSize = modes.filter { $0.width == targetW && $0.height == targetH }
+        let hiDPIMatch = sameSize.filter { ($0.pixelWidth >= $0.width * 2) == targetHiDPI }
+        let pool = hiDPIMatch.isEmpty ? sameSize : hiDPIMatch
+        guard let best = pool.min(by: { abs($0.refreshRate - Double(targetHz)) < abs($1.refreshRate - Double(targetHz)) }),
+              abs(best.refreshRate - Double(targetHz)) <= 2.5 else {
+            return false
+        }
+        var configRef: CGDisplayConfigRef?
+        guard CGBeginDisplayConfiguration(&configRef) == .success, let cfg = configRef else {
+            return false
+        }
+        let configureStatus = CGConfigureDisplayWithDisplayMode(cfg, displayID, best, nil)
+        if configureStatus != .success {
+            CGCancelDisplayConfiguration(cfg)
+            return false
+        }
+        return CGCompleteDisplayConfiguration(cfg, .permanently) == .success
+    }
+
+    @discardableResult
+    func setRotation(_ degrees: Int, for displayID: CGDirectDisplayID) -> Bool {
+        return MonitorPanelBridge.shared.setOrientation(degrees, for: displayID)
     }
 
     @discardableResult
