@@ -68,7 +68,8 @@ function getConfigPath() {
 function defaultConfig() {
   return {
     language: 'tr',
-    launchAtLogin: false,
+    launchAtLogin: true,
+    didApplyBackgroundDefaultsV3: false,
     pauseInCreativeApps: true,
     eyeRestReminderEnabled: false,
     profiles: {}
@@ -164,10 +165,11 @@ function startCreativeAppPolling() {
   }, 2500);
 }
 
-function createWindow() {
+function createWindow(startHidden = false) {
   mainWindow = new BrowserWindow({
     width: 820,
     height: 620,
+    show: !startHidden,
     minWidth: 720,
     minHeight: 540,
     title: 'NotchDisplay',
@@ -254,9 +256,16 @@ function checkGitHubUpdates() {
 
 app.whenReady().then(async () => {
   loadConfig();
+  if (!config.didApplyBackgroundDefaultsV3) {
+    config.launchAtLogin = true;
+    config.didApplyBackgroundDefaultsV3 = true;
+    persistConfig();
+  }
+  app.setLoginItemSettings({ openAtLogin: Boolean(config.launchAtLogin), args: ['--background'] });
   const list = await runHelper(['list']);
   displaysCache = Array.isArray(list) ? list : [];
-  createWindow();
+  const startHidden = process.argv.includes('--background');
+  createWindow(startHidden);
   createTray();
   await applyAllGamma();
   updateEyeRestTimer();
@@ -281,7 +290,7 @@ app.whenReady().then(async () => {
   ipcMain.handle('save-config', async (_e, next) => {
     config = { ...config, ...next };
     persistConfig();
-    app.setLoginItemSettings({ openAtLogin: Boolean(config.launchAtLogin) });
+    app.setLoginItemSettings({ openAtLogin: Boolean(config.launchAtLogin), args: ['--background'] });
     updateEyeRestTimer();
     await applyAllGamma();
     return config;

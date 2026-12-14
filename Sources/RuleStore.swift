@@ -198,7 +198,7 @@ enum MacBookNotchLayout: String, Codable, CaseIterable, Identifiable {
 }
 
 struct MenuPreferences: Codable {
-    var showDockIcon: Bool = true
+    var showDockIcon: Bool = false
     var notchHubEnabled: Bool = true
     var notchHUDEnabled: Bool = true
     var notchScreenMode: NotchScreenMode = .followActive
@@ -231,7 +231,7 @@ struct MenuPreferences: Codable {
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        showDockIcon = try c.decodeIfPresent(Bool.self, forKey: .showDockIcon) ?? true
+        showDockIcon = try c.decodeIfPresent(Bool.self, forKey: .showDockIcon) ?? false
         notchHubEnabled = try c.decodeIfPresent(Bool.self, forKey: .notchHubEnabled) ?? true
         notchHUDEnabled = try c.decodeIfPresent(Bool.self, forKey: .notchHUDEnabled) ?? true
         notchScreenMode = try c.decodeIfPresent(NotchScreenMode.self, forKey: .notchScreenMode) ?? .followActive
@@ -413,6 +413,8 @@ struct AppConfig: Codable {
     var accentTheme: AppAccentTheme = .cyan
     /// Görünüm modu (Sistem / Açık / Koyu)
     var appearanceMode: AppAppearanceMode = .system
+    /// v3.0 arka plan (Dock gizli + otomatik başlatma) tek seferlik geçiş bayrağı
+    var didApplyBackgroundDefaultsV3: Bool = false
 
     enum CodingKeys: String, CodingKey {
         case autoSwitchEnabled, useDDCForExternal, avoidGammaManipulation,
@@ -420,7 +422,7 @@ struct AppConfig: Codable {
              audioOutputUIDOnDisconnect, menuPrefs, rules,
              whiteDimmingProfilesByKey, pauseWhiteDimmingInAppSwitcher,
              excludeAdobeVideoApps, eyeRestReminderEnabled,
-             language, accentTheme, appearanceMode,
+             language, accentTheme, appearanceMode, didApplyBackgroundDefaultsV3,
              whiteDimmingEnabledByKey, whiteDimmingStrengthByKey
     }
 
@@ -442,6 +444,7 @@ struct AppConfig: Codable {
         language = try c.decodeIfPresent(AppLanguage.self, forKey: .language) ?? .tr
         accentTheme = try c.decodeIfPresent(AppAccentTheme.self, forKey: .accentTheme) ?? .cyan
         appearanceMode = try c.decodeIfPresent(AppAppearanceMode.self, forKey: .appearanceMode) ?? .system
+        didApplyBackgroundDefaultsV3 = try c.decodeIfPresent(Bool.self, forKey: .didApplyBackgroundDefaultsV3) ?? false
 
         if let profiles = try c.decodeIfPresent([String: WhiteDimmingProfile].self, forKey: .whiteDimmingProfilesByKey) {
             whiteDimmingProfilesByKey = profiles
@@ -479,6 +482,7 @@ struct AppConfig: Codable {
         try c.encode(language, forKey: .language)
         try c.encode(accentTheme, forKey: .accentTheme)
         try c.encode(appearanceMode, forKey: .appearanceMode)
+        try c.encode(didApplyBackgroundDefaultsV3, forKey: .didApplyBackgroundDefaultsV3)
     }
 }
 
@@ -560,6 +564,12 @@ final class DisplayAutomationManager: ObservableObject {
     private init() {
         loadConfig()
         launchAtLogin = FileManager.default.fileExists(atPath: launchAgentURL.path)
+        if !config.didApplyBackgroundDefaultsV3 {
+            config.menuPrefs.showDockIcon = false
+            config.didApplyBackgroundDefaultsV3 = true
+            setLaunchAtLogin(true)
+            saveConfig()
+        }
         refreshHardwareState()
         startMonitoring()
     }
@@ -621,6 +631,7 @@ final class DisplayAutomationManager: ObservableObject {
 
     func resetAllSettings() {
         config = AppConfig()
+        config.didApplyBackgroundDefaultsV3 = true
         saveConfig()
         syncDockIconVisibility()
         applyAppearanceMode()

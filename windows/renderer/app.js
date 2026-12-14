@@ -114,7 +114,7 @@ const I18N = {
 };
 
 let displays = [];
-let config = { language: 'tr', launchAtLogin: false, pauseInCreativeApps: true, eyeRestReminderEnabled: false, profiles: {} };
+let config = { language: 'tr', launchAtLogin: true, pauseInCreativeApps: true, eyeRestReminderEnabled: false, profiles: {} };
 let latestUrl = '';
 
 const t = (key) => (I18N[config.language] || I18N.tr)[key] || key;

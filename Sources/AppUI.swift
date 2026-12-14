@@ -2828,7 +2828,7 @@ struct MenuSettingsTab: View {
                 ))
                 .disabled(!manager.config.menuPrefs.notchHubEnabled)
 
-                Toggle(lang.t("Dock'ta uygulama simgesini göster (MacBook çentiği menü simgesini gizlediğinde önerilir)", "Show app icon in Dock (recommended on notched MacBooks)"), isOn: Binding(
+                Toggle(lang.t("Dock'ta uygulama simgesini göster (kapalıyken arka planda menü çubuğu ve çentikten çalışır)", "Show app icon in Dock (when off, runs cleanly in menu bar & notch)"), isOn: Binding(
                     get: { manager.config.menuPrefs.showDockIcon },
                     set: {
                         manager.config.menuPrefs.showDockIcon = $0
