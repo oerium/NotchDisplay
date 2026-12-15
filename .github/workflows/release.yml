@@ -135,10 +135,14 @@ jobs:
           & $csc /nologo /optimize+ /target:exe /out:windows\native\NotchDisplayHelper.exe windows\native\NotchDisplayHelper.cs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Install dependencies and build Windows packages
+      - name: Sync version from version.json and build Windows packages
         working-directory: windows
         shell: pwsh
         run: |
+          $ver = (Get-Content ..\version.json -Raw | ConvertFrom-Json).version
+          $pkg = Get-Content package.json -Raw | ConvertFrom-Json
+          $pkg.version = $ver
+          $pkg | ConvertTo-Json -Depth 10 | Set-Content -Path package.json -Encoding UTF8
           npm install
           npx electron-builder --win nsis portable --x64
 
@@ -165,6 +169,11 @@ jobs:
           path: release-assets
           merge-multiple: true
 
+      - name: Generate SHA256SUMS.txt
+        run: |
+          cd release-assets
+          sha256sum * > SHA256SUMS.txt
+
       - name: Publish Release
         uses: softprops/action-gh-release@v2
         with:
@@ -173,4 +182,5 @@ jobs:
             release-assets/*.dmg
             release-assets/*.zip
             release-assets/*.exe
+            release-assets/SHA256SUMS.txt
             version.json

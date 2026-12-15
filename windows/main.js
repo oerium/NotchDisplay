@@ -221,6 +221,17 @@ function createTray() {
   tray.setContextMenu(menu);
 }
 
+function isNewerVersion(remote, current) {
+  const pa = String(remote || '').replace(/^[vV]/, '').split('.').map((n) => parseInt(n, 10) || 0);
+  const pb = String(current || '').replace(/^[vV]/, '').split('.').map((n) => parseInt(n, 10) || 0);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i += 1) {
+    const x = pa[i] || 0;
+    const y = pb[i] || 0;
+    if (x !== y) return x > y;
+  }
+  return false;
+}
+
 function checkGitHubUpdates() {
   return new Promise((resolve) => {
     const req = https.get(
@@ -241,7 +252,7 @@ function checkGitHubUpdates() {
               ok: true,
               currentVersion: app.getVersion(),
               latestVersion: remote,
-              hasUpdate: remote && remote !== app.getVersion(),
+              hasUpdate: Boolean(remote && isNewerVersion(remote, app.getVersion())),
               url: json.html_url || `https://github.com/${GITHUB_REPO}/releases`
             });
           } catch {
@@ -359,6 +370,13 @@ app.whenReady().then(async () => {
     if (typeof url === 'string' && url.startsWith('https://github.com/')) {
       shell.openExternal(url);
     }
+  });
+
+  ipcMain.handle('submit-feedback', (_e, payload) => {
+    const title = encodeURIComponent(`[Windows v${app.getVersion()}] ${payload?.type || 'Feedback'}: ${payload?.subject || ''}`);
+    const body = encodeURIComponent(`${payload?.message || ''}\n\n---\nPlatform: Windows (${process.arch})\nVersion: ${app.getVersion()}`);
+    shell.openExternal(`https://github.com/${GITHUB_REPO}/issues/new?title=${title}&body=${body}`);
+    return { ok: true };
   });
 });
 
