@@ -434,8 +434,34 @@ async function downloadAndVerifyUpdate(assetUrl, assetName, expectedSha256) {
   return dest;
 }
 
+async function applyWindowsUpdateAndExit(installerPath) {
+  const portableTarget = process.env.PORTABLE_EXECUTABLE_FILE || '';
+  const exePath = portableTarget || process.execPath;
+  const isPortable = Boolean(portableTarget);
+  const psCmd = isPortable
+    ? '$p=[int]$env:OER_WAIT_PID; while (Get-Process -Id $p -ErrorAction SilentlyContinue) { Start-Sleep -Milliseconds 250 }; Start-Sleep -Milliseconds 400; Copy-Item -LiteralPath $env:OER_INSTALLER -Destination $env:OER_APP_EXE -Force; Start-Process -FilePath $env:OER_APP_EXE'
+    : '$p=[int]$env:OER_WAIT_PID; while (Get-Process -Id $p -ErrorAction SilentlyContinue) { Start-Sleep -Milliseconds 250 }; Start-Sleep -Milliseconds 400; Start-Process -FilePath $env:OER_INSTALLER -ArgumentList "/S" -Wait -PassThru | Out-Null; if (Test-Path -LiteralPath $env:OER_APP_EXE) { Start-Process -FilePath $env:OER_APP_EXE }';
+
+  const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', psCmd], {
+    detached: true,
+    stdio: 'ignore',
+    windowsHide: true,
+    env: {
+      ...process.env,
+      OER_WAIT_PID: String(process.pid),
+      OER_INSTALLER: installerPath,
+      OER_APP_EXE: exePath
+    }
+  });
+  child.unref();
+  isQuitting = true;
+  await resetAllGamma();
+  setTimeout(() => app.exit(0), 250);
+}
+
 async function checkGitHubUpdates(autoDownload = true) {
   if (updateState.status === 'downloading') return { ok: true, currentVersion: app.getVersion(), ...updateState };
+  const isPortable = Boolean(process.env.PORTABLE_EXECUTABLE_FILE);
   updateState = { ...updateState, status: 'checking' };
   broadcastUpdateState();
   try {
@@ -452,7 +478,8 @@ async function checkGitHubUpdates(autoDownload = true) {
       broadcastUpdateState();
       return { ok: true, currentVersion: app.getVersion(), latestVersion: remote, hasUpdate: false, url: releaseUrl };
     }
-    let setupName = `NotchDisplay-Setup-v${remote}.exe`;
+    const assetRegex = isPortable ? /portable.*\.exe$/i : /setup.*\.exe$/i;
+    let setupName = isPortable ? `NotchDisplay-Portable-v${remote}.exe` : `NotchDisplay-Setup-v${remote}.exe`;
     let expectedSha = '';
     try {
       const { res: sr } = await fetchHttpsFollow(`https://github.com/${GITHUB_REPO}/releases/download/${rawTag}/SHA256SUMS.txt`);
@@ -460,14 +487,15 @@ async function checkGitHubUpdates(autoDownload = true) {
       for await (const c of sr) st += c;
       for (const line of st.split(/\r?\n/)) {
         const m = line.trim().match(/^([a-f0-9]{64})\s+\*?(.+)$/i);
-        if (m && /setup.*\.exe$/i.test(m[2].trim())) { expectedSha = m[1]; setupName = m[2].trim(); break; }
+        if (m && assetRegex.test(m[2].trim())) { expectedSha = m[1]; setupName = m[2].trim(); break; }
       }
     } catch {}
-    const setupUrl = `https://github.com/${GITHUB_REPO}/releases/download/${rawTag}/${encodeURIComponent(setupName)}`;
+    const ghName = setupName.replace(/\s+/g, '.');
+    const setupUrl = `https://github.com/${GITHUB_REPO}/releases/download/${rawTag}/${encodeURIComponent(ghName)}`;
     if (autoDownload) {
       updateState = { status: 'downloading', latestVersion: remote, installerPath: '', url: releaseUrl, progress: 0 };
       broadcastUpdateState();
-      const dest = await downloadAndVerifyUpdate(setupUrl, setupName, expectedSha);
+      const dest = await downloadAndVerifyUpdate(setupUrl, ghName, expectedSha);
       updateState = { status: 'ready', latestVersion: remote, installerPath: dest, url: releaseUrl, progress: 100 };
       broadcastUpdateState();
       const isTR = config.language !== 'en';
@@ -476,21 +504,11 @@ async function checkGitHubUpdates(autoDownload = true) {
           title: isTR ? `NotchDisplay v${remote} Kuruluyor` : `Installing NotchDisplay v${remote}`,
           body: isTR ? 'Güncelleme doğrulandı; uygulama şimdi otomatik güncellenip yeniden başlayacak.' : 'Update verified; auto-updating and relaunching now.'
         }).show();
-        setTimeout(async () => {
+        setTimeout(() => {
           if (!isPausedForCreative && updateState.installerPath && fs.existsSync(updateState.installerPath)) {
-            try {
-              const dir = path.dirname(updateState.installerPath);
-              const helperCmd = path.join(dir, 'apply-update.cmd');
-              const script = ['@echo off', 'timeout /t 1 /nobreak >nul', `"${updateState.installerPath}" /S`, `start "" "${process.execPath}"`, 'del "%~f0"'].join('\r\n');
-              fs.writeFileSync(helperCmd, script, 'utf8');
-              const child = spawn('cmd.exe', ['/c', helperCmd], { detached: true, stdio: 'ignore', windowsHide: true });
-              child.unref();
-              isQuitting = true;
-              await resetAllGamma();
-              setTimeout(() => app.quit(), 350);
-            } catch {}
+            applyWindowsUpdateAndExit(updateState.installerPath);
           }
-        }, 3000);
+        }, 2500);
       } else {
         new Notification({
           title: isTR ? `NotchDisplay v${remote} Hazır` : `NotchDisplay v${remote} Ready`,
@@ -713,25 +731,7 @@ app.whenReady().then(async () => {
   ipcMain.handle('get-update-state', () => updateState);
   ipcMain.handle('install-ready-update', async () => {
     if (updateState.installerPath && fs.existsSync(updateState.installerPath)) {
-      try {
-        const dir = path.dirname(updateState.installerPath);
-        const helperCmd = path.join(dir, 'apply-update.cmd');
-        const script = [
-          '@echo off',
-          'timeout /t 1 /nobreak >nul',
-          `"${updateState.installerPath}" /S`,
-          `start "" "${process.execPath}"`,
-          'del "%~f0"'
-        ].join('\r\n');
-        fs.writeFileSync(helperCmd, script, 'utf8');
-        const child = spawn('cmd.exe', ['/c', helperCmd], { detached: true, stdio: 'ignore', windowsHide: true });
-        child.unref();
-      } catch {
-        shell.openPath(updateState.installerPath);
-      }
-      isQuitting = true;
-      await resetAllGamma();
-      setTimeout(() => app.quit(), 350);
+      await applyWindowsUpdateAndExit(updateState.installerPath);
       return { ok: true };
     }
     if (updateState.url) shell.openExternal(updateState.url);

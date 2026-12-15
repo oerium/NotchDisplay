@@ -3502,7 +3502,7 @@ final class NotchUpdateManager: ObservableObject {
 
             let remote = rawTag.trimmingCharacters(in: CharacterSet(charactersIn: "vV "))
             let finish: (String?, String?) -> Void = { zipFile, expectedHash in
-                let name = zipFile ?? "NotchDisplay-v\(remote)-macOS.zip"
+                let name = (zipFile ?? "NotchDisplay-v\(remote)-macOS.zip").replacingOccurrences(of: " ", with: ".")
                 let encoded = name.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? name
                 let zipURL = URL(string: "https://github.com/\(self.repo)/releases/download/\(rawTag)/\(encoded)")
                 DispatchQueue.main.async {
@@ -3570,12 +3570,19 @@ final class NotchUpdateManager: ObservableObject {
             self.errorMessage = nil
             self.statusMessage = lang.t("v\(self.latestVersion) indiriliyor ve SHA-256 doğrulanıyor…", "Downloading v\(self.latestVersion) and verifying SHA-256…")
         }
-        URLSession.shared.downloadTask(with: url) { [weak self] tmpURL, _, err in
+        URLSession.shared.downloadTask(with: url) { [weak self] tmpURL, resp, err in
             guard let self else { return }
             if let err {
                 DispatchQueue.main.async {
                     self.isDownloading = false
                     self.errorMessage = err.localizedDescription
+                }
+                return
+            }
+            if let http = resp as? HTTPURLResponse, http.statusCode >= 400 {
+                DispatchQueue.main.async {
+                    self.isDownloading = false
+                    self.errorMessage = "HTTP \(http.statusCode) (\(self.assetName))"
                 }
                 return
             }
@@ -3621,14 +3628,17 @@ final class NotchUpdateManager: ObservableObject {
                 while kill -0 \(pid) 2>/dev/null; do sleep 0.2; done
                 rm -rf "$1"
                 mv "$2" "$1"
+                xattr -dr com.apple.quarantine "$1" 2>/dev/null || true
                 open "$1"
                 rm -rf "$3"
                 """
                 try script.write(toFile: scriptPath, atomically: true, encoding: .utf8)
                 try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: scriptPath)
                 let runner = Process()
-                runner.executableURL = URL(fileURLWithPath: "/bin/sh")
-                runner.arguments = [scriptPath, targetApp, newApp.path, stageDir.path]
+                runner.executableURL = URL(fileURLWithPath: "/usr/bin/nohup")
+                runner.arguments = ["/bin/sh", scriptPath, targetApp, newApp.path, stageDir.path]
+                runner.standardOutput = FileHandle.nullDevice
+                runner.standardError = FileHandle.nullDevice
                 try runner.run()
                 DispatchQueue.main.async {
                     self.isDownloading = false
