@@ -3465,7 +3465,7 @@ final class NotchUpdateManager: ObservableObject {
     }
 
     func checkForUpdates(interactive: Bool) {
-        guard !isChecking, let url = URL(string: "https://api.github.com/repos/\(repo)/releases/latest") else { return }
+        guard !isChecking, let latestURL = URL(string: "https://github.com/\(repo)/releases/latest") else { return }
         DispatchQueue.main.async {
             self.isChecking = true
             self.errorMessage = nil
@@ -3473,11 +3473,13 @@ final class NotchUpdateManager: ObservableObject {
                 self.statusMessage = DisplayAutomationManager.shared.lang.t("Güncellemeler kontrol ediliyor…", "Checking for updates…")
             }
         }
-        var req = URLRequest(url: url, timeoutInterval: 15)
-        req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        // Use github.com/releases/latest redirect (zero api.github.com 60 req/hr rate limit!)
+        var req = URLRequest(url: latestURL, timeoutInterval: 15)
+        req.httpMethod = "HEAD"
         req.setValue("NotchDisplay/\(currentVersion)", forHTTPHeaderField: "User-Agent")
+        req.cachePolicy = .reloadIgnoringLocalCacheData
 
-        URLSession.shared.dataTask(with: req) { [weak self] data, resp, err in
+        URLSession.shared.dataTask(with: req) { [weak self] _, resp, err in
             guard let self else { return }
             let lang = DisplayAutomationManager.shared.lang
             if let err {
@@ -3487,9 +3489,10 @@ final class NotchUpdateManager: ObservableObject {
                 }
                 return
             }
-            guard let data,
-                  let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let tag = obj["tag_name"] as? String else {
+            guard let finalURL = resp?.url,
+                  finalURL.path.contains("/releases/tag/"),
+                  let rawTag = finalURL.path.components(separatedBy: "/releases/tag/").last?.trimmingCharacters(in: CharacterSet(charactersIn: "/ ")),
+                  !rawTag.isEmpty else {
                 DispatchQueue.main.async {
                     self.isChecking = false
                     if interactive { self.errorMessage = lang.t("Sürüm bilgisi alınamadı.", "Could not read release info.") }
@@ -3497,22 +3500,17 @@ final class NotchUpdateManager: ObservableObject {
                 return
             }
 
-            let remote = tag.trimmingCharacters(in: CharacterSet(charactersIn: "vV "))
-            let htmlURL = (obj["html_url"] as? String).flatMap { URL(string: $0) } ?? self.releasePageURL
-            let assets = (obj["assets"] as? [[String: Any]]) ?? []
-            let dmgAsset = assets.first { (($0["name"] as? String) ?? "").lowercased().hasSuffix(".dmg") }
-            let shaAsset = assets.first { (($0["name"] as? String) ?? "").lowercased() == "sha256sums.txt" }
-            let dmgURL = (dmgAsset?["browser_download_url"] as? String).flatMap { URL(string: $0) }
-            let dmgName = (dmgAsset?["name"] as? String) ?? "NotchDisplay-v\(remote)-macOS.dmg"
-            let shaURL = (shaAsset?["browser_download_url"] as? String).flatMap { URL(string: $0) }
-
-            let finish: (String?) -> Void = { expectedHash in
+            let remote = rawTag.trimmingCharacters(in: CharacterSet(charactersIn: "vV "))
+            let finish: (String?, String?) -> Void = { dmgFile, expectedHash in
+                let name = dmgFile ?? "NotchDisplay-v\(remote)-macOS.dmg"
+                let encoded = name.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? name
+                let dmgURL = URL(string: "https://github.com/\(self.repo)/releases/download/\(rawTag)/\(encoded)")
                 DispatchQueue.main.async {
                     self.isChecking = false
                     self.latestVersion = remote
-                    self.releasePageURL = htmlURL
+                    self.releasePageURL = finalURL
                     self.downloadURL = dmgURL
-                    self.assetName = dmgName
+                    self.assetName = name
                     self.expectedSHA256 = expectedHash
                     if self.isNewer(remote, than: self.currentVersion) {
                         self.hasUpdate = true
@@ -3532,22 +3530,28 @@ final class NotchUpdateManager: ObservableObject {
                 }
             }
 
-            if let shaURL, self.isNewer(remote, than: self.currentVersion) {
+            if self.isNewer(remote, than: self.currentVersion),
+               let shaURL = URL(string: "https://github.com/\(self.repo)/releases/download/\(rawTag)/SHA256SUMS.txt") {
                 URLSession.shared.dataTask(with: shaURL) { shaData, _, _ in
-                    var found: String? = nil
+                    var foundName: String? = nil
+                    var foundHash: String? = nil
                     if let shaData, let text = String(data: shaData, encoding: .utf8) {
                         for line in text.split(whereSeparator: \.isNewline) {
                             let parts = line.split(separator: " ", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
-                            if parts.count == 2, parts[1].replacingOccurrences(of: "*", with: "") == dmgName {
-                                found = parts[0]
-                                break
+                            if parts.count == 2 {
+                                let fname = parts[1].replacingOccurrences(of: "*", with: "")
+                                if fname.lowercased().hasSuffix(".dmg") {
+                                    foundHash = parts[0]
+                                    foundName = fname
+                                    break
+                                }
                             }
                         }
                     }
-                    finish(found)
+                    finish(foundName, foundHash)
                 }.resume()
             } else {
-                finish(nil)
+                finish(nil, nil)
             }
         }.resume()
     }
