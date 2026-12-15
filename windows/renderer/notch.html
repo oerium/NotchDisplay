@@ -210,6 +210,7 @@
         <button class="htab" data-htab="calendar">📅 Takvim</button>
         <button class="htab" data-htab="shelf">📥 Dosya Rafı</button>
         <button class="htab" data-htab="display">👁 Ekran &amp; Göz</button>
+        <button class="htab" data-htab="shortcuts">⚡ Kestirmeler</button>
       </div>
 
       <!-- 1. Media -->
@@ -269,9 +270,21 @@
         </div>
         <div style="display:flex;gap:6px;justify-content:space-between;margin-top:2px;">
           <button class="btn-sm" id="btnOffDim">✕ Beyaz Kısma Kapat</button>
-          <button class="btn-sm" data-sc="lock">🔒 Kilitle</button>
           <button class="btn-sm" id="btnEyeRest">⏱ 20-20-20</button>
-          <button class="btn-sm" data-sc="displaySettings">🖥 Ekran Ayarı</button>
+        </div>
+      </div>
+
+      <!-- 5. Dedicated Quick Shortcuts Tab -->
+      <div class="hpanel" id="hp-shortcuts">
+        <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;">
+          <button class="mode-btn" style="text-align:center;" data-sc="screenshot"><div style="font-size:17px;">✂️</div>Ekran Alıntısı</button>
+          <button class="mode-btn" style="text-align:center;" data-sc="lock"><div style="font-size:17px;">🔒</div>Ekranı Kilitle</button>
+          <button class="mode-btn" style="text-align:center;" data-sc="displaySettings"><div style="font-size:17px;">🖥</div>Ekran Ayarı</button>
+          <button class="mode-btn" style="text-align:center;" data-sc="soundSettings"><div style="font-size:17px;">🔊</div>Ses Ayarı</button>
+          <button class="mode-btn" style="text-align:center;" data-sc="calculator"><div style="font-size:17px;">🧮</div>Hesap Mak.</button>
+          <button class="mode-btn" style="text-align:center;" data-sc="notepad"><div style="font-size:17px;">📝</div>Not Defteri</button>
+          <button class="mode-btn" style="text-align:center;" id="scEyeRest2"><div style="font-size:17px;">⏱</div>20-20-20</button>
+          <button class="mode-btn" style="text-align:center;background:rgba(13,166,232,0.28);border-color:rgba(13,166,232,0.6);" id="scSettings2"><div style="font-size:17px;">⚙</div>Ayarlar</button>
         </div>
       </div>
     </div>
@@ -364,6 +377,8 @@
     });
     document.getElementById('btnOffDim').addEventListener('click', () => window.notchDisplay.disableDimmingAll());
     document.getElementById('btnEyeRest').addEventListener('click', () => window.notchDisplay.testEyeRest());
+    document.getElementById('scEyeRest2').addEventListener('click', () => window.notchDisplay.testEyeRest());
+    document.getElementById('scSettings2').addEventListener('click', () => window.notchDisplay.showMainWindow());
 
     // File Shelf Drag & Drop
     const dz = document.getElementById('dropZone');
@@ -441,7 +456,7 @@
       const dot = document.getElementById('dot');
       dot.className = st.paused ? 'dot paused' : (st.eyeHealthActive ? 'dot' : 'dot off');
 
-      const tabs = st.tabs || { media: true, calendar: true, shelf: true, display: true };
+      const tabs = st.tabs || { media: true, calendar: true, shelf: true, display: true, shortcuts: true };
       document.querySelectorAll('.htab').forEach((b) => {
         b.classList.toggle('hidden', tabs[b.getAttribute('data-htab')] === false);
       });

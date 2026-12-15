@@ -111,7 +111,7 @@ function defaultConfig() {
     notchWidth: 240,
     notchHeight: 30,
     notchOpacity: 88,
-    notchTabs: { media: true, calendar: true, shelf: true, display: true },
+    notchTabs: { media: true, calendar: true, shelf: true, display: true, shortcuts: true },
     shelfItems: [],
     calendarNotes: [],
     rules: DEFAULT_RULES,
