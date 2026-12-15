@@ -1,12 +1,15 @@
-const { app, BrowserWindow, Tray, Menu, ipcMain, Notification, shell, nativeImage } = require('electron');
+'use strict';
+
+const { app, BrowserWindow, Tray, Menu, ipcMain, Notification, shell, nativeImage, screen, dialog, clipboard } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const os = require('os');
 const https = require('https');
 const crypto = require('crypto');
 const { execFile, spawn } = require('child_process');
 
 const GITHUB_REPO = 'oerium/NotchDisplay';
-const CREATIVE_PROCESSES = new Set(['afterfx', 'adobe premiere pro']);
+const CREATIVE_PROCESSES = new Set(['afterfx', 'adobe premiere pro', 'photoshop', 'resolve']);
 
 const PRESETS = {
   eyeHealth:    { strength: 0.72, overallDim: 0.22, clarity: 0.65, threshold: 0.56, warmth: 0.22 },
@@ -18,22 +21,39 @@ const PRESETS = {
   codeReading:  { strength: 0.68, overallDim: 0.18, clarity: 0.72, threshold: 0.58, warmth: 0.28 }
 };
 
+const DEFAULT_RULES = [
+  { id: 'rule-ae', appName: 'Adobe After Effects', processName: 'afterfx', action: 'disable', enabled: true },
+  { id: 'rule-pr', appName: 'Adobe Premiere Pro', processName: 'adobe premiere pro', action: 'disable', enabled: true },
+  { id: 'rule-ps', appName: 'Adobe Photoshop', processName: 'photoshop', action: 'disable', enabled: true },
+  { id: 'rule-code', appName: 'VS Code', processName: 'code', action: 'codeReading', enabled: false }
+];
+
 let mainWindow = null;
+let notchWindow = null;
 let tray = null;
 let isQuitting = false;
 let displaysCache = [];
 let isPausedForCreative = false;
 let pausedAppName = '';
+let activeRuleAction = null; // null | 'disable' | presetId
 let eyeRestTimer = null;
 let pollTimer = null;
 let updateCheckTimer = null;
+let eventLog = [];
+
 let updateState = {
-  status: 'idle', // idle | checking | downloading | ready | upToDate | error
+  status: 'idle',
   latestVersion: '',
   installerPath: '',
   url: '',
   progress: 0
 };
+
+function logEvent(msg) {
+  const line = `[${new Date().toISOString()}] ${msg}`;
+  eventLog.push(line);
+  if (eventLog.length > 200) eventLog.shift();
+}
 
 function getHelperPath() {
   if (app.isPackaged) {
@@ -77,10 +97,15 @@ function getConfigPath() {
 function defaultConfig() {
   return {
     language: 'tr',
+    appearanceMode: 'system', // system | light | dark
+    accentTheme: 'ocean',     // emerald | ocean | violet | coral | rose | amber | ruby | slate
     launchAtLogin: true,
     didApplyBackgroundDefaultsV3: false,
     pauseInCreativeApps: true,
     eyeRestReminderEnabled: false,
+    notchHubEnabled: true,
+    notchAutoExpand: true,
+    rules: DEFAULT_RULES,
     profiles: {}
   };
 }
@@ -90,7 +115,11 @@ let config = defaultConfig();
 function loadConfig() {
   try {
     const raw = fs.readFileSync(getConfigPath(), 'utf8');
-    config = { ...defaultConfig(), ...JSON.parse(raw) };
+    const parsed = JSON.parse(raw);
+    config = { ...defaultConfig(), ...parsed };
+    if (!Array.isArray(config.rules) || !config.rules.length) {
+      config.rules = DEFAULT_RULES;
+    }
   } catch {
     config = defaultConfig();
   }
@@ -103,11 +132,37 @@ function persistConfig() {
   } catch {}
 }
 
+function broadcastNotchState() {
+  if (!notchWindow || notchWindow.isDestroyed()) return;
+  const anyEnabled = displaysCache.some((d) => config.profiles[d.deviceName]?.enabled);
+  notchWindow.webContents.send('notch-state', {
+    language: config.language,
+    accentTheme: config.accentTheme,
+    eyeHealthActive: anyEnabled && !isPausedForCreative,
+    paused: isPausedForCreative,
+    pausedAppName,
+    displaysCount: displaysCache.length,
+    autoExpand: config.notchAutoExpand !== false
+  });
+}
+
 async function applyAllGamma() {
   if (!Array.isArray(displaysCache)) return;
   for (const d of displaysCache) {
+    if (isPausedForCreative || activeRuleAction === 'disable') {
+      await runHelper(['reset-gamma', d.deviceName]);
+      continue;
+    }
+    if (activeRuleAction && PRESETS[activeRuleAction]) {
+      const p = PRESETS[activeRuleAction];
+      await runHelper([
+        'set-gamma', d.deviceName,
+        String(p.strength), String(p.overallDim), String(p.clarity), String(p.threshold), String(p.warmth)
+      ]);
+      continue;
+    }
     const prof = config.profiles[d.deviceName];
-    if (!prof || !prof.enabled || isPausedForCreative) {
+    if (!prof || !prof.enabled) {
       await runHelper(['reset-gamma', d.deviceName]);
     } else {
       await runHelper([
@@ -121,6 +176,7 @@ async function applyAllGamma() {
       ]);
     }
   }
+  broadcastNotchState();
 }
 
 async function resetAllGamma() {
@@ -150,40 +206,105 @@ function showEyeRestNotification() {
   }).show();
 }
 
-function startCreativeAppPolling() {
+function startRuleAndCreativePolling() {
   if (pollTimer) clearInterval(pollTimer);
   pollTimer = setInterval(async () => {
-    if (!config.pauseInCreativeApps) {
-      if (isPausedForCreative) {
-        isPausedForCreative = false;
-        pausedAppName = '';
-        await applyAllGamma();
-        mainWindow?.webContents.send('pause-state', { paused: false, appName: '' });
-      }
-      return;
-    }
     const res = await runHelper(['frontmost-app']);
-    const proc = (res.processName || '').toLowerCase();
-    const shouldPause = CREATIVE_PROCESSES.has(proc);
-    if (shouldPause !== isPausedForCreative) {
-      isPausedForCreative = shouldPause;
-      pausedAppName = shouldPause ? (proc === 'afterfx' ? 'After Effects' : 'Premiere Pro') : '';
+    const proc = String(res.processName || '').toLowerCase();
+
+    let nextPaused = false;
+    let nextApp = '';
+    let nextRuleAction = null;
+
+    // 1. Check user-defined rules first
+    const matchedRule = (config.rules || []).find(
+      (r) => r.enabled && r.processName && proc === String(r.processName).toLowerCase()
+    );
+    if (matchedRule) {
+      nextRuleAction = matchedRule.action;
+      if (matchedRule.action === 'disable') {
+        nextPaused = true;
+        nextApp = matchedRule.appName || matchedRule.processName;
+      }
+    } else if (config.pauseInCreativeApps && CREATIVE_PROCESSES.has(proc)) {
+      nextPaused = true;
+      nextApp = proc === 'afterfx' ? 'After Effects' : proc === 'adobe premiere pro' ? 'Premiere Pro' : proc;
+      nextRuleAction = 'disable';
+    }
+
+    if (nextPaused !== isPausedForCreative || nextRuleAction !== activeRuleAction || nextApp !== pausedAppName) {
+      isPausedForCreative = nextPaused;
+      pausedAppName = nextApp;
+      activeRuleAction = nextRuleAction;
+      logEvent(`Rule state changed: paused=${nextPaused} app=${nextApp} action=${nextRuleAction || 'none'}`);
       await applyAllGamma();
       mainWindow?.webContents.send('pause-state', { paused: isPausedForCreative, appName: pausedAppName });
     }
-  }, 2500);
+  }, 2200);
+}
+
+// ---------- Floating Dynamic Notch Hub Window (Windows) ----------
+function positionNotchWindow(expanded = false) {
+  if (!notchWindow || notchWindow.isDestroyed()) return;
+  const primary = screen.getPrimaryDisplay();
+  const bounds = primary.bounds;
+  const w = expanded ? 430 : 220;
+  const h = expanded ? 148 : 30;
+  const x = Math.round(bounds.x + (bounds.width - w) / 2);
+  const y = bounds.y;
+  notchWindow.setBounds({ x, y, width: w, height: h }, false);
+}
+
+function syncNotchWindow() {
+  if (config.notchHubEnabled === false) {
+    if (notchWindow && !notchWindow.isDestroyed()) {
+      notchWindow.close();
+      notchWindow = null;
+    }
+    return;
+  }
+  if (notchWindow && !notchWindow.isDestroyed()) {
+    broadcastNotchState();
+    return;
+  }
+  notchWindow = new BrowserWindow({
+    width: 220,
+    height: 30,
+    frame: false,
+    transparent: true,
+    resizable: false,
+    movable: false,
+    minimizable: false,
+    maximizable: false,
+    focusable: false,
+    alwaysOnTop: true,
+    skipTaskbar: true,
+    hasShadow: false,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true
+    }
+  });
+  notchWindow.setAlwaysOnTop(true, 'screen-saver');
+  notchWindow.setVisibleOnAllWorkspaces(true);
+  positionNotchWindow(false);
+  notchWindow.loadFile(path.join(__dirname, 'renderer', 'notch.html'));
+  notchWindow.webContents.on('did-finish-load', () => broadcastNotchState());
+  notchWindow.on('closed', () => { notchWindow = null; });
 }
 
 function createWindow(startHidden = false) {
   mainWindow = new BrowserWindow({
-    width: 820,
-    height: 620,
+    width: 900,
+    height: 640,
     show: !startHidden,
-    minWidth: 720,
+    minWidth: 760,
     minHeight: 540,
-    title: 'NotchDisplay',
+    title: 'NotchDisplay — Ayarlar',
     icon: getAssetPath('AppIcon.ico'),
-    backgroundColor: '#111420',
+    backgroundColor: '#1c1c1e',
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -209,17 +330,14 @@ function createTray() {
   tray.setToolTip('NotchDisplay');
   tray.on('click', () => {
     if (!mainWindow) return;
-    if (mainWindow.isVisible()) {
-      mainWindow.focus();
-    } else {
-      mainWindow.show();
-    }
+    if (mainWindow.isVisible()) mainWindow.focus();
+    else mainWindow.show();
   });
   const menu = Menu.buildFromTemplate([
-    { label: 'NotchDisplay', click: () => mainWindow?.show() },
+    { label: 'NotchDisplay — Ayarlar', click: () => mainWindow?.show() },
     { type: 'separator' },
     {
-      label: 'Quit',
+      label: 'Çıkış / Quit',
       click: async () => {
         isQuitting = true;
         await resetAllGamma();
@@ -230,13 +348,12 @@ function createTray() {
   tray.setContextMenu(menu);
 }
 
+// ---------- Rate-Limit-Free SHA-256 Verified In-Place Auto-Updater ----------
 function isNewerVersion(remote, current) {
   const pa = String(remote || '').replace(/^[vV]/, '').split('.').map((n) => parseInt(n, 10) || 0);
   const pb = String(current || '').replace(/^[vV]/, '').split('.').map((n) => parseInt(n, 10) || 0);
   for (let i = 0; i < Math.max(pa.length, pb.length); i += 1) {
-    const x = pa[i] || 0;
-    const y = pb[i] || 0;
-    if (x !== y) return x > y;
+    if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) > (pb[i] || 0);
   }
   return false;
 }
@@ -320,7 +437,6 @@ async function checkGitHubUpdates(autoDownload = true) {
   updateState = { ...updateState, status: 'checking' };
   broadcastUpdateState();
   try {
-    // Rate-limit-free github.com/releases/latest redirect + SHA256SUMS.txt
     const { res, finalUrl } = await fetchHttpsFollow(`https://github.com/${GITHUB_REPO}/releases/latest`, { method: 'HEAD' });
     res.resume();
     const tagMatch = String(finalUrl || '').match(/\/releases\/tag\/([^/?#]+)/i);
@@ -369,8 +485,22 @@ async function checkGitHubUpdates(autoDownload = true) {
   }
 }
 
+function buildDiagnosticSummary(userNote = '') {
+  return [
+    `NotchDisplay Windows Diagnostic Report`,
+    `Version: v${app.getVersion()}`,
+    `OS: Windows ${os.release()} (${process.arch})`,
+    `Displays: ${displaysCache.length}`,
+    `Notch Hub Enabled: ${config.notchHubEnabled !== false}`,
+    `Active Rules: ${(config.rules || []).filter((r) => r.enabled).length}`,
+    userNote ? `\nUser Note:\n${userNote}` : '',
+    `\nRecent Log:\n${eventLog.slice(-40).join('\n') || '(empty)'}`
+  ].filter(Boolean).join('\n');
+}
+
 app.whenReady().then(async () => {
   loadConfig();
+  logEvent(`NotchDisplay v${app.getVersion()} started`);
   if (!config.didApplyBackgroundDefaultsV3) {
     config.launchAtLogin = true;
     config.didApplyBackgroundDefaultsV3 = true;
@@ -382,9 +512,10 @@ app.whenReady().then(async () => {
   const startHidden = process.argv.includes('--background');
   createWindow(startHidden);
   createTray();
+  syncNotchWindow();
   await applyAllGamma();
   updateEyeRestTimer();
-  startCreativeAppPolling();
+  startRuleAndCreativePolling();
   setTimeout(() => checkGitHubUpdates(true), 5000);
   updateCheckTimer = setInterval(() => checkGitHubUpdates(true), 4 * 60 * 60 * 1000);
 
@@ -399,6 +530,7 @@ app.whenReady().then(async () => {
   ipcMain.handle('get-displays', async () => {
     const res = await runHelper(['list']);
     if (Array.isArray(res)) displaysCache = res;
+    broadcastNotchState();
     return displaysCache;
   });
 
@@ -409,33 +541,20 @@ app.whenReady().then(async () => {
     persistConfig();
     app.setLoginItemSettings({ openAtLogin: Boolean(config.launchAtLogin), args: ['--background'] });
     updateEyeRestTimer();
+    syncNotchWindow();
     await applyAllGamma();
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('config-updated', config);
+    }
     return config;
   });
 
-  ipcMain.handle('set-brightness', async (_e, index, value) => {
-    return runHelper(['set-brightness', String(index), String(Math.round(value))]);
-  });
-
-  ipcMain.handle('set-contrast', async (_e, index, value) => {
-    return runHelper(['set-contrast', String(index), String(Math.round(value))]);
-  });
-
-  ipcMain.handle('set-rotation', async (_e, deviceName, degrees) => {
-    return runHelper(['set-rotation', String(deviceName), String(degrees)]);
-  });
-
-  ipcMain.handle('set-refresh-rate', async (_e, deviceName, hz) => {
-    return runHelper(['set-refresh-rate', String(deviceName), String(hz)]);
-  });
-
-  ipcMain.handle('arrange-display', async (_e, deviceName, anchorDeviceName, side) => {
-    return runHelper(['arrange', String(deviceName), String(anchorDeviceName), String(side)]);
-  });
-
-  ipcMain.handle('set-primary-display', async (_e, deviceName) => {
-    return runHelper(['set-primary', String(deviceName)]);
-  });
+  ipcMain.handle('set-brightness', async (_e, index, value) => runHelper(['set-brightness', String(index), String(Math.round(value))]));
+  ipcMain.handle('set-contrast', async (_e, index, value) => runHelper(['set-contrast', String(index), String(Math.round(value))]));
+  ipcMain.handle('set-rotation', async (_e, deviceName, degrees) => runHelper(['set-rotation', String(deviceName), String(degrees)]));
+  ipcMain.handle('set-refresh-rate', async (_e, deviceName, hz) => runHelper(['set-refresh-rate', String(deviceName), String(hz)]));
+  ipcMain.handle('arrange-display', async (_e, deviceName, anchorDeviceName, side) => runHelper(['arrange', String(deviceName), String(anchorDeviceName), String(side)]));
+  ipcMain.handle('set-primary-display', async (_e, deviceName) => runHelper(['set-primary', String(deviceName)]));
 
   ipcMain.handle('apply-profile', async (_e, deviceName, profile) => {
     config.profiles[deviceName] = profile;
@@ -452,6 +571,7 @@ app.whenReady().then(async () => {
     }
     persistConfig();
     await applyAllGamma();
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('config-updated', config);
     return config;
   });
 
@@ -462,14 +582,24 @@ app.whenReady().then(async () => {
     }
     persistConfig();
     await resetAllGamma();
+    broadcastNotchState();
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('config-updated', config);
     return config;
   });
 
-  ipcMain.handle('test-eye-rest', () => {
-    showEyeRestNotification();
+  ipcMain.handle('notch-set-expanded', (_e, expanded) => {
+    positionNotchWindow(!!expanded);
+    return { ok: true };
+  });
+  ipcMain.handle('show-main-window', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.show();
+      mainWindow.focus();
+    }
     return { ok: true };
   });
 
+  ipcMain.handle('test-eye-rest', () => { showEyeRestNotification(); return { ok: true }; });
   ipcMain.handle('check-updates', () => checkGitHubUpdates(true));
   ipcMain.handle('get-update-state', () => updateState);
   ipcMain.handle('install-ready-update', async () => {
@@ -499,15 +629,28 @@ app.whenReady().then(async () => {
     return { ok: false };
   });
 
+  ipcMain.handle('export-log', async (_e, userNote) => {
+    const res = await dialog.showSaveDialog(mainWindow, {
+      defaultPath: `NotchDisplay-Log-${Date.now()}.txt`,
+      filters: [{ name: 'Text', extensions: ['txt'] }]
+    });
+    if (res.canceled || !res.filePath) return { ok: false };
+    fs.writeFileSync(res.filePath, buildDiagnosticSummary(userNote), 'utf8');
+    return { ok: true, path: res.filePath };
+  });
+
+  ipcMain.handle('copy-summary', (_e, userNote) => {
+    clipboard.writeText(buildDiagnosticSummary(userNote));
+    return { ok: true };
+  });
+
   ipcMain.handle('open-external', (_e, url) => {
-    if (typeof url === 'string' && url.startsWith('https://github.com/')) {
-      shell.openExternal(url);
-    }
+    if (typeof url === 'string' && url.startsWith('https://github.com/')) shell.openExternal(url);
   });
 
   ipcMain.handle('submit-feedback', (_e, payload) => {
     const title = encodeURIComponent(`[Windows v${app.getVersion()}] ${payload?.type || 'Feedback'}: ${payload?.subject || ''}`);
-    const body = encodeURIComponent(`${payload?.message || ''}\n\n---\nPlatform: Windows (${process.arch})\nVersion: ${app.getVersion()}`);
+    const body = encodeURIComponent(buildDiagnosticSummary(payload?.message || ''));
     shell.openExternal(`https://github.com/${GITHUB_REPO}/issues/new?title=${title}&body=${body}`);
     return { ok: true };
   });

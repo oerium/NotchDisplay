@@ -1,526 +1,454 @@
+'use strict';
+
+const ACCENT_THEMES = [
+  { id: 'emerald', tr: 'Zümrüt', en: 'Emerald', c1: '#33d99e', c2: '#0fb880' },
+  { id: 'ocean', tr: 'Okyanus', en: 'Ocean', c1: '#38bdf8', c2: '#0da6e8' },
+  { id: 'violet', tr: 'Gece Moru', en: 'Violet', c1: '#a68cfa', c2: '#8c5cf5' },
+  { id: 'coral', tr: 'Mercan', en: 'Coral', c1: '#fa913d', c2: '#fa7317' },
+  { id: 'rose', tr: 'Gül', en: 'Rose', c1: '#f573b5', c2: '#ed4799' },
+  { id: 'amber', tr: 'Kehribar', en: 'Amber', c1: '#facc14', c2: '#ebb308' },
+  { id: 'ruby', tr: 'Yakut', en: 'Ruby', c1: '#f77070', c2: '#f04545' },
+  { id: 'slate', tr: 'Grafit', en: 'Slate', c1: '#94a3b8', c2: '#63738c' }
+];
+
 const I18N = {
   tr: {
-    brand: 'NotchDisplay',
-    tabDisplays: 'Ekranlar',
-    tabEyeHealth: 'Göz Sağlığı',
-    tabStudio: 'Stüdyo',
-    tabSupport: 'Çökme & Destek',
-    tabAbout: 'Hakkında',
-    tabSettings: 'Ayarlar',
-    feedbackTitle: 'Geri Bildirim & Hata Raporu',
-    feedbackDesc: 'Hata veya önerini aşağıya yazıp tek tıkla GitHub üzerinden raporlayabilirsin.',
-    sendFeedback: "GitHub'da Hata / Çökme Bildir",
-    pomodoroTitle: 'Odak & Pomodoro Sayacı (25 / 5 dk)',
-    pomodoroDesc: 'Uzun kurgu ve okuma seanslarında düzenli mola vererek göz yorgunluğunu azalt.',
-    start: 'Başlat',
-    pause: 'Duraklat',
-    reset: 'Sıfırla',
-    connectedDisplays: 'Bağlı Ekranlar',
-    refresh: 'Yenile',
+    tabGeneral: 'Genel', tabEyeHealth: 'Göz Sağlığı', tabRules: 'Kurallar', tabNotch: 'Menü & Çentik',
+    tabDisplays: 'Ekranlar', tabSupport: 'Çökme & Destek', tabAbout: 'Hakkında',
+    secAppearance: 'Görünüm ve Renk Teması', appearanceMode: 'Görünüm Modu', modeSystem: 'Sistem', modeLight: 'Açık', modeDark: 'Koyu', accentColor: 'Vurgu Rengi',
+    generalSettings: 'Genel Ayarlar', languageLabel: 'Arayüz Dili / Language', launchAtLogin: 'Windows başlangıcında arka planda otomatik çalıştır',
+    pomodoroTitle: 'Odak & Pomodoro Sayacı (25 / 5 dk)', pomodoroDesc: 'Uzun kurgu ve okuma seanslarında düzenli mola ver.',
+    start: 'Başlat', pause: 'Duraklat', reset: 'Sıfırla',
     eyeHealthTitle: 'Göz Sağlığı İçin Uygun Mod',
     eyeHealthDesc: 'Parlak beyazları güçlü şekilde kısarken metin ve kenar netliğini S-eğrisiyle artırır. After Effects ve Premiere Pro aktifken otomatik duraklatılır.',
-    applyEyeHealth: 'Göz Sağlığı Modu Uygula',
-    applyNight: 'Gece / Okuma',
-    applyGaming: 'Oyun',
-    applyCode: 'Kod & Okuma',
-    disableAll: 'Kapat',
-    refreshRate: 'Yenileme (Hz / FPS)',
-    rotation: 'Ekran Döndürme',
-    arrangement: 'Ekran Yerleşimi',
-    left: 'Sol',
-    right: 'Sağ',
-    top: 'Üst',
-    bottom: 'Alt',
-    setPrimary: 'Ana Ekran Yap',
-    primaryBadge: 'Ana Ekran',
+    applyEyeHealth: 'Göz Sağlığı Modu', applyNight: 'Gece / Okuma', applyCrisp: 'Canlı Beyaz', applyPaper: 'Yumuşak Kağıt',
+    applyStudio: 'Stüdyo', applyGaming: 'Oyun', applyCode: 'Kod & Okuma', disableAll: 'Kapat',
     smartRulesTitle: 'Akıllı İstisnalar & Göz Dinlendirme',
-    pauseCreativeLabel: "After Effects ve Premiere Pro aktifken Beyaz Kısma'yı otomatik duraklat",
-    eyeRestLabel: "20-20-20 Göz Dinlendirme Hatırlatıcısı (her 20 dk'da 20 sn uzağa bak)",
-    test: 'Test Et',
-    generalSettings: 'Genel Ayarlar',
-    languageLabel: 'Arayüz Dili / Language',
-    launchAtLogin: 'Windows başlangıcında otomatik çalıştır',
-    updatesTitle: 'Güncellemeler & Hakkında',
-    checkUpdates: 'Güncellemeleri Kontrol Et',
-    downloadUpdate: 'Yeni Sürümü İndir',
-    brightness: 'Parlaklık (DDC)',
-    contrast: 'Kontrast (DDC)',
-    whiteDim: 'Beyaz Kısma',
-    overallDim: 'Parlaklık Düşüşü',
-    clarity: 'Netlik (Keskinlik)',
-    threshold: 'Kısma Eşiği',
-    warmth: 'Beyaz Tonu',
-    active: 'Aktif',
-    ddcSupported: 'DDC/CI Donanım',
-    gpuOnly: 'GPU Gamma LUT',
-    noDisplays: 'Ekran bulunamadı.',
-    aboutText: 'Donanım DDC/CI parlaklık & kontrast kontrolü, göz sağlığı beyaz kısma ve netlik eğrisi, Adobe otomatik duraklatma.',
-    upToDate: 'Güncel sürümü kullanıyorsunuz.',
-    updateAvailable: 'Yeni sürüm mevcut: v',
-    updateError: 'Güncelleme kontrol edilemedi.',
+    pauseCreativeLabel: "After Effects, Premiere Pro ve Photoshop aktifken Beyaz Kısma'yı otomatik duraklat",
+    eyeRestLabel: "20-20-20 Göz Dinlendirme Hatırlatıcısı (her 20 dk'da 20 sn uzağa bak)", test: 'Test Et',
+    rulesTitle: 'Uygulamaya Özel Otomatik Kurallar',
+    rulesDesc: 'Belirli bir uygulama ön plana geçtiğinde Beyaz Kısma otomatik duraklatılır veya seçtiğin mod uygulanır.',
+    ruleDisable: "Beyaz Kısma'yı Duraklat", addRule: '+ Ekle',
+    notchTitle: 'Dinamik Çentik Merkezi (Windows Üst Kapsül)',
+    notchDesc: 'Ana ekranın üst ortasında duran akıllı kapsül. Üzerine geldiğinde genişleyerek saat, Göz Sağlığı hızlı anahtarı ve ayarlara tek tıkla erişim sunar.',
+    notchEnableLabel: 'Ekran üstünde Dinamik Çentik kapsülünü göster',
+    notchExpandLabel: 'Fare üzerine geldiğinde kapsülü otomatik genişlet',
+    connectedDisplays: 'Bağlı Ekranlar', refresh: 'Yenile',
+    brightness: 'Parlaklık (DDC)', contrast: 'Kontrast (DDC)', refreshRate: 'Yenileme (Hz)', rotation: 'Döndürme', setPrimary: 'Ana Ekran Yap', primaryBadge: 'Ana Ekran',
+    whiteDim: 'Beyaz Kısma', overallDim: 'Parlaklık Düşüşü', clarity: 'Netlik (Keskinlik)', threshold: 'Kısma Eşiği', warmth: 'Beyaz Tonu', active: 'Aktif',
+    updatesTitle: 'Uygulama Güncellemeleri', updatesSub: 'GitHub Releases üzerinden SHA-256 doğrulamalı otomatik güncelleme kontrolü.', checkUpdates: 'Güncellemeleri Kontrol Et',
+    feedbackTitle: 'Geri Bildirim & Çökme Raporu', systemHealthy: 'Sistem Stabil',
+    feedbackDesc: 'Kişisel yollar otomatik maskelenir. Hata veya önerini aşağıya yazıp tek tıkla raporlayabilirsin.',
+    feedbackNoteLabel: 'Geri Bildirim / Hata Açıklaması',
+    exportLog: 'Log Dışa Aktar (.txt)', copySummary: 'Sistem & Hata Özetini Kopyala', sendFeedback: "GitHub'da Hata / Çökme Bildir",
+    upToDate: 'En güncel sürümü kullanıyorsun.', updateAvailable: 'Yeni sürüm hazır: v', updateError: 'Güncelleme kontrol edilemedi.',
     pausedBanner: ' aktif — renk doğruluğu için Beyaz Kısma geçici olarak duraklatıldı.'
   },
   en: {
-    brand: 'NotchDisplay',
-    tabDisplays: 'Displays',
-    tabEyeHealth: 'Eye Health',
-    tabStudio: 'Studio',
-    tabSupport: 'Support',
-    tabAbout: 'About',
-    tabSettings: 'Settings',
-    feedbackTitle: 'Feedback & Bug Report',
-    feedbackDesc: 'Write your bug or suggestion below and report on GitHub with one click.',
-    sendFeedback: 'Report on GitHub',
-    pomodoroTitle: 'Focus & Pomodoro Timer (25 / 5 min)',
-    pomodoroDesc: 'Take structured breaks during long editing and reading sessions to reduce eye strain.',
-    start: 'Start',
-    pause: 'Pause',
-    reset: 'Reset',
-    connectedDisplays: 'Connected Displays',
-    refresh: 'Refresh',
+    tabGeneral: 'General', tabEyeHealth: 'Eye Comfort', tabRules: 'Rules', tabNotch: 'Menu & Notch',
+    tabDisplays: 'Displays', tabSupport: 'Support', tabAbout: 'About',
+    secAppearance: 'Appearance & Color Theme', appearanceMode: 'Appearance Mode', modeSystem: 'System', modeLight: 'Light', modeDark: 'Dark', accentColor: 'Accent Color',
+    generalSettings: 'General Settings', languageLabel: 'Language / Arayüz Dili', launchAtLogin: 'Launch automatically in background at Windows login',
+    pomodoroTitle: 'Focus & Pomodoro Timer (25 / 5 min)', pomodoroDesc: 'Take structured breaks during long editing and reading sessions.',
+    start: 'Start', pause: 'Pause', reset: 'Reset',
     eyeHealthTitle: 'Eye Health Comfort Mode',
-    eyeHealthDesc: 'Softens bright whites while boosting text & edge clarity via an S-curve LUT. Automatically pauses when After Effects or Premiere Pro is active.',
-    applyEyeHealth: 'Apply Eye Health Mode',
-    applyNight: 'Night / Reading',
-    applyGaming: 'Gaming',
-    applyCode: 'Code & Reading',
-    disableAll: 'Disable',
-    refreshRate: 'Refresh (Hz / FPS)',
-    rotation: 'Display Rotation',
-    arrangement: 'Arrangement',
-    left: 'Left',
-    right: 'Right',
-    top: 'Top',
-    bottom: 'Bottom',
-    setPrimary: 'Set as Main',
-    primaryBadge: 'Main',
+    eyeHealthDesc: 'Softens bright whites while boosting text clarity via an S-curve LUT. Automatically pauses when After Effects or Premiere Pro is active.',
+    applyEyeHealth: 'Eye Health', applyNight: 'Night / Reading', applyCrisp: 'Crisp White', applyPaper: 'Soft Paper',
+    applyStudio: 'Studio', applyGaming: 'Gaming', applyCode: 'Code & Reading', disableAll: 'Disable',
     smartRulesTitle: 'Smart Exclusions & Eye Rest',
-    pauseCreativeLabel: 'Auto-pause White Dimming when After Effects or Premiere Pro is active',
-    eyeRestLabel: '20-20-20 Eye Rest Reminder (look 6m away for 20s every 20 min)',
-    test: 'Test',
-    generalSettings: 'General Settings',
-    languageLabel: 'Language / Arayüz Dili',
-    launchAtLogin: 'Launch automatically at Windows login',
-    updatesTitle: 'Updates & About',
-    checkUpdates: 'Check for Updates',
-    downloadUpdate: 'Download Update',
-    brightness: 'Brightness (DDC)',
-    contrast: 'Contrast (DDC)',
-    whiteDim: 'White Dimming',
-    overallDim: 'Overall Dimming',
-    clarity: 'Clarity (Sharpness)',
-    threshold: 'Threshold',
-    warmth: 'White Tint',
-    active: 'Enabled',
-    ddcSupported: 'DDC/CI Hardware',
-    gpuOnly: 'GPU Gamma LUT',
-    noDisplays: 'No displays detected.',
-    aboutText: 'Hardware DDC/CI brightness & contrast control, eye-comfort white dimming & clarity LUT, Adobe auto-pause.',
-    upToDate: 'You are on the latest version.',
-    updateAvailable: 'New version available: v',
-    updateError: 'Could not check for updates.',
+    pauseCreativeLabel: 'Auto-pause White Dimming when After Effects, Premiere Pro or Photoshop is active',
+    eyeRestLabel: '20-20-20 Eye Rest Reminder (look 6m away for 20s every 20 min)', test: 'Test',
+    rulesTitle: 'App-Specific Automation Rules',
+    rulesDesc: 'Automatically pause White Dimming or apply a preset when a specific app becomes active.',
+    ruleDisable: 'Pause White Dimming', addRule: '+ Add',
+    notchTitle: 'Dynamic Notch Hub (Windows Top Pill)',
+    notchDesc: 'Smart capsule at the top-center of your primary display. Expands on hover for clock, Eye Comfort toggle, and quick settings.',
+    notchEnableLabel: 'Show Dynamic Notch pill at top of screen',
+    notchExpandLabel: 'Automatically expand pill on mouse hover',
+    connectedDisplays: 'Connected Displays', refresh: 'Refresh',
+    brightness: 'Brightness (DDC)', contrast: 'Contrast (DDC)', refreshRate: 'Refresh (Hz)', rotation: 'Rotation', setPrimary: 'Set as Main', primaryBadge: 'Main',
+    whiteDim: 'White Dimming', overallDim: 'Overall Dimming', clarity: 'Clarity', threshold: 'Threshold', warmth: 'White Tint', active: 'Enabled',
+    updatesTitle: 'App Updates', updatesSub: 'SHA-256 verified automatic update checks via GitHub Releases.', checkUpdates: 'Check for Updates',
+    feedbackTitle: 'Feedback & Crash Report', systemHealthy: 'System Healthy',
+    feedbackDesc: 'Personal paths are automatically masked. Write your bug or suggestion below and report in one click.',
+    feedbackNoteLabel: 'Feedback / Bug Description',
+    exportLog: 'Export Log (.txt)', copySummary: 'Copy System Summary', sendFeedback: 'Report on GitHub',
+    upToDate: 'You are on the latest version.', updateAvailable: 'New version ready: v', updateError: 'Could not check for updates.',
     pausedBanner: ' is active — White Dimming is temporarily paused for color accuracy.'
   }
 };
 
 let displays = [];
-let config = { language: 'tr', launchAtLogin: true, pauseInCreativeApps: true, eyeRestReminderEnabled: false, profiles: {} };
-let latestUrl = '';
+let config = { language: 'tr', appearanceMode: 'system', accentTheme: 'ocean', rules: [], profiles: {} };
+let appVersion = '3.0.4';
+const prefersDark = window.matchMedia('(prefers-color-scheme: dark)');
 
 const t = (key) => (I18N[config.language] || I18N.tr)[key] || key;
+const esc = (s) => String(s || '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-function applyTranslations() {
-  document.getElementById('brandTitle').textContent = t('brand');
+function applyTheme() {
+  const mode = config.appearanceMode || 'system';
+  const resolved = mode === 'system' ? (prefersDark.matches ? 'dark' : 'light') : mode;
+  document.documentElement.setAttribute('data-theme', resolved);
+  document.documentElement.setAttribute('data-accent', config.accentTheme || 'ocean');
+}
+prefersDark.addEventListener('change', applyTheme);
+
+function applyI18n() {
   document.querySelectorAll('[data-i18n]').forEach((el) => {
-    el.textContent = t(el.dataset.i18n);
+    const k = el.getAttribute('data-i18n');
+    const v = t(k);
+    if (v) el.textContent = v;
   });
-  document.getElementById('aboutSummary').textContent = t('aboutText');
+  document.getElementById('supportVerBadge').textContent = `v${appVersion}`;
+  document.getElementById('aboutVersionLine').textContent = config.language === 'en'
+    ? `Version v${appVersion} — Dynamic Notch & Monitor Control`
+    : `Sürüm v${appVersion} — Dinamik Çentik & Monitör Kontrolü`;
 }
 
-function updatePauseBanner(paused, appName) {
-  const banner = document.getElementById('pauseBanner');
-  if (paused && appName) {
-    banner.textContent = appName + t('pausedBanner');
-    banner.classList.remove('hidden');
-  } else {
-    banner.classList.add('hidden');
+function renderAccentGrid() {
+  const isEn = config.language === 'en';
+  document.getElementById('accentGrid').innerHTML = ACCENT_THEMES.map((th) => {
+    const sel = (config.accentTheme || 'ocean') === th.id;
+    return `
+      <button type="button" class="accent-card ${sel ? 'selected' : ''}" data-accent-id="${th.id}">
+        <span class="accent-dot" style="background:linear-gradient(135deg,${th.c1},${th.c2})">${sel ? '✓' : ''}</span>
+        <span class="accent-name">${esc(isEn ? th.en : th.tr)}</span>
+      </button>
+    `;
+  }).join('');
+}
+
+function renderRules() {
+  const listEl = document.getElementById('rulesList');
+  const rules = config.rules || [];
+  if (!rules.length) {
+    listEl.innerHTML = `<div class="glass-card muted">—</div>`;
+    return;
   }
-}
-
-function getProfile(deviceName) {
-  return config.profiles[deviceName] || {
-    enabled: false,
-    preset: 'eyeHealth',
-    strength: 0.72,
-    overallDim: 0.22,
-    clarity: 0.65,
-    threshold: 0.56,
-    warmth: 0.22
+  const actionLabels = {
+    disable: t('ruleDisable'), eyeHealth: t('applyEyeHealth'), codeReading: t('applyCode'),
+    nightReading: t('applyNight'), studio: t('applyStudio'), gaming: t('applyGaming')
   };
+  listEl.innerHTML = rules.map((r) => `
+    <div class="rule-item">
+      <label class="toggle-row">
+        <input type="checkbox" data-rule-toggle="${esc(r.id)}" ${r.enabled ? 'checked' : ''} />
+        <div>
+          <div style="font-weight:600">${esc(r.appName)}</div>
+          <div class="muted">${esc(r.processName)}.exe → ${esc(actionLabels[r.action] || r.action)}</div>
+        </div>
+      </label>
+      <button class="btn-danger sm" data-rule-del="${esc(r.id)}">✕</button>
+    </div>
+  `).join('');
 }
 
 function renderDisplays() {
-  const container = document.getElementById('displaysList');
-  container.innerHTML = '';
+  const wrap = document.getElementById('displaysList');
   if (!displays.length) {
-    container.innerHTML = `<div class="glass-card muted">${t('noDisplays')}</div>`;
+    wrap.innerHTML = `<div class="glass-card muted">Ekran bulunamadı / No displays detected.</div>`;
     return;
   }
-  displays.forEach((d) => {
-    const card = document.createElement('div');
-    card.className = 'glass-card';
-    const rates = Array.isArray(d.availableRefreshRates) && d.availableRefreshRates.length ? d.availableRefreshRates : [d.refreshRateHz || 60];
-    const curHz = d.refreshRateHz || 60;
-    const curRot = d.rotationDegrees || 0;
-    const anchor = displays.find((o) => o.deviceName !== d.deviceName);
-    card.innerHTML = `
-      <div class="card-head">
+  wrap.innerHTML = displays.map((d, idx) => `
+    <div class="glass-card">
+      <div class="toggle-between" style="margin-bottom:8px;">
         <div>
-          <strong>${d.name} ${d.isPrimary ? `<span class="badge" style="margin-left:6px">${t('primaryBadge')}</span>` : ''}</strong>
-          <div class="muted" style="margin:2px 0 0">${d.width} × ${d.height} • ${curHz} Hz • ${curRot}° • ${d.deviceName}</div>
+          <div style="font-weight:700;font-size:14px;">${esc(d.name || d.deviceName)}</div>
+          <div class="muted">${d.width || 0}×${d.height || 0} · ${d.refreshRate || 60} Hz · ${d.ddcSupported ? 'DDC/CI' : 'GPU LUT'}</div>
         </div>
-        <span class="badge">${d.supportsDDC ? t('ddcSupported') : t('gpuOnly')}</span>
+        ${d.isPrimary ? `<span class="ver-badge">${esc(t('primaryBadge'))}</span>` : `<button class="btn-ghost sm" data-primary="${esc(d.deviceName)}">${esc(t('setPrimary'))}</button>`}
       </div>
-      ${d.supportsDDC ? `
+      ${d.ddcSupported ? `
         <div class="slider-row">
-          <label>${t('brightness')}</label>
-          <input type="range" min="0" max="100" value="${d.brightness}" data-ddc="brightness" data-idx="${d.index}" />
-          <span class="val">${d.brightness}%</span>
+          <span>${esc(t('brightness'))}</span>
+          <input type="range" min="0" max="100" value="${d.brightness ?? 70}" data-ddc-b="${idx}" />
+          <span class="val-mono">${d.brightness ?? 70}%</span>
         </div>
         <div class="slider-row">
-          <label>${t('contrast')}</label>
-          <input type="range" min="0" max="100" value="${d.contrast}" data-ddc="contrast" data-idx="${d.index}" />
-          <span class="val">${d.contrast}%</span>
+          <span>${esc(t('contrast'))}</span>
+          <input type="range" min="0" max="100" value="${d.contrast ?? 50}" data-ddc-c="${idx}" />
+          <span class="val-mono">${d.contrast ?? 50}%</span>
         </div>
       ` : ''}
-      <div class="setting-row" style="margin-top:8px">
-        <span>${t('refreshRate')}</span>
-        <select class="glass-select" data-hz="${d.deviceName}" ${rates.length <= 1 ? 'disabled' : ''}>
-          ${rates.map((r) => `<option value="${r}" ${r === curHz ? 'selected' : ''}>${r} Hz (${r} FPS)</option>`).join('')}
+      <div class="btn-row" style="margin-top:10px;">
+        ${Array.isArray(d.supportedRates) && d.supportedRates.length ? `
+          <select class="glass-select" data-hz="${esc(d.deviceName)}">
+            ${d.supportedRates.map((hz) => `<option value="${hz}" ${hz === d.refreshRate ? 'selected' : ''}>${hz} Hz</option>`).join('')}
+          </select>
+        ` : ''}
+        <select class="glass-select" data-rot="${esc(d.deviceName)}">
+          ${[0, 90, 180, 270].map((deg) => `<option value="${deg}" ${deg === (d.rotation || 0) ? 'selected' : ''}>${deg}°</option>`).join('')}
         </select>
       </div>
-      <div class="setting-row" style="margin-top:6px">
-        <span>${t('rotation')}</span>
-        <select class="glass-select" data-rot="${d.deviceName}">
-          ${[0, 90, 180, 270].map((deg) => `<option value="${deg}" ${deg === curRot ? 'selected' : ''}>${deg}°</option>`).join('')}
-        </select>
-      </div>
-      ${anchor ? `
-        <div class="setting-row" style="margin-top:8px;flex-wrap:wrap;gap:6px">
-          <span>${t('arrangement')}</span>
-          <div class="btn-row" style="margin:0;gap:6px">
-            <button class="btn-ghost" data-arr="left">${t('left')}</button>
-            <button class="btn-ghost" data-arr="right">${t('right')}</button>
-            <button class="btn-ghost" data-arr="top">${t('top')}</button>
-            <button class="btn-ghost" data-arr="bottom">${t('bottom')}</button>
-            ${!d.isPrimary ? `<button class="btn-ghost" data-primary="1">${t('setPrimary')}</button>` : ''}
-          </div>
-        </div>
-      ` : ''}
-    `;
-    card.querySelectorAll('input[data-ddc]').forEach((inp) => {
-      inp.addEventListener('input', (e) => {
-        const val = Number(e.target.value);
-        e.target.nextElementSibling.textContent = `${val}%`;
-        const idx = Number(e.target.dataset.idx);
-        if (e.target.dataset.ddc === 'brightness') {
-          window.notchDisplay.setBrightness(idx, val);
-        } else {
-          window.notchDisplay.setContrast(idx, val);
-        }
-      });
-    });
-    const hzSel = card.querySelector('select[data-hz]');
-    if (hzSel) {
-      hzSel.addEventListener('change', async (e) => {
-        await window.notchDisplay.setRefreshRate(d.deviceName, Number(e.target.value));
-        displays = await window.notchDisplay.getDisplays();
-        renderDisplays();
-      });
-    }
-    const rotSel = card.querySelector('select[data-rot]');
-    if (rotSel) {
-      rotSel.addEventListener('change', async (e) => {
-        await window.notchDisplay.setRotation(d.deviceName, Number(e.target.value));
-        displays = await window.notchDisplay.getDisplays();
-        renderDisplays();
-      });
-    }
-    if (anchor) {
-      card.querySelectorAll('button[data-arr]').forEach((btn) => {
-        btn.addEventListener('click', async () => {
-          await window.notchDisplay.arrangeDisplay(d.deviceName, anchor.deviceName, btn.dataset.arr);
-          displays = await window.notchDisplay.getDisplays();
-          renderDisplays();
-        });
-      });
-      const primBtn = card.querySelector('button[data-primary]');
-      if (primBtn) {
-        primBtn.addEventListener('click', async () => {
-          await window.notchDisplay.setPrimaryDisplay(d.deviceName);
-          displays = await window.notchDisplay.getDisplays();
-          renderDisplays();
-        });
-      }
-    }
-    container.appendChild(card);
-  });
+    </div>
+  `).join('');
 }
 
-function renderEyeHealth() {
-  const container = document.getElementById('eyeHealthMonitors');
-  container.innerHTML = '';
-  displays.forEach((d) => {
-    const prof = getProfile(d.deviceName);
-    const card = document.createElement('div');
-    card.className = 'glass-card';
-    card.innerHTML = `
-      <div class="card-head">
-        <strong>${d.name}</strong>
-        <label class="toggle-row">
-          <input type="checkbox" ${prof.enabled ? 'checked' : ''} data-toggle-dim="${d.deviceName}" />
-          <span>${t('active')}</span>
-        </label>
-      </div>
-      <div class="slider-row">
-        <label>${t('whiteDim')}</label>
-        <input type="range" min="0" max="100" value="${Math.round(prof.strength * 100)}" data-field="strength" />
-        <span class="val">${Math.round(prof.strength * 100)}%</span>
-      </div>
-      <div class="slider-row">
-        <label>${t('overallDim')}</label>
-        <input type="range" min="0" max="50" value="${Math.round(prof.overallDim * 100)}" data-field="overallDim" />
-        <span class="val">-${Math.round(prof.overallDim * 100)}%</span>
-      </div>
-      <div class="slider-row">
-        <label>${t('clarity')}</label>
-        <input type="range" min="0" max="100" value="${Math.round(prof.clarity * 100)}" data-field="clarity" />
-        <span class="val">+${Math.round(prof.clarity * 100)}%</span>
-      </div>
-      <div class="slider-row">
-        <label>${t('threshold')}</label>
-        <input type="range" min="45" max="90" value="${Math.round(prof.threshold * 100)}" data-field="threshold" />
-        <span class="val">${Math.round(prof.threshold * 100)}%</span>
-      </div>
-      <div class="slider-row">
-        <label>${t('warmth')}</label>
-        <input type="range" min="-100" max="100" value="${Math.round(prof.warmth * 100)}" data-field="warmth" />
-        <span class="val">${Math.round(prof.warmth * 100)}</span>
+function renderEyeHealthMonitors() {
+  const wrap = document.getElementById('eyeHealthMonitors');
+  if (!displays.length) { wrap.innerHTML = ''; return; }
+  wrap.innerHTML = displays.map((d) => {
+    const p = config.profiles[d.deviceName] || { enabled: false, strength: 0.72, overallDim: 0.22, clarity: 0.65, threshold: 0.56, warmth: 0.22 };
+    return `
+      <div class="glass-card" data-prof-dev="${esc(d.deviceName)}">
+        <div class="toggle-between">
+          <strong>${esc(d.name || d.deviceName)}</strong>
+          <label class="toggle-row"><input type="checkbox" data-p-en="${esc(d.deviceName)}" ${p.enabled ? 'checked' : ''} /><span>${esc(t('active'))}</span></label>
+        </div>
+        <div class="slider-row"><span>${esc(t('whiteDim'))}</span><input type="range" min="0" max="100" value="${Math.round((p.strength ?? 0.72) * 100)}" data-p-key="strength" /><span class="val-mono">${Math.round((p.strength ?? 0.72) * 100)}%</span></div>
+        <div class="slider-row"><span>${esc(t('overallDim'))}</span><input type="range" min="0" max="65" value="${Math.round((p.overallDim ?? 0.22) * 100)}" data-p-key="overallDim" /><span class="val-mono">${Math.round((p.overallDim ?? 0.22) * 100)}%</span></div>
+        <div class="slider-row"><span>${esc(t('clarity'))}</span><input type="range" min="0" max="100" value="${Math.round((p.clarity ?? 0.65) * 100)}" data-p-key="clarity" /><span class="val-mono">${Math.round((p.clarity ?? 0.65) * 100)}%</span></div>
+        <div class="slider-row"><span>${esc(t('warmth'))}</span><input type="range" min="0" max="100" value="${Math.round((p.warmth ?? 0.22) * 100)}" data-p-key="warmth" /><span class="val-mono">${Math.round((p.warmth ?? 0.22) * 100)}%</span></div>
       </div>
     `;
+  }).join('');
+}
 
-    const chk = card.querySelector('input[data-toggle-dim]');
-    chk.addEventListener('change', () => {
-      const next = { ...getProfile(d.deviceName), enabled: chk.checked };
-      config.profiles[d.deviceName] = next;
-      window.notchDisplay.applyProfile(d.deviceName, next);
-    });
+function syncFormControls() {
+  applyTheme();
+  applyI18n();
+  renderAccentGrid();
+  renderRules();
+  renderDisplays();
+  renderEyeHealthMonitors();
 
-    card.querySelectorAll('input[data-field]').forEach((inp) => {
-      inp.addEventListener('input', () => {
-        const field = inp.dataset.field;
-        const raw = Number(inp.value);
-        const next = { ...getProfile(d.deviceName), enabled: true, preset: 'custom', [field]: raw / 100 };
-        chk.checked = true;
-        config.profiles[d.deviceName] = next;
-        const valEl = inp.nextElementSibling;
-        if (field === 'overallDim') valEl.textContent = `-${raw}%`;
-        else if (field === 'clarity') valEl.textContent = `+${raw}%`;
-        else if (field === 'warmth') valEl.textContent = `${raw}`;
-        else valEl.textContent = `${raw}%`;
-        window.notchDisplay.applyProfile(d.deviceName, next);
-      });
-    });
-
-    container.appendChild(card);
+  document.querySelectorAll('#appearanceSeg button').forEach((b) => {
+    b.classList.toggle('active', b.getAttribute('data-val') === (config.appearanceMode || 'system'));
   });
+  document.getElementById('selLanguage').value = config.language || 'tr';
+  document.getElementById('chkLaunchAtLogin').checked = config.launchAtLogin !== false;
+  document.getElementById('chkPauseCreative').checked = config.pauseInCreativeApps !== false;
+  document.getElementById('chkEyeRest').checked = !!config.eyeRestReminderEnabled;
+  document.getElementById('chkNotchHub').checked = config.notchHubEnabled !== false;
+  document.getElementById('chkNotchAutoExpand').checked = config.notchAutoExpand !== false;
 }
 
 async function init() {
   const info = await window.notchDisplay.getAppInfo();
-  document.getElementById('versionPill').textContent = `v${info.version}`;
+  appVersion = info.version || '3.0.4';
   config = await window.notchDisplay.getConfig();
   displays = await window.notchDisplay.getDisplays();
+  syncFormControls();
 
-  document.getElementById('selLanguage').value = config.language || 'tr';
-  document.getElementById('chkLaunchAtLogin').checked = Boolean(config.launchAtLogin);
-  document.getElementById('chkPauseCreative').checked = config.pauseInCreativeApps !== false;
-  document.getElementById('chkEyeRest').checked = Boolean(config.eyeRestReminderEnabled);
-
-  applyTranslations();
-  updatePauseBanner(info.paused, info.pausedAppName);
-  renderDisplays();
-  renderEyeHealth();
-
-  window.notchDisplay.onPauseStateChanged(({ paused, appName }) => {
-    updatePauseBanner(paused, appName);
+  // Tab navigation
+  document.getElementById('tabNav').addEventListener('click', (e) => {
+    const btn = e.target.closest('.pill-tab');
+    if (!btn) return;
+    const tab = btn.getAttribute('data-tab');
+    document.querySelectorAll('.pill-tab').forEach((b) => b.classList.toggle('active', b === btn));
+    document.querySelectorAll('.tab-panel').forEach((p) => p.classList.toggle('active', p.id === `panel-${tab}`));
   });
 
-  document.querySelectorAll('.tab-btn').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
-      document.querySelectorAll('.tab-panel').forEach((p) => p.classList.remove('active'));
-      btn.classList.add('active');
-      document.getElementById(`panel-${btn.dataset.tab}`).classList.add('active');
-    });
+  // Appearance & 8 Accents
+  document.getElementById('appearanceSeg').addEventListener('click', async (e) => {
+    const b = e.target.closest('button[data-val]');
+    if (!b) return;
+    config = await window.notchDisplay.saveConfig({ appearanceMode: b.getAttribute('data-val') });
+    syncFormControls();
+  });
+  document.getElementById('accentGrid').addEventListener('click', async (e) => {
+    const c = e.target.closest('.accent-card');
+    if (!c) return;
+    config = await window.notchDisplay.saveConfig({ accentTheme: c.getAttribute('data-accent-id') });
+    syncFormControls();
   });
 
-  document.getElementById('btnRefresh').addEventListener('click', async () => {
-    displays = await window.notchDisplay.getDisplays();
-    renderDisplays();
-    renderEyeHealth();
-  });
-
-  document.getElementById('btnPresetEyeHealth').addEventListener('click', async () => {
-    config = await window.notchDisplay.applyPresetAll('eyeHealth');
-    renderEyeHealth();
-  });
-
-  document.getElementById('btnPresetNight').addEventListener('click', async () => {
-    config = await window.notchDisplay.applyPresetAll('nightReading');
-    renderEyeHealth();
-  });
-
-  document.getElementById('btnPresetGaming').addEventListener('click', async () => {
-    config = await window.notchDisplay.applyPresetAll('gaming');
-    renderEyeHealth();
-  });
-
-  document.getElementById('btnPresetCode').addEventListener('click', async () => {
-    config = await window.notchDisplay.applyPresetAll('codeReading');
-    renderEyeHealth();
-  });
-
-  document.getElementById('btnDisableAll').addEventListener('click', async () => {
-    config = await window.notchDisplay.disableDimmingAll();
-    renderEyeHealth();
-  });
-
-  document.getElementById('chkPauseCreative').addEventListener('change', async (e) => {
-    config = await window.notchDisplay.saveConfig({ pauseInCreativeApps: e.target.checked });
-  });
-
-  document.getElementById('chkEyeRest').addEventListener('change', async (e) => {
-    config = await window.notchDisplay.saveConfig({ eyeRestReminderEnabled: e.target.checked });
-  });
-
-  document.getElementById('btnTestEyeRest').addEventListener('click', () => {
-    window.notchDisplay.testEyeRest();
-  });
-
+  // General & Notch & Eye Health toggles
   document.getElementById('selLanguage').addEventListener('change', async (e) => {
     config = await window.notchDisplay.saveConfig({ language: e.target.value });
-    applyTranslations();
-    renderDisplays();
-    renderEyeHealth();
+    syncFormControls();
   });
-
   document.getElementById('chkLaunchAtLogin').addEventListener('change', async (e) => {
     config = await window.notchDisplay.saveConfig({ launchAtLogin: e.target.checked });
   });
+  document.getElementById('chkPauseCreative').addEventListener('change', async (e) => {
+    config = await window.notchDisplay.saveConfig({ pauseInCreativeApps: e.target.checked });
+  });
+  document.getElementById('chkEyeRest').addEventListener('change', async (e) => {
+    config = await window.notchDisplay.saveConfig({ eyeRestReminderEnabled: e.target.checked });
+  });
+  document.getElementById('chkNotchHub').addEventListener('change', async (e) => {
+    config = await window.notchDisplay.saveConfig({ notchHubEnabled: e.target.checked });
+  });
+  document.getElementById('chkNotchAutoExpand').addEventListener('change', async (e) => {
+    config = await window.notchDisplay.saveConfig({ notchAutoExpand: e.target.checked });
+  });
+  document.getElementById('btnTestEyeRest').addEventListener('click', () => window.notchDisplay.testEyeRest());
 
-  document.getElementById('btnCheckUpdates').addEventListener('click', async () => {
-    const status = document.getElementById('updateStatus');
-    const dlBtn = document.getElementById('btnDownloadUpdate');
-    dlBtn.classList.add('hidden');
-    const res = await window.notchDisplay.checkUpdates();
-    if (!res.ok) {
-      status.textContent = t('updateError');
-    } else if (res.hasUpdate) {
-      latestUrl = res.url;
-      status.textContent = `${t('updateAvailable')}${res.latestVersion}`;
-      dlBtn.classList.remove('hidden');
-    } else {
-      status.textContent = `${t('upToDate')} (v${res.currentVersion})`;
+  // Presets
+  const presetMap = {
+    btnPresetEyeHealth: 'eyeHealth', btnPresetNight: 'nightReading', btnPresetCrisp: 'crispWhite',
+    btnPresetPaper: 'softPaper', btnPresetStudio: 'studio', btnPresetGaming: 'gaming', btnPresetCode: 'codeReading'
+  };
+  for (const [id, preset] of Object.entries(presetMap)) {
+    document.getElementById(id)?.addEventListener('click', async () => {
+      config = await window.notchDisplay.applyPresetAll(preset);
+      renderEyeHealthMonitors();
+    });
+  }
+  document.getElementById('btnDisableAll').addEventListener('click', async () => {
+    config = await window.notchDisplay.disableDimmingAll();
+    renderEyeHealthMonitors();
+  });
+
+  // Eye Health per-monitor sliders
+  document.getElementById('eyeHealthMonitors').addEventListener('input', async (e) => {
+    const card = e.target.closest('[data-prof-dev]');
+    if (!card) return;
+    const dev = card.getAttribute('data-prof-dev');
+    const cur = { enabled: true, strength: 0.72, overallDim: 0.22, clarity: 0.65, threshold: 0.56, warmth: 0.22, ...(config.profiles[dev] || {}) };
+    if (e.target.hasAttribute('data-p-en')) {
+      cur.enabled = e.target.checked;
+    } else if (e.target.hasAttribute('data-p-key')) {
+      const k = e.target.getAttribute('data-p-key');
+      cur[k] = Number(e.target.value) / 100;
+      const valEl = e.target.nextElementSibling;
+      if (valEl) valEl.textContent = `${e.target.value}%`;
+    }
+    config.profiles[dev] = cur;
+    await window.notchDisplay.applyProfile(dev, cur);
+  });
+
+  // Displays controls
+  document.getElementById('btnRefresh').addEventListener('click', async () => {
+    displays = await window.notchDisplay.getDisplays();
+    renderDisplays();
+    renderEyeHealthMonitors();
+  });
+  document.getElementById('displaysList').addEventListener('input', (e) => {
+    if (e.target.hasAttribute('data-ddc-b')) {
+      e.target.nextElementSibling.textContent = `${e.target.value}%`;
+      window.notchDisplay.setBrightness(Number(e.target.getAttribute('data-ddc-b')), Number(e.target.value));
+    } else if (e.target.hasAttribute('data-ddc-c')) {
+      e.target.nextElementSibling.textContent = `${e.target.value}%`;
+      window.notchDisplay.setContrast(Number(e.target.getAttribute('data-ddc-c')), Number(e.target.value));
+    }
+  });
+  document.getElementById('displaysList').addEventListener('change', async (e) => {
+    if (e.target.hasAttribute('data-hz')) {
+      await window.notchDisplay.setRefreshRate(e.target.getAttribute('data-hz'), Number(e.target.value));
+    } else if (e.target.hasAttribute('data-rot')) {
+      await window.notchDisplay.setRotation(e.target.getAttribute('data-rot'), Number(e.target.value));
+    }
+  });
+  document.getElementById('displaysList').addEventListener('click', async (e) => {
+    const p = e.target.closest('button[data-primary]');
+    if (p) {
+      await window.notchDisplay.setPrimaryDisplay(p.getAttribute('data-primary'));
+      displays = await window.notchDisplay.getDisplays();
+      renderDisplays();
     }
   });
 
-  document.getElementById('btnDownloadUpdate').addEventListener('click', () => {
-    if (latestUrl) window.notchDisplay.openExternal(latestUrl);
+  // Rules
+  document.getElementById('btnAddRule').addEventListener('click', async () => {
+    const appName = document.getElementById('newRuleApp').value.trim();
+    const processName = document.getElementById('newRuleProc').value.trim().toLowerCase().replace(/\.exe$/i, '');
+    const action = document.getElementById('newRuleAction').value;
+    if (!appName || !processName) return;
+    const nextRules = [...(config.rules || []), { id: `rule-${Date.now()}`, appName, processName, action, enabled: true }];
+    config = await window.notchDisplay.saveConfig({ rules: nextRules });
+    document.getElementById('newRuleApp').value = '';
+    document.getElementById('newRuleProc').value = '';
+    renderRules();
+  });
+  document.getElementById('rulesList').addEventListener('click', async (e) => {
+    const del = e.target.closest('button[data-rule-del]');
+    if (del) {
+      const id = del.getAttribute('data-rule-del');
+      config = await window.notchDisplay.saveConfig({ rules: (config.rules || []).filter((r) => r.id !== id) });
+      renderRules();
+    }
+  });
+  document.getElementById('rulesList').addEventListener('change', async (e) => {
+    if (e.target.hasAttribute('data-rule-toggle')) {
+      const id = e.target.getAttribute('data-rule-toggle');
+      const nextRules = (config.rules || []).map((r) => r.id === id ? { ...r, enabled: e.target.checked } : r);
+      config = await window.notchDisplay.saveConfig({ rules: nextRules });
+    }
   });
 
-  let pomoSeconds = 25 * 60;
-  let pomoBreak = false;
-  let pomoInterval = null;
-  const pomoDisplay = document.getElementById('pomodoroDisplay');
-  const btnPomoToggle = document.getElementById('btnPomoToggle');
-  const renderPomo = () => {
-    const m = String(Math.floor(pomoSeconds / 60)).padStart(2, '0');
-    const s = String(pomoSeconds % 60).padStart(2, '0');
-    pomoDisplay.textContent = `${m}:${s}`;
+  // Support & About & Updates
+  const runUpdateCheck = async (targetEl) => {
+    const st = await window.notchDisplay.checkUpdates();
+    if (targetEl) {
+      targetEl.textContent = st?.hasUpdate ? `${t('updateAvailable')}${st.latestVersion}` : (st?.ok ? t('upToDate') : t('updateError'));
+    }
   };
-  btnPomoToggle.addEventListener('click', () => {
-    if (pomoInterval) {
-      clearInterval(pomoInterval);
-      pomoInterval = null;
-      btnPomoToggle.textContent = t('start');
+  document.getElementById('btnSupportCheckUpdates').addEventListener('click', () => runUpdateCheck(document.getElementById('supportUpdateStatus')));
+  document.getElementById('btnAboutCheckUpdates').addEventListener('click', () => runUpdateCheck(document.getElementById('aboutUpdateStatus')));
+  document.getElementById('btnExportLog').addEventListener('click', async () => {
+    const res = await window.notchDisplay.exportLog(document.getElementById('fbMessage').value.trim());
+    if (res.ok) document.getElementById('supportBanner').textContent = config.language === 'en' ? 'Log exported.' : 'Log dışa aktarıldı.';
+  });
+  document.getElementById('btnCopySummary').addEventListener('click', async () => {
+    await window.notchDisplay.copySummary(document.getElementById('fbMessage').value.trim());
+    document.getElementById('supportBanner').textContent = config.language === 'en' ? 'Diagnostic summary copied.' : 'Tanılama özeti panoya kopyalandı.';
+  });
+  document.getElementById('btnSendFeedback').addEventListener('click', () => {
+    window.notchDisplay.submitFeedback({ type: 'Bug', subject: 'NotchDisplay Windows', message: document.getElementById('fbMessage').value.trim() });
+  });
+
+  // Pomodoro
+  let pomoSec = 25 * 60;
+  let pomoInt = null;
+  const renderPomo = () => {
+    const m = String(Math.floor(pomoSec / 60)).padStart(2, '0');
+    const s = String(pomoSec % 60).padStart(2, '0');
+    document.getElementById('pomodoroDisplay').textContent = `${m}:${s}`;
+  };
+  document.getElementById('btnPomoToggle').addEventListener('click', () => {
+    if (pomoInt) {
+      clearInterval(pomoInt); pomoInt = null;
+      document.getElementById('btnPomoToggle').textContent = t('start');
     } else {
-      btnPomoToggle.textContent = t('pause');
-      pomoInterval = setInterval(() => {
-        if (pomoSeconds > 0) {
-          pomoSeconds -= 1;
-          renderPomo();
-        } else {
-          clearInterval(pomoInterval);
-          pomoInterval = null;
-          pomoBreak = !pomoBreak;
-          pomoSeconds = pomoBreak ? 5 * 60 : 25 * 60;
-          btnPomoToggle.textContent = t('start');
-          renderPomo();
-          window.notchDisplay.testEyeRest();
-        }
+      document.getElementById('btnPomoToggle').textContent = t('pause');
+      pomoInt = setInterval(() => {
+        if (pomoSec > 0) { pomoSec -= 1; renderPomo(); }
+        else { clearInterval(pomoInt); pomoInt = null; pomoSec = 25 * 60; renderPomo(); window.notchDisplay.testEyeRest(); }
       }, 1000);
     }
   });
   document.getElementById('btnPomoReset').addEventListener('click', () => {
-    if (pomoInterval) { clearInterval(pomoInterval); pomoInterval = null; }
-    pomoBreak = false;
-    pomoSeconds = 25 * 60;
-    btnPomoToggle.textContent = t('start');
-    renderPomo();
+    if (pomoInt) { clearInterval(pomoInt); pomoInt = null; }
+    pomoSec = 25 * 60; renderPomo(); document.getElementById('btnPomoToggle').textContent = t('start');
   });
 
+  // Banners & IPC listeners
   const updBanner = document.getElementById('updateBanner');
   const updText = document.getElementById('updateBannerText');
   const btnInstallNow = document.getElementById('btnInstallUpdateNow');
   const applyUpdateUI = (st) => {
-    if (!st || !updBanner) return;
+    if (!st) return;
     const isTR = config.language !== 'en';
     if (st.status === 'downloading') {
       updBanner.classList.remove('hidden');
-      updText.textContent = isTR
-        ? `NotchDisplay v${st.latestVersion} arka planda indiriliyor (${st.progress || 0}%)…`
-        : `Downloading NotchDisplay v${st.latestVersion} (${st.progress || 0}%)…`;
+      updText.textContent = isTR ? `NotchDisplay v${st.latestVersion} arka planda indiriliyor (${st.progress || 0}%)…` : `Downloading NotchDisplay v${st.latestVersion} (${st.progress || 0}%)…`;
       btnInstallNow.classList.add('hidden');
     } else if (st.status === 'ready') {
       updBanner.classList.remove('hidden');
-      updText.textContent = isTR
-        ? `✓ NotchDisplay v${st.latestVersion} indirildi ve SHA-256 doğrulandı.`
-        : `✓ NotchDisplay v${st.latestVersion} downloaded & SHA-256 verified.`;
+      updText.textContent = isTR ? `✓ NotchDisplay v${st.latestVersion} indirildi ve SHA-256 doğrulandı.` : `✓ NotchDisplay v${st.latestVersion} downloaded & SHA-256 verified.`;
       btnInstallNow.textContent = isTR ? 'Şimdi Güncelle ve Yeniden Başlat' : 'Install & Restart';
       btnInstallNow.classList.remove('hidden');
     } else {
       updBanner.classList.add('hidden');
     }
   };
-  btnInstallNow?.addEventListener('click', () => window.notchDisplay.installReadyUpdate());
-  document.getElementById('btnSupportCheckUpdates')?.addEventListener('click', async () => {
-    const st = await window.notchDisplay.checkUpdates();
-    const el = document.getElementById('supportUpdateStatus');
-    if (el) {
-      el.textContent = st?.hasUpdate ? `${t('updateAvailable')}${st.latestVersion}` : (st?.ok ? t('upToDate') : t('updateError'));
-    }
+  btnInstallNow.addEventListener('click', () => window.notchDisplay.installReadyUpdate());
+  window.notchDisplay.onUpdateStateChanged(applyUpdateUI);
+  window.notchDisplay.getUpdateState().then(applyUpdateUI);
+
+  window.notchDisplay.onPauseStateChanged(({ paused, appName }) => {
+    const pb = document.getElementById('pauseBanner');
+    if (paused) { pb.textContent = `${appName}${t('pausedBanner')}`; pb.classList.remove('hidden'); }
+    else pb.classList.add('hidden');
   });
-  document.getElementById('btnAboutCheckUpdates')?.addEventListener('click', () => window.notchDisplay.checkUpdates());
-  document.getElementById('btnSendFeedback')?.addEventListener('click', () => {
-    window.notchDisplay.submitFeedback({
-      type: 'Bug',
-      subject: document.getElementById('fbSubject')?.value?.trim() || '',
-      message: document.getElementById('fbMessage')?.value?.trim() || ''
-    });
+
+  window.notchDisplay.onConfigUpdated((next) => {
+    config = next;
+    syncFormControls();
   });
-  window.notchDisplay.onUpdateStateChanged?.(applyUpdateUI);
-  window.notchDisplay.getUpdateState?.().then(applyUpdateUI);
 }
 
 init();

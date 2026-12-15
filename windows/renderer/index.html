@@ -1,67 +1,94 @@
 <!DOCTYPE html>
-<html lang="tr">
+<html lang="tr" data-theme="dark" data-accent="ocean">
 <head>
   <meta charset="UTF-8" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self';" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>NotchDisplay</title>
+  <title>NotchDisplay — Ayarlar</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
   <div class="app-shell">
-    <header class="top-bar">
-      <div class="brand">
-        <svg class="prism-icon" viewBox="0 0 24 24" width="22" height="22" fill="none">
-          <defs>
-            <linearGradient id="pGrad" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stop-color="#ffffff" />
-              <stop offset="55%" stop-color="#67e8f9" />
-              <stop offset="100%" stop-color="#c084fc" />
-            </linearGradient>
-          </defs>
-          <path d="M12 3.5L3.2 19.2H20.8L12 3.5Z" stroke="url(#pGrad)" stroke-width="1.8" stroke-linejoin="round" />
-          <path d="M12 3.8L14 19" stroke="url(#pGrad)" stroke-width="1.2" opacity="0.85" />
-          <path d="M16.5 12L21.5 13.8" stroke="#c084fc" stroke-width="1.4" stroke-linecap="round" />
-        </svg>
-        <span class="brand-title" id="brandTitle">NotchDisplay</span>
-        <span class="version-pill" id="versionPill">v—</span>
-      </div>
-
-      <nav class="tabs" id="tabNav">
-        <button class="tab-btn active" data-tab="displays" data-i18n="tabDisplays">Ekranlar</button>
-        <button class="tab-btn" data-tab="eyeHealth" data-i18n="tabEyeHealth">Göz Sağlığı</button>
-        <button class="tab-btn" data-tab="studio" data-i18n="tabStudio">Stüdyo</button>
-        <button class="tab-btn" data-tab="support" data-i18n="tabSupport">Çökme &amp; Destek</button>
-        <button class="tab-btn" data-tab="about" data-i18n="tabAbout">Hakkında</button>
-        <button class="tab-btn" data-tab="settings" data-i18n="tabSettings">Ayarlar</button>
-      </nav>
+    <!-- Exact 7-Tab macOS Pill Navigation Bar -->
+    <header class="mac-tabbar" id="tabNav">
+      <button class="pill-tab active" data-tab="general"><span class="t-ico">🎛</span><span data-i18n="tabGeneral">Genel</span></button>
+      <button class="pill-tab" data-tab="eyeHealth"><span class="t-ico">👁</span><span data-i18n="tabEyeHealth">Göz Sağlığı</span></button>
+      <button class="pill-tab" data-tab="rules"><span class="t-ico">✨</span><span data-i18n="tabRules">Kurallar</span></button>
+      <button class="pill-tab" data-tab="notch"><span class="t-ico">▭</span><span data-i18n="tabNotch">Menü &amp; Çentik</span></button>
+      <button class="pill-tab" data-tab="displays"><span class="t-ico">🖥</span><span data-i18n="tabDisplays">Ekranlar</span></button>
+      <button class="pill-tab" data-tab="support"><span class="t-ico">🐞</span><span data-i18n="tabSupport">Çökme &amp; Destek</span></button>
+      <button class="pill-tab" data-tab="about"><span class="t-ico">ⓘ</span><span data-i18n="tabAbout">Hakkında</span></button>
     </header>
 
-    <div class="pause-banner hidden" id="pauseBanner"></div>
-    <div class="pause-banner hidden" id="updateBanner" style="background:rgba(16,185,129,0.16);border-color:rgba(16,185,129,0.38);color:#a7f3d0;display:flex;align-items:center;justify-content:space-between;gap:10px;">
+    <div class="banner pause-banner hidden" id="pauseBanner"></div>
+    <div class="banner update-banner hidden" id="updateBanner">
       <span id="updateBannerText"></span>
-      <button class="btn-primary" id="btnInstallUpdateNow" style="padding:4px 10px;font-size:12px;">Şimdi Güncelle ve Yeniden Başlat</button>
+      <button class="btn-primary sm" id="btnInstallUpdateNow">Şimdi Güncelle ve Yeniden Başlat</button>
     </div>
 
     <main class="content">
-      <section class="tab-panel active" id="panel-displays">
-        <div class="section-header">
-          <h2 data-i18n="connectedDisplays">Bağlı Ekranlar</h2>
-          <button class="btn-ghost" id="btnRefresh" data-i18n="refresh">Yenile</button>
+      <!-- Tab 1: Genel (Appearance + 8 Accents + Language + Startup + Pomodoro) -->
+      <section class="tab-panel active" id="panel-general">
+        <div class="glass-card">
+          <h3 data-i18n="secAppearance">Görünüm ve Renk Teması</h3>
+          <div class="setting-row">
+            <span data-i18n="appearanceMode">Görünüm Modu</span>
+            <div class="segmented" id="appearanceSeg">
+              <button type="button" data-val="system" data-i18n="modeSystem">Sistem</button>
+              <button type="button" data-val="light" data-i18n="modeLight">Açık</button>
+              <button type="button" data-val="dark" data-i18n="modeDark">Koyu</button>
+            </div>
+          </div>
+          <div class="divider"></div>
+          <div class="field-label" data-i18n="accentColor">Vurgu Rengi</div>
+          <div class="accent-grid" id="accentGrid"></div>
         </div>
-        <div class="cards-grid" id="displaysList"></div>
+
+        <div class="glass-card">
+          <h3 data-i18n="generalSettings">Genel Ayarlar</h3>
+          <div class="setting-row">
+            <span data-i18n="languageLabel">Arayüz Dili / Language</span>
+            <select id="selLanguage" class="glass-select">
+              <option value="tr">Türkçe (TR)</option>
+              <option value="en">English (EN)</option>
+            </select>
+          </div>
+          <div class="divider"></div>
+          <label class="toggle-row">
+            <input type="checkbox" id="chkLaunchAtLogin" />
+            <span data-i18n="launchAtLogin">Windows başlangıcında arka planda otomatik çalıştır</span>
+          </label>
+        </div>
+
+        <div class="glass-card">
+          <div class="toggle-between">
+            <div>
+              <h3 style="margin:0 0 3px;" data-i18n="pomodoroTitle">Odak &amp; Pomodoro Sayacı (25 / 5 dk)</h3>
+              <p class="muted" style="margin:0;" data-i18n="pomodoroDesc">Uzun kurgu ve okuma seanslarında düzenli mola ver.</p>
+            </div>
+            <div class="pomo-controls">
+              <span class="pomo-clock" id="pomodoroDisplay">25:00</span>
+              <button class="btn-primary sm" id="btnPomoToggle" data-i18n="start">Başlat</button>
+              <button class="btn-ghost sm" id="btnPomoReset" data-i18n="reset">Sıfırla</button>
+            </div>
+          </div>
+        </div>
       </section>
 
+      <!-- Tab 2: Göz Sağlığı -->
       <section class="tab-panel" id="panel-eyeHealth">
-        <div class="glass-card hero-card">
-          <h2 data-i18n="eyeHealthTitle">Göz Sağlığı İçin Uygun Mod</h2>
-          <p class="muted" data-i18n="eyeHealthDesc">Parlak beyazları güçlü şekilde kısarken metin ve kenar netliğini S-eğrisiyle artırır. After Effects ve Premiere Pro aktifken otomatik duraklatılır.</p>
-          <div class="btn-row" style="flex-wrap:wrap">
-            <button class="btn-primary" id="btnPresetEyeHealth" data-i18n="applyEyeHealth">Göz Sağlığı Modu Uygula</button>
-            <button class="btn-ghost" id="btnPresetNight" data-i18n="applyNight">Gece / Okuma</button>
-            <button class="btn-ghost" id="btnPresetGaming" data-i18n="applyGaming">Oyun</button>
-            <button class="btn-ghost" id="btnPresetCode" data-i18n="applyCode">Kod &amp; Okuma</button>
-            <button class="btn-ghost" id="btnDisableAll" data-i18n="disableAll">Kapat</button>
+        <div class="glass-card">
+          <h2 style="margin:0 0 6px;font-size:16px;" data-i18n="eyeHealthTitle">Göz Sağlığı İçin Uygun Mod</h2>
+          <p class="muted" style="margin:0 0 12px;" data-i18n="eyeHealthDesc">Parlak beyazları güçlü şekilde kısarken metin ve kenar netliğini S-eğrisiyle artırır. After Effects ve Premiere Pro aktifken otomatik duraklatılır.</p>
+          <div class="btn-row">
+            <button class="btn-primary sm" id="btnPresetEyeHealth" data-i18n="applyEyeHealth">Göz Sağlığı Modu</button>
+            <button class="btn-ghost sm" id="btnPresetNight" data-i18n="applyNight">Gece / Okuma</button>
+            <button class="btn-ghost sm" id="btnPresetCrisp" data-i18n="applyCrisp">Canlı Beyaz</button>
+            <button class="btn-ghost sm" id="btnPresetPaper" data-i18n="applyPaper">Yumuşak Kağıt</button>
+            <button class="btn-ghost sm" id="btnPresetStudio" data-i18n="applyStudio">Stüdyo</button>
+            <button class="btn-ghost sm" id="btnPresetGaming" data-i18n="applyGaming">Oyun</button>
+            <button class="btn-ghost sm" id="btnPresetCode" data-i18n="applyCode">Kod &amp; Okuma</button>
+            <button class="btn-danger sm" id="btnDisableAll" data-i18n="disableAll">Kapat</button>
           </div>
         </div>
 
@@ -71,7 +98,7 @@
           <h3 data-i18n="smartRulesTitle">Akıllı İstisnalar &amp; Göz Dinlendirme</h3>
           <label class="toggle-row">
             <input type="checkbox" id="chkPauseCreative" />
-            <span data-i18n="pauseCreativeLabel">After Effects ve Premiere Pro aktifken Beyaz Kısma'yı otomatik duraklat</span>
+            <span data-i18n="pauseCreativeLabel">After Effects, Premiere Pro ve Photoshop aktifken Beyaz Kısma'yı otomatik duraklat</span>
           </label>
           <div class="divider"></div>
           <div class="toggle-between">
@@ -79,77 +106,116 @@
               <input type="checkbox" id="chkEyeRest" />
               <span data-i18n="eyeRestLabel">20-20-20 Göz Dinlendirme Hatırlatıcısı (her 20 dk'da 20 sn uzağa bak)</span>
             </label>
-            <button class="btn-ghost" id="btnTestEyeRest" data-i18n="test">Test Et</button>
+            <button class="btn-ghost sm" id="btnTestEyeRest" data-i18n="test">Test Et</button>
           </div>
         </div>
       </section>
 
-      <section class="tab-panel" id="panel-studio">
+      <!-- Tab 3: Kurallar (App-Specific Automation Rules) -->
+      <section class="tab-panel" id="panel-rules">
         <div class="glass-card">
-          <h2 data-i18n="pomodoroTitle">Odak &amp; Pomodoro Sayacı (25 / 5 dk)</h2>
-          <p class="muted" data-i18n="pomodoroDesc">Uzun kurgu ve okuma seanslarında düzenli mola vererek göz yorgunluğunu azalt.</p>
-          <div style="font-size:40px;font-weight:700;font-variant-numeric:tabular-nums;margin:8px 0 14px;" id="pomodoroDisplay">25:00</div>
-          <div class="btn-row">
-            <button class="btn-primary" id="btnPomoToggle" data-i18n="start">Başlat</button>
-            <button class="btn-ghost" id="btnPomoReset" data-i18n="reset">Sıfırla</button>
+          <h3 data-i18n="rulesTitle">Uygulamaya Özel Otomatik Kurallar</h3>
+          <p class="muted" style="margin:0 0 12px;" data-i18n="rulesDesc">Belirli bir uygulama ön plana geçtiğinde Beyaz Kısma otomatik duraklatılır veya seçtiğin mod uygulanır.</p>
+          <div class="rule-add-row">
+            <input type="text" id="newRuleApp" placeholder="Uygulama adı (örn. DaVinci Resolve)" />
+            <input type="text" id="newRuleProc" placeholder="İşlem adı (örn. resolve)" />
+            <select id="newRuleAction" class="glass-select">
+              <option value="disable" data-i18n="ruleDisable">Beyaz Kısma'yı Duraklat</option>
+              <option value="eyeHealth" data-i18n="applyEyeHealth">Göz Sağlığı Modu</option>
+              <option value="codeReading" data-i18n="applyCode">Kod &amp; Okuma</option>
+              <option value="nightReading" data-i18n="applyNight">Gece / Okuma</option>
+              <option value="studio" data-i18n="applyStudio">Stüdyo</option>
+              <option value="gaming" data-i18n="applyGaming">Oyun</option>
+            </select>
+            <button class="btn-primary sm" id="btnAddRule" data-i18n="addRule">+ Ekle</button>
           </div>
+        </div>
+        <div id="rulesList" class="stack"></div>
+      </section>
+
+      <!-- Tab 4: Menü & Çentik (Windows Floating Dynamic Notch Hub) -->
+      <section class="tab-panel" id="panel-notch">
+        <div class="glass-card">
+          <h3 data-i18n="notchTitle">Dinamik Çentik Merkezi (Windows Üst Kapsül)</h3>
+          <p class="muted" style="margin:0 0 12px;" data-i18n="notchDesc">Ana ekranın üst ortasında duran akıllı kapsül. Üzerine geldiğinde genişleyerek saat, Göz Sağlığı hızlı anahtarı ve ayarlara tek tıkla erişim sunar.</p>
+          <label class="toggle-row">
+            <input type="checkbox" id="chkNotchHub" />
+            <span data-i18n="notchEnableLabel">Ekran üstünde Dinamik Çentik kapsülünü göster</span>
+          </label>
+          <div class="divider"></div>
+          <label class="toggle-row">
+            <input type="checkbox" id="chkNotchAutoExpand" />
+            <span data-i18n="notchExpandLabel">Fare üzerine geldiğinde kapsülü otomatik genişlet</span>
+          </label>
         </div>
       </section>
 
+      <!-- Tab 5: Ekranlar (Displays + DDC/CI + Hz + Rotation + Arrangement) -->
+      <section class="tab-panel" id="panel-displays">
+        <div class="section-header">
+          <h2 data-i18n="connectedDisplays">Bağlı Ekranlar</h2>
+          <button class="btn-ghost sm" id="btnRefresh" data-i18n="refresh">Yenile</button>
+        </div>
+        <div class="cards-grid" id="displaysList"></div>
+      </section>
+
+      <!-- Tab 6: Çökme & Destek (Exact macOS CrashFeedbackSettingsTab parity) -->
       <section class="tab-panel" id="panel-support">
         <div class="glass-card">
           <div class="toggle-between">
-            <div>
-              <h3 style="margin:0 0 4px;" data-i18n="updatesTitle">Uygulama Güncellemeleri</h3>
-              <p class="muted" id="supportUpdateStatus" style="margin:0;">GitHub Releases üzerinden SHA-256 doğrulamalı otomatik güncelleme.</p>
+            <div class="card-head-flex">
+              <div class="status-ico accent">↓</div>
+              <div>
+                <div class="title-pill-row">
+                  <h3 style="margin:0;" data-i18n="updatesTitle">Uygulama Güncellemeleri</h3>
+                  <span class="ver-badge" id="supportVerBadge">v3.0.4</span>
+                </div>
+                <p class="muted" id="supportUpdateStatus" style="margin:3px 0 0;" data-i18n="updatesSub">GitHub Releases üzerinden SHA-256 doğrulamalı otomatik güncelleme kontrolü.</p>
+              </div>
             </div>
-            <button class="btn-primary" id="btnSupportCheckUpdates" data-i18n="checkUpdates">Güncellemeleri Kontrol Et</button>
+            <button class="btn-primary sm" id="btnSupportCheckUpdates" data-i18n="checkUpdates">Güncellemeleri Kontrol Et</button>
           </div>
         </div>
 
         <div class="glass-card">
-          <h3 data-i18n="feedbackTitle">Geri Bildirim &amp; Hata Raporu</h3>
-          <p class="muted" data-i18n="feedbackDesc">Hata veya önerini aşağıya yazıp tek tıkla GitHub üzerinden raporlayabilirsin.</p>
-          <input type="text" id="fbSubject" placeholder="Kısa başlık..." style="width:100%;margin-bottom:8px;padding:8px 10px;border-radius:8px;border:1px solid rgba(255,255,255,0.14);background:rgba(0,0,0,0.25);color:#fff;" />
-          <textarea id="fbMessage" rows="4" placeholder="Açıklama..." style="width:100%;margin-bottom:10px;padding:8px 10px;border-radius:8px;border:1px solid rgba(255,255,255,0.14);background:rgba(0,0,0,0.25);color:#fff;font-family:inherit;"></textarea>
-          <button class="btn-primary" id="btnSendFeedback" data-i18n="sendFeedback">GitHub'da Hata / Çökme Bildir</button>
+          <div class="toggle-between">
+            <div class="card-head-flex">
+              <div class="status-ico ok">✓</div>
+              <div>
+                <div class="title-pill-row">
+                  <h3 style="margin:0;" data-i18n="feedbackTitle">Geri Bildirim &amp; Çökme Raporu</h3>
+                  <span class="ok-badge" data-i18n="systemHealthy">Sistem Stabil</span>
+                </div>
+                <p class="muted" style="margin:3px 0 0;" data-i18n="feedbackDesc">Kişisel yollar otomatik maskelenir. Hata veya önerini aşağıya yazıp tek tıkla raporlayabilirsin.</p>
+              </div>
+            </div>
+          </div>
         </div>
+
+        <div class="glass-card">
+          <div class="field-label" data-i18n="feedbackNoteLabel">Geri Bildirim / Hata Açıklaması</div>
+          <textarea id="fbMessage" rows="4" placeholder="Karşılaştığınız durumu veya önerinizi yazın..."></textarea>
+        </div>
+
+        <div class="btn-row">
+          <button class="btn-ghost sm" id="btnExportLog" data-i18n="exportLog">Log Dışa Aktar (.txt)</button>
+          <button class="btn-ghost sm" id="btnCopySummary" data-i18n="copySummary">Sistem &amp; Hata Özetini Kopyala</button>
+          <button class="btn-primary sm" id="btnSendFeedback" data-i18n="sendFeedback">GitHub'da Hata / Çökme Bildir</button>
+        </div>
+        <p class="status-note" id="supportBanner"></p>
       </section>
 
+      <!-- Tab 7: Hakkında (Exact macOS AboutSettingsTab parity) -->
       <section class="tab-panel" id="panel-about">
-        <div class="glass-card" style="text-align:center;padding:28px 20px;">
-          <h2 style="margin:0 0 6px;">NotchDisplay</h2>
-          <p class="muted" id="aboutVersionLine">Sürüm v3.0.4 — Monitör Kontrolü &amp; Göz Sağlığı</p>
-          <p class="muted" id="aboutDescLine" style="max-width:480px;margin:10px auto 16px;">Donanım DDC/CI parlaklık &amp; kontrast kontrolü, Göz Sağlığı Beyaz Kısma, Adobe otomatik duraklatma ve otomatik güncelleme.</p>
+        <div class="about-wrap">
+          <div class="about-icon">☀</div>
+          <h1 style="margin:8px 0 4px;font-size:24px;">NotchDisplay</h1>
+          <p class="muted" id="aboutVersionLine" style="margin:0 0 10px;">Sürüm v3.0.4 — Dinamik Çentik &amp; Monitör Kontrolü</p>
+          <p class="muted" id="aboutDescLine" style="max-width:460px;margin:0 auto 18px;line-height:1.55;">
+            Dinamik Çentik Merkezi, Göz Sağlığı Beyaz Kısma, Donanım DDC/CI parlaklık/kontrast kontrolü ve otomatik monitör kuralları.
+          </p>
           <button class="btn-primary" id="btnAboutCheckUpdates" data-i18n="checkUpdates">Güncellemeleri Kontrol Et</button>
-        </div>
-      </section>
-
-      <section class="tab-panel" id="panel-settings">
-        <div class="glass-card">
-          <h3 data-i18n="generalSettings">Genel Ayarlar</h3>
-          <div class="setting-row">
-            <span data-i18n="languageLabel">Arayüz Dili / Language</span>
-            <select id="selLanguage" class="glass-select">
-              <option value="tr">Türkçe</option>
-              <option value="en">English</option>
-            </select>
-          </div>
-          <div class="divider"></div>
-          <label class="toggle-row">
-            <input type="checkbox" id="chkLaunchAtLogin" />
-            <span data-i18n="launchAtLogin">Windows başlangıcında otomatik çalıştır</span>
-          </label>
-        </div>
-
-        <div class="glass-card">
-          <h3 data-i18n="updatesTitle">Güncellemeler &amp; Hakkında</h3>
-          <p class="muted" id="aboutSummary"></p>
-          <div class="btn-row">
-            <button class="btn-ghost" id="btnCheckUpdates" data-i18n="checkUpdates">Güncellemeleri Kontrol Et</button>
-            <button class="btn-primary hidden" id="btnDownloadUpdate" data-i18n="downloadUpdate">Yeni Sürümü İndir</button>
-          </div>
-          <p class="status-text" id="updateStatus"></p>
+          <p class="status-note" id="aboutUpdateStatus"></p>
         </div>
       </section>
     </main>
