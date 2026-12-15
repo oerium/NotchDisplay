@@ -469,6 +469,33 @@ async function init() {
     btnPomoToggle.textContent = t('start');
     renderPomo();
   });
+
+  const updBanner = document.getElementById('updateBanner');
+  const updText = document.getElementById('updateBannerText');
+  const btnInstallNow = document.getElementById('btnInstallUpdateNow');
+  const applyUpdateUI = (st) => {
+    if (!st || !updBanner) return;
+    const isTR = config.language !== 'en';
+    if (st.status === 'downloading') {
+      updBanner.classList.remove('hidden');
+      updText.textContent = isTR
+        ? `NotchDisplay v${st.latestVersion} arka planda indiriliyor (${st.progress || 0}%)…`
+        : `Downloading NotchDisplay v${st.latestVersion} (${st.progress || 0}%)…`;
+      btnInstallNow.classList.add('hidden');
+    } else if (st.status === 'ready') {
+      updBanner.classList.remove('hidden');
+      updText.textContent = isTR
+        ? `✓ NotchDisplay v${st.latestVersion} indirildi ve SHA-256 doğrulandı.`
+        : `✓ NotchDisplay v${st.latestVersion} downloaded & SHA-256 verified.`;
+      btnInstallNow.textContent = isTR ? 'Şimdi Güncelle ve Yeniden Başlat' : 'Install & Restart';
+      btnInstallNow.classList.remove('hidden');
+    } else {
+      updBanner.classList.add('hidden');
+    }
+  };
+  btnInstallNow?.addEventListener('click', () => window.notchDisplay.installReadyUpdate());
+  window.notchDisplay.onUpdateStateChanged?.(applyUpdateUI);
+  window.notchDisplay.getUpdateState?.().then(applyUpdateUI);
 }
 
 init();

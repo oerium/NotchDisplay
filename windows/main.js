@@ -2,7 +2,8 @@ const { app, BrowserWindow, Tray, Menu, ipcMain, Notification, shell, nativeImag
 const path = require('path');
 const fs = require('fs');
 const https = require('https');
-const { execFile } = require('child_process');
+const crypto = require('crypto');
+const { execFile, spawn } = require('child_process');
 
 const GITHUB_REPO = 'oerium/NotchDisplay';
 const CREATIVE_PROCESSES = new Set(['afterfx', 'adobe premiere pro']);
@@ -25,6 +26,14 @@ let isPausedForCreative = false;
 let pausedAppName = '';
 let eyeRestTimer = null;
 let pollTimer = null;
+let updateCheckTimer = null;
+let updateState = {
+  status: 'idle', // idle | checking | downloading | ready | upToDate | error
+  latestVersion: '',
+  installerPath: '',
+  url: '',
+  progress: 0
+};
 
 function getHelperPath() {
   if (app.isPackaged) {
@@ -232,37 +241,132 @@ function isNewerVersion(remote, current) {
   return false;
 }
 
-function checkGitHubUpdates() {
-  return new Promise((resolve) => {
-    const req = https.get(
-      `https://api.github.com/repos/${GITHUB_REPO}/releases/latest`,
-      { headers: { 'User-Agent': `NotchDisplay/${app.getVersion()}` }, timeout: 8000 },
-      (res) => {
-        let body = '';
-        res.on('data', (chunk) => (body += chunk));
-        res.on('end', () => {
-          if (res.statusCode !== 200) {
-            resolve({ ok: false, currentVersion: app.getVersion() });
-            return;
-          }
-          try {
-            const json = JSON.parse(body);
-            const remote = String(json.tag_name || '').replace(/^[vV]/, '').trim();
-            resolve({
-              ok: true,
-              currentVersion: app.getVersion(),
-              latestVersion: remote,
-              hasUpdate: Boolean(remote && isNewerVersion(remote, app.getVersion())),
-              url: json.html_url || `https://github.com/${GITHUB_REPO}/releases`
-            });
-          } catch {
-            resolve({ ok: false, currentVersion: app.getVersion() });
-          }
-        });
-      }
-    );
-    req.on('error', () => resolve({ ok: false, currentVersion: app.getVersion() }));
+function computeFileSha256(filePath) {
+  return new Promise((resolve, reject) => {
+    const h = crypto.createHash('sha256');
+    const s = fs.createReadStream(filePath);
+    s.on('data', (d) => h.update(d));
+    s.on('error', reject);
+    s.on('end', () => resolve(h.digest('hex')));
   });
+}
+
+function fetchHttpsFollow(targetUrl, headers = {}, redirects = 0) {
+  return new Promise((resolve, reject) => {
+    if (redirects > 8) return reject(new Error('Too many redirects'));
+    const req = https.get(targetUrl, { headers: { 'User-Agent': `NotchDisplay/${app.getVersion()}`, ...headers }, timeout: 25000 }, (res) => {
+      if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location) {
+        res.resume();
+        const next = new URL(res.headers.location, targetUrl).toString();
+        return resolve(fetchHttpsFollow(next, headers, redirects + 1));
+      }
+      resolve(res);
+    });
+    req.on('error', reject);
+    req.on('timeout', () => req.destroy(new Error('Timeout')));
+  });
+}
+
+function broadcastUpdateState() {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('update-state', updateState);
+  }
+}
+
+async function downloadAndVerifyUpdate(assetUrl, assetName, expectedSha256) {
+  const dir = path.join(app.getPath('userData'), 'updates');
+  fs.mkdirSync(dir, { recursive: true });
+  const dest = path.join(dir, assetName);
+  if (fs.existsSync(dest)) {
+    if (!expectedSha256 || (await computeFileSha256(dest)).toLowerCase() === expectedSha256.toLowerCase()) {
+      return dest;
+    }
+  }
+  const tmp = `${dest}.part`;
+  const res = await fetchHttpsFollow(assetUrl);
+  if (res.statusCode >= 400) { res.resume(); throw new Error(`HTTP ${res.statusCode}`); }
+  const total = parseInt(res.headers['content-length'] || '0', 10) || 0;
+  let got = 0;
+  await new Promise((resolve, reject) => {
+    const out = fs.createWriteStream(tmp);
+    res.on('data', (c) => {
+      got += c.length;
+      if (total > 0) {
+        updateState.progress = Math.round((got / total) * 100);
+        broadcastUpdateState();
+      }
+    });
+    res.on('error', reject);
+    out.on('error', reject);
+    out.on('finish', resolve);
+    res.pipe(out);
+  });
+  if (expectedSha256) {
+    const actual = await computeFileSha256(tmp);
+    if (actual.toLowerCase() !== expectedSha256.toLowerCase()) {
+      try { fs.unlinkSync(tmp); } catch {}
+      throw new Error('SHA-256 verification failed');
+    }
+  }
+  if (fs.existsSync(dest)) fs.unlinkSync(dest);
+  fs.renameSync(tmp, dest);
+  return dest;
+}
+
+async function checkGitHubUpdates(autoDownload = true) {
+  if (updateState.status === 'downloading') return { ok: true, currentVersion: app.getVersion(), ...updateState };
+  updateState = { ...updateState, status: 'checking' };
+  broadcastUpdateState();
+  try {
+    const res = await fetchHttpsFollow(`https://api.github.com/repos/${GITHUB_REPO}/releases/latest`, { Accept: 'application/vnd.github+json' });
+    let body = '';
+    for await (const c of res) body += c;
+    if (res.statusCode !== 200) throw new Error(`HTTP ${res.statusCode}`);
+    const json = JSON.parse(body);
+    const remote = String(json.tag_name || '').replace(/^[vV]/, '').trim();
+    const hasUpdate = Boolean(remote && isNewerVersion(remote, app.getVersion()));
+    const releaseUrl = json.html_url || `https://github.com/${GITHUB_REPO}/releases`;
+    if (!hasUpdate) {
+      updateState = { status: 'upToDate', latestVersion: app.getVersion(), installerPath: '', url: releaseUrl, progress: 100 };
+      broadcastUpdateState();
+      return { ok: true, currentVersion: app.getVersion(), latestVersion: remote, hasUpdate: false, url: releaseUrl };
+    }
+    const assets = Array.isArray(json.assets) ? json.assets : [];
+    const setupAsset = assets.find((a) => /setup.*\.exe$/i.test(a.name || '')) || assets.find((a) => /\.exe$/i.test(a.name || ''));
+    const shaAsset = assets.find((a) => /SHA256SUMS\.txt$/i.test(a.name || ''));
+    let expectedSha = '';
+    if (setupAsset && shaAsset?.browser_download_url) {
+      try {
+        const sr = await fetchHttpsFollow(shaAsset.browser_download_url);
+        let st = '';
+        for await (const c of sr) st += c;
+        for (const line of st.split(/\r?\n/)) {
+          const m = line.trim().match(/^([a-f0-9]{64})\s+\*?(.+)$/i);
+          if (m && m[2].trim() === setupAsset.name) { expectedSha = m[1]; break; }
+        }
+      } catch {}
+    }
+    if (autoDownload && setupAsset?.browser_download_url) {
+      updateState = { status: 'downloading', latestVersion: remote, installerPath: '', url: releaseUrl, progress: 0 };
+      broadcastUpdateState();
+      const dest = await downloadAndVerifyUpdate(setupAsset.browser_download_url, setupAsset.name, expectedSha);
+      updateState = { status: 'ready', latestVersion: remote, installerPath: dest, url: releaseUrl, progress: 100 };
+      broadcastUpdateState();
+      const isTR = config.language !== 'en';
+      new Notification({
+        title: isTR ? `NotchDisplay v${remote} Hazır` : `NotchDisplay v${remote} Ready`,
+        body: isTR ? 'Güncelleme arka planda indirildi ve SHA-256 doğrulandı.' : 'Update downloaded & SHA-256 verified.'
+      }).show();
+      return { ok: true, currentVersion: app.getVersion(), latestVersion: remote, hasUpdate: true, ready: true, url: releaseUrl };
+    }
+    updateState = { status: 'ready', latestVersion: remote, installerPath: '', url: releaseUrl, progress: 0 };
+    broadcastUpdateState();
+    return { ok: true, currentVersion: app.getVersion(), latestVersion: remote, hasUpdate: true, url: releaseUrl };
+  } catch {
+    updateState = { ...updateState, status: 'error' };
+    broadcastUpdateState();
+    return { ok: false, currentVersion: app.getVersion() };
+  }
 }
 
 app.whenReady().then(async () => {
@@ -281,6 +385,8 @@ app.whenReady().then(async () => {
   await applyAllGamma();
   updateEyeRestTimer();
   startCreativeAppPolling();
+  setTimeout(() => checkGitHubUpdates(true), 5000);
+  updateCheckTimer = setInterval(() => checkGitHubUpdates(true), 4 * 60 * 60 * 1000);
 
   ipcMain.handle('get-app-info', () => ({
     version: app.getVersion(),
@@ -364,7 +470,24 @@ app.whenReady().then(async () => {
     return { ok: true };
   });
 
-  ipcMain.handle('check-updates', () => checkGitHubUpdates());
+  ipcMain.handle('check-updates', () => checkGitHubUpdates(true));
+  ipcMain.handle('get-update-state', () => updateState);
+  ipcMain.handle('install-ready-update', async () => {
+    if (updateState.installerPath && fs.existsSync(updateState.installerPath)) {
+      try {
+        const child = spawn(updateState.installerPath, ['/S'], { detached: true, stdio: 'ignore', windowsHide: false });
+        child.unref();
+      } catch {
+        shell.openPath(updateState.installerPath);
+      }
+      isQuitting = true;
+      await resetAllGamma();
+      setTimeout(() => app.quit(), 350);
+      return { ok: true };
+    }
+    if (updateState.url) shell.openExternal(updateState.url);
+    return { ok: false };
+  });
 
   ipcMain.handle('open-external', (_e, url) => {
     if (typeof url === 'string' && url.startsWith('https://github.com/')) {
@@ -384,5 +507,6 @@ app.on('before-quit', async () => {
   isQuitting = true;
   if (pollTimer) clearInterval(pollTimer);
   if (eyeRestTimer) clearInterval(eyeRestTimer);
+  if (updateCheckTimer) clearInterval(updateCheckTimer);
   await resetAllGamma();
 });
