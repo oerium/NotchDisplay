@@ -150,13 +150,43 @@
         </div>
       </section>
 
-      <!-- Tab 5: Ekranlar (Displays + DDC/CI + Hz + Rotation + Arrangement) -->
+      <!-- Tab 5: Ekranlar (Displays + 6-Card Color/Reference Grid + DDC/CI + Hz + Rotation) -->
       <section class="tab-panel" id="panel-displays">
         <div class="section-header">
           <h2 data-i18n="connectedDisplays">Bağlı Ekranlar</h2>
           <button class="btn-ghost sm" id="btnRefresh" data-i18n="refresh">Yenile</button>
         </div>
         <div class="cards-grid" id="displaysList"></div>
+
+        <div class="glass-card" style="margin-top:14px;">
+          <h3 data-i18n="refProfilesTitle">Renk Profili &amp; Referans Modları</h3>
+          <div class="cards-grid" style="grid-template-columns:repeat(2,1fr);gap:8px;" id="refProfilesGrid">
+            <button type="button" class="btn-ghost" data-ref-preset="studio" style="text-align:left;padding:10px 12px;">
+              <div style="font-weight:700;">🎬 Film &amp; Video</div>
+              <div class="muted">Rec. ITU-R BT.709-5</div>
+            </button>
+            <button type="button" class="btn-ghost" data-ref-preset="crispWhite" style="text-align:left;padding:10px 12px;">
+              <div style="font-weight:700;">🎨 Tasarım</div>
+              <div class="muted">Display P3</div>
+            </button>
+            <button type="button" class="btn-ghost" data-ref-preset="softPaper" style="text-align:left;padding:10px 12px;">
+              <div style="font-weight:700;">📷 Fotoğraf &amp; Baskı</div>
+              <div class="muted">Adobe RGB (1998)</div>
+            </button>
+            <button type="button" class="btn-ghost" data-ref-preset="eyeHealth" style="text-align:left;padding:10px 12px;">
+              <div style="font-weight:700;">🌐 Web &amp; Günlük</div>
+              <div class="muted">sRGB IEC61966-2.1</div>
+            </button>
+            <button type="button" class="btn-ghost" data-ref-preset="gaming" style="text-align:left;padding:10px 12px;">
+              <div style="font-weight:700;">🎮 Oyun</div>
+              <div class="muted">Canlı P3 • HDR</div>
+            </button>
+            <button type="button" class="btn-ghost" data-ref-preset="codeReading" style="text-align:left;padding:10px 12px;">
+              <div style="font-weight:700;">💻 Kod &amp; Okuma</div>
+              <div class="muted">Dengeli Konfor</div>
+            </button>
+          </div>
+        </div>
       </section>
 
       <!-- Tab 6: Çökme & Destek (Exact macOS CrashFeedbackSettingsTab parity) -->

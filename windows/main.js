@@ -105,6 +105,8 @@ function defaultConfig() {
     eyeRestReminderEnabled: false,
     notchHubEnabled: true,
     notchAutoExpand: true,
+    shelfItems: [],
+    calendarNotes: [],
     rules: DEFAULT_RULES,
     profiles: {}
   };
@@ -248,8 +250,8 @@ function positionNotchWindow(expanded = false) {
   if (!notchWindow || notchWindow.isDestroyed()) return;
   const primary = screen.getPrimaryDisplay();
   const bounds = primary.bounds;
-  const w = expanded ? 430 : 220;
-  const h = expanded ? 148 : 30;
+  const w = expanded ? 540 : 250;
+  const h = expanded ? 280 : 30;
   const x = Math.round(bounds.x + (bounds.width - w) / 2);
   const y = bounds.y;
   notchWindow.setBounds({ x, y, width: w, height: h }, false);
@@ -268,7 +270,7 @@ function syncNotchWindow() {
     return;
   }
   notchWindow = new BrowserWindow({
-    width: 220,
+    width: 250,
     height: 30,
     frame: false,
     transparent: true,
@@ -276,7 +278,7 @@ function syncNotchWindow() {
     movable: false,
     minimizable: false,
     maximizable: false,
-    focusable: false,
+    focusable: true,
     alwaysOnTop: true,
     skipTaskbar: true,
     hasShadow: false,
@@ -619,6 +621,91 @@ app.whenReady().then(async () => {
       mainWindow.focus();
     }
     return { ok: true };
+  });
+
+  // Live Windows Media (SMTC) info + Media key controls + Quick Shortcuts
+  ipcMain.handle('get-media-info', () => new Promise((resolve) => {
+    if (process.platform !== 'win32') return resolve({ title: '', artist: '', playing: false });
+    const psScript = `
+      [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+      Add-Type -AssemblyName System.Runtime.WindowsRuntime
+      $asTaskGeneric = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation\`1' })[0]
+      function Await($op, $type) { $t = $asTaskGeneric.MakeGenericMethod($type).Invoke($null, @($op)); $t.Wait(1500) | Out-Null; $t.Result }
+      [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager,Windows.Media.Control,ContentType=WindowsRuntime] | Out-Null
+      $mgr = Await ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager])
+      $sess = $mgr.GetCurrentSession()
+      if ($null -eq $sess) { '{"title":"","artist":"","playing":false}'; exit }
+      $props = Await ($sess.TryGetMediaPropertiesAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties])
+      $pb = $sess.GetPlaybackInfo()
+      $playing = ($pb.PlaybackStatus -eq 4)
+      @{ title = "$($props.Title)"; artist = "$($props.Artist)"; playing = $playing; app = "$($sess.SourceAppUserModelId)" } | ConvertTo-Json -Compress
+    `;
+    execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', psScript], { windowsHide: true, timeout: 2500 }, (err, stdout) => {
+      if (err || !stdout) return resolve({ title: '', artist: '', playing: false });
+      try { resolve(JSON.parse(stdout.trim())); } catch { resolve({ title: '', artist: '', playing: false }); }
+    });
+  }));
+
+  ipcMain.handle('media-control', (_e, action) => {
+    if (process.platform !== 'win32') return { ok: false };
+    const vkMap = { playPause: '0xB3', next: '0xB0', prev: '0xB1', mute: '0xAD', volUp: '0xAF', volDown: '0xAE' };
+    const vk = vkMap[action];
+    if (!vk) return { ok: false };
+    const ps = `Add-Type -TypeDefinition 'using System.Runtime.InteropServices; public class K { [DllImport("user32.dll")] public static extern void keybd_event(byte bVk, byte bScan, int dwFlags, int dwExtraInfo); }'; [K]::keybd_event(${vk},0,0,0); [K]::keybd_event(${vk},0,2,0)`;
+    spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { windowsHide: true });
+    return { ok: true };
+  });
+
+  ipcMain.handle('run-shortcut', (_e, id) => {
+    if (process.platform !== 'win32') return { ok: false };
+    if (id === 'screenshot') shell.openExternal('ms-screenclip:');
+    else if (id === 'displaySettings') shell.openExternal('ms-settings:display');
+    else if (id === 'soundSettings') shell.openExternal('ms-settings:sound');
+    else if (id === 'calculator') spawn('calc.exe', [], { detached: true, stdio: 'ignore' }).unref();
+    else if (id === 'notepad') spawn('notepad.exe', [], { detached: true, stdio: 'ignore' }).unref();
+    else if (id === 'lock') spawn('rundll32.exe', ['user32.dll,LockWorkStation'], { detached: true, stdio: 'ignore' }).unref();
+    return { ok: true };
+  });
+
+  // File Shelf (Program / File carry tray in Notch)
+  ipcMain.handle('shelf-list', () => config.shelfItems || []);
+  ipcMain.handle('shelf-add', (_e, filePaths) => {
+    const existing = new Set((config.shelfItems || []).map((x) => x.path));
+    const next = [...(config.shelfItems || [])];
+    for (const p of (filePaths || [])) {
+      if (!p || existing.has(p)) continue;
+      next.unshift({ id: `sh-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, path: p, name: path.basename(p) });
+      existing.add(p);
+    }
+    config.shelfItems = next.slice(0, 20);
+    persistConfig();
+    return config.shelfItems;
+  });
+  ipcMain.handle('shelf-remove', (_e, id) => {
+    config.shelfItems = (config.shelfItems || []).filter((x) => x.id !== id);
+    persistConfig();
+    return config.shelfItems;
+  });
+  ipcMain.handle('shelf-clear', () => {
+    config.shelfItems = [];
+    persistConfig();
+    return [];
+  });
+  ipcMain.handle('shelf-open', (_e, p) => { if (p && fs.existsSync(p)) shell.openPath(p); return { ok: true }; });
+  ipcMain.handle('shelf-reveal', (_e, p) => { if (p && fs.existsSync(p)) shell.showItemInFolder(p); return { ok: true }; });
+
+  // Calendar Notes
+  ipcMain.handle('calendar-list', () => config.calendarNotes || []);
+  ipcMain.handle('calendar-add', (_e, { date, text }) => {
+    const next = [{ id: `cal-${Date.now()}`, date, text }, ...(config.calendarNotes || [])].slice(0, 50);
+    config.calendarNotes = next;
+    persistConfig();
+    return next;
+  });
+  ipcMain.handle('calendar-remove', (_e, id) => {
+    config.calendarNotes = (config.calendarNotes || []).filter((x) => x.id !== id);
+    persistConfig();
+    return config.calendarNotes;
   });
 
   ipcMain.handle('test-eye-rest', () => { showEyeRestNotification(); return { ok: true }; });

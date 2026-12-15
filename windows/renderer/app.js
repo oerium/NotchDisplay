@@ -310,6 +310,13 @@ async function init() {
     await window.notchDisplay.applyProfile(dev, cur);
   });
 
+  document.getElementById('refProfilesGrid')?.addEventListener('click', async (e) => {
+    const b = e.target.closest('button[data-ref-preset]');
+    if (!b) return;
+    config = await window.notchDisplay.applyPresetAll(b.getAttribute('data-ref-preset'));
+    renderEyeHealthMonitors();
+  });
+
   // Displays controls
   document.getElementById('btnRefresh').addEventListener('click', async () => {
     displays = await window.notchDisplay.getDisplays();
