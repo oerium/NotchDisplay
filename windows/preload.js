@@ -41,11 +41,13 @@ contextBridge.exposeInMainWorld('notchDisplay', {
   installReadyUpdate: () => ipcRenderer.invoke('install-ready-update'),
   exportLog: (note) => ipcRenderer.invoke('export-log', note),
   copySummary: (note) => ipcRenderer.invoke('copy-summary', note),
+  copyText: (text) => ipcRenderer.invoke('copy-text', text),
   openExternal: (url) => ipcRenderer.invoke('open-external', url),
   submitFeedback: (payload) => ipcRenderer.invoke('submit-feedback', payload),
   onPauseStateChanged: (cb) => ipcRenderer.on('pause-state', (_e, payload) => cb(payload)),
   onUpdateStateChanged: (cb) => ipcRenderer.on('update-state', (_e, payload) => cb(payload)),
   onConfigUpdated: (cb) => ipcRenderer.on('config-updated', (_e, payload) => cb(payload)),
   onNotchState: (cb) => ipcRenderer.on('notch-state', (_e, payload) => cb(payload)),
+  onNotchHUD: (cb) => ipcRenderer.on('notch-hud', (_e, payload) => cb(payload)),
   onDisplaysUpdated: (cb) => ipcRenderer.on('displays-updated', (_e, payload) => cb(payload))
 });

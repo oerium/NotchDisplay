@@ -133,57 +133,105 @@
         <div id="rulesList" class="stack"></div>
       </section>
 
-      <!-- Tab 4: Menü & Çentik (Full macOS-Style Notch Customizations) -->
+      <!-- Tab 4: Menü & Çentik (Full macOS 1:1 Notch & Menu Customizations) -->
       <section class="tab-panel" id="panel-notch">
         <div class="glass-card">
-          <h3 data-i18n="notchTitle">Dinamik Çentik Merkezi &amp; Özelleştirme</h3>
-          <p class="muted" style="margin:0 0 12px;" data-i18n="notchDesc">Çentiği istediğin gibi özelleştir: konum, ekran, boyut, cam şeffaflığı, sabitleme ve görünecek sekmeler.</p>
+          <h3 data-i18n="notchTitle">Dinamik Çentik &amp; Çoklu Ekran</h3>
           <label class="toggle-row">
             <input type="checkbox" id="chkNotchHub" />
-            <span data-i18n="notchEnableLabel">Ekran üstünde Dinamik Çentik kapsülünü göster</span>
+            <span data-i18n="notchEnableLabel">Dinamik Çentik Merkezi'ni (Medya + Takvim + Dosya Rafı + Ekran) etkinleştir</span>
           </label>
           <div class="divider"></div>
-          <label class="toggle-row">
-            <input type="checkbox" id="chkNotchAutoExpand" />
-            <span data-i18n="notchExpandLabel">Fare üzerine geldiğinde kapsülü otomatik genişlet</span>
-          </label>
-          <div class="divider"></div>
-          <label class="toggle-row">
-            <input type="checkbox" id="chkNotchPinned" />
-            <span data-i18n="notchPinLabel">Çentiği her zaman açık (sabit) tut</span>
-          </label>
-        </div>
-
-        <div class="glass-card">
-          <h3 data-i18n="notchLayoutTitle">Konum, Ekran ve Boyut</h3>
           <div class="setting-row">
-            <span data-i18n="notchPosLabel">Çentik Konumu</span>
-            <div class="segmented" id="notchPosSeg">
-              <button type="button" data-val="top-left">Üst Sol</button>
-              <button type="button" data-val="top-center">Üst Orta</button>
-              <button type="button" data-val="top-right">Üst Sağ</button>
-              <button type="button" data-val="bottom-center">Alt Orta</button>
-            </div>
+            <span data-i18n="notchScreenModeLabel">Çentik Ekran Konumu</span>
+            <select id="selNotchScreenMode" class="glass-select">
+              <option value="followActive" data-i18n="modeFollowActive">Aktif Ekranı Takip Et (Otomatik)</option>
+              <option value="externalFirst" data-i18n="modeExternalFirst">Harici Ekran Öncelikli</option>
+              <option value="primaryOnly" data-i18n="modePrimaryOnly">Sadece Ana Ekran</option>
+              <option value="manual" data-i18n="modeManualDisplay">Manuel Ekran Seçimi</option>
+            </select>
+          </div>
+          <div class="setting-row" id="rowManualDisplay" style="margin-top:8px;">
+            <span data-i18n="notchDisplayLabel">Manuel Ekran</span>
+            <select id="selNotchDisplay" class="glass-select"></select>
           </div>
           <div class="divider"></div>
           <div class="setting-row">
-            <span data-i18n="notchDisplayLabel">Gösterilecek Ekran</span>
-            <select id="selNotchDisplay" class="glass-select"></select>
+            <span data-i18n="notchVisualStyleLabel">Çentik Görünüm Stili</span>
+            <select id="selNotchVisualStyle" class="glass-select">
+              <option value="ambientGlow" data-i18n="styleAmbientGlow">A — Ortam Işıltılı (Ambient Glow)</option>
+              <option value="spinningVinyl" data-i18n="styleSpinningVinyl">B — Dönen Plak (Spinning Vinyl)</option>
+              <option value="cinematicWings" data-i18n="styleCinematicWings">C — Sinematik Çift Kanat</option>
+              <option value="minimal" data-i18n="styleMinimal">D — Minimal Kapsül</option>
+            </select>
+          </div>
+          <div class="divider"></div>
+          <div class="setting-row">
+            <span data-i18n="notchPosLabel">Çentik Hizalaması</span>
+            <div class="segmented" id="notchPosSeg">
+              <button type="button" data-val="top-left" data-i18n="posTopLeft">Üst Sol</button>
+              <button type="button" data-val="top-center" data-i18n="posTopCenter">Üst Orta</button>
+              <button type="button" data-val="top-right" data-i18n="posTopRight">Üst Sağ</button>
+              <button type="button" data-val="bottom-center" data-i18n="posBottomCenter">Alt Orta</button>
+            </div>
+          </div>
+          <div class="divider"></div>
+          <div class="slider-row">
+            <span data-i18n="notchHeightLabel">Kapalı Yükseklik</span>
+            <input type="range" id="rngNotchHeight" min="24" max="44" value="30" />
+            <span class="val-mono" id="valNotchHeight">30 px</span>
           </div>
           <div class="slider-row">
             <span data-i18n="notchWidthLabel">Kapalı Genişlik</span>
             <input type="range" id="rngNotchWidth" min="180" max="360" value="240" />
-            <span class="val-mono" id="valNotchWidth">240px</span>
-          </div>
-          <div class="slider-row">
-            <span data-i18n="notchHeightLabel">Kapalı Yükseklik</span>
-            <input type="range" id="rngNotchHeight" min="24" max="44" value="30" />
-            <span class="val-mono" id="valNotchHeight">30px</span>
+            <span class="val-mono" id="valNotchWidth">240 px</span>
           </div>
           <div class="slider-row">
             <span data-i18n="notchOpacityLabel">Cam Şeffaflığı</span>
             <input type="range" id="rngNotchOpacity" min="55" max="100" value="88" />
             <span class="val-mono" id="valNotchOpacity">88%</span>
+          </div>
+          <div class="divider"></div>
+          <label class="toggle-row">
+            <input type="checkbox" id="chkNotchAutoExpand" />
+            <span data-i18n="notchExpandLabel">Fare üzerine gelince çentiği otomatik aç (kapalıysa sadece tıklayınca açılır)</span>
+          </label>
+          <div class="slider-row">
+            <span data-i18n="notchOpenDelayLabel">Açılma Hassasiyeti (Gecikme)</span>
+            <input type="range" id="rngNotchOpenDelay" min="0" max="600" step="20" value="180" />
+            <span class="val-mono" id="valNotchOpenDelay">180 ms</span>
+          </div>
+          <div class="slider-row">
+            <span data-i18n="notchCloseDelayLabel">Kapanma Gecikmesi</span>
+            <input type="range" id="rngNotchCloseDelay" min="150" max="1500" step="50" value="450" />
+            <span class="val-mono" id="valNotchCloseDelay">450 ms</span>
+          </div>
+          <div class="divider"></div>
+          <label class="toggle-row">
+            <input type="checkbox" id="chkNotchPinned" />
+            <span data-i18n="notchPinLabel">Çentiği her zaman açık (sabit) tut</span>
+          </label>
+          <div class="divider"></div>
+          <label class="toggle-row">
+            <input type="checkbox" id="chkNotchHUD" />
+            <span data-i18n="notchHUDLabel">Parlaklık ve ses göstergesini (HUD) Çentik içinde göster</span>
+          </label>
+          <div class="divider"></div>
+          <label class="toggle-row">
+            <input type="checkbox" id="chkShowTaskbarIcon" />
+            <span data-i18n="showTaskbarLabel">Görev çubuğunda uygulama simgesini göster (kapalıyken arka planda sistem tepsisi ve çentikten çalışır)</span>
+          </label>
+        </div>
+
+        <div class="glass-card">
+          <h3 data-i18n="menuPrefsTitle">Hızlı Kontrol Paneli Öğeleri</h3>
+          <div class="btn-row" style="gap:14px;flex-wrap:wrap;">
+            <label class="toggle-row"><input type="checkbox" id="chkMenuBrightness" checked /> <span data-i18n="menuShowBrightness">Parlaklık kaydırıcısı</span></label>
+            <label class="toggle-row"><input type="checkbox" id="chkMenuContrast" checked /> <span data-i18n="menuShowContrast">Kontrast kaydırıcısı</span></label>
+            <label class="toggle-row"><input type="checkbox" id="chkMenuVolume" checked /> <span data-i18n="menuShowVolume">Ses kartı</span></label>
+            <label class="toggle-row"><input type="checkbox" id="chkMenuProfile" checked /> <span data-i18n="menuShowProfile">Renk Profili seçicisi</span></label>
+            <label class="toggle-row"><input type="checkbox" id="chkMenuPercentage" checked /> <span data-i18n="menuShowPct">Yüzde değerlerini göster</span></label>
+            <label class="toggle-row"><input type="checkbox" id="chkMenuSnap" /> <span data-i18n="menuSnapSliders">Kaydırıcıları %5 adımlara mıknatısla</span></label>
           </div>
         </div>
 
@@ -247,7 +295,7 @@
               <div>
                 <div class="title-pill-row">
                   <h3 style="margin:0;" data-i18n="updatesTitle">Uygulama Güncellemeleri</h3>
-                  <span class="ver-badge" id="supportVerBadge">v3.0.4</span>
+                  <span class="ver-badge" id="supportVerBadge">v3.3.5</span>
                 </div>
                 <p class="muted" id="supportUpdateStatus" style="margin:3px 0 0;" data-i18n="updatesSub">GitHub Releases üzerinden SHA-256 doğrulamalı otomatik güncelleme kontrolü.</p>
               </div>
@@ -289,7 +337,7 @@
         <div class="about-wrap">
           <div class="about-icon">☀</div>
           <h1 style="margin:8px 0 4px;font-size:24px;">NotchDisplay</h1>
-          <p class="muted" id="aboutVersionLine" style="margin:0 0 10px;">Sürüm v3.0.4 — Dinamik Çentik &amp; Monitör Kontrolü</p>
+          <p class="muted" id="aboutVersionLine" style="margin:0 0 10px;">Sürüm v3.3.5 — Dinamik Çentik &amp; Monitör Kontrolü</p>
           <p class="muted" id="aboutDescLine" style="max-width:460px;margin:0 auto 18px;line-height:1.55;">
             Dinamik Çentik Merkezi, Göz Sağlığı Beyaz Kısma, Donanım DDC/CI parlaklık/kontrast kontrolü ve otomatik monitör kuralları.
           </p>

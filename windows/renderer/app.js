@@ -29,10 +29,43 @@ const I18N = {
     rulesTitle: 'Uygulamaya Özel Otomatik Kurallar',
     rulesDesc: 'Belirli bir uygulama ön plana geçtiğinde Beyaz Kısma otomatik duraklatılır veya seçtiğin mod uygulanır.',
     ruleDisable: "Beyaz Kısma'yı Duraklat", addRule: '+ Ekle',
-    notchTitle: 'Dinamik Çentik Merkezi (Windows Üst Kapsül)',
-    notchDesc: 'Ana ekranın üst ortasında duran akıllı kapsül. Üzerine geldiğinde genişleyerek saat, Göz Sağlığı hızlı anahtarı ve ayarlara tek tıkla erişim sunar.',
-    notchEnableLabel: 'Ekran üstünde Dinamik Çentik kapsülünü göster',
-    notchExpandLabel: 'Fare üzerine geldiğinde kapsülü otomatik genişlet',
+    notchTitle: 'Dinamik Çentik & Çoklu Ekran',
+    notchDesc: 'Ekranın üst ortasında duran akıllı kapsül. Üzerine geldiğinde genişleyerek medya, takvim, dosya rafı ve ekran kontrollerine tek tıkla erişim sunar.',
+    notchEnableLabel: "Dinamik Çentik Merkezi'ni (Medya + Takvim + Dosya Rafı + Ekran) etkinleştir",
+    notchScreenModeLabel: 'Çentik Ekran Konumu',
+    modeFollowActive: 'Aktif Ekranı Takip Et (Otomatik)',
+    modeExternalFirst: 'Harici Ekran Öncelikli',
+    modePrimaryOnly: 'Sadece Ana Ekran',
+    modeManualDisplay: 'Manuel Ekran Seçimi',
+    notchDisplayLabel: 'Manuel Ekran',
+    notchVisualStyleLabel: 'Çentik Görünüm Stili',
+    styleAmbientGlow: 'A — Ortam Işıltılı (Ambient Glow)',
+    styleSpinningVinyl: 'B — Dönen Plak (Spinning Vinyl)',
+    styleCinematicWings: 'C — Sinematik Çift Kanat',
+    styleMinimal: 'D — Minimal Kapsül',
+    notchPosLabel: 'Çentik Hizalaması',
+    posTopLeft: 'Üst Sol',
+    posTopCenter: 'Üst Orta',
+    posTopRight: 'Üst Sağ',
+    posBottomCenter: 'Alt Orta',
+    notchHeightLabel: 'Kapalı Yükseklik',
+    notchWidthLabel: 'Kapalı Genişlik',
+    notchOpacityLabel: 'Cam Şeffaflığı',
+    notchExpandLabel: 'Fare üzerine gelince çentiği otomatik aç (kapalıysa sadece tıklayınca açılır)',
+    notchOpenDelayLabel: 'Açılma Hassasiyeti (Gecikme)',
+    notchCloseDelayLabel: 'Kapanma Gecikmesi',
+    notchPinLabel: 'Çentiği her zaman açık (sabit) tut',
+    notchHUDLabel: 'Parlaklık ve ses göstergesini (HUD) Çentik içinde göster',
+    showTaskbarLabel: 'Görev çubuğunda uygulama simgesini göster (kapalıyken arka planda sistem tepsisi ve çentikten çalışır)',
+    menuPrefsTitle: 'Hızlı Kontrol Paneli Öğeleri',
+    menuShowBrightness: 'Parlaklık kaydırıcısı',
+    menuShowContrast: 'Kontrast kaydırıcısı',
+    menuShowVolume: 'Ses kartı',
+    menuShowProfile: 'Renk Profili seçicisi',
+    menuShowPct: 'Yüzde değerlerini göster',
+    menuSnapSliders: 'Kaydırıcıları %5 adımlara mıknatısla',
+    notchTabsTitle: 'Çentikte Gösterilecek Sekmeler',
+    refProfilesTitle: 'Renk Profili & Referans Modları',
     connectedDisplays: 'Bağlı Ekranlar', refresh: 'Yenile',
     brightness: 'Parlaklık (DDC)', contrast: 'Kontrast (DDC)', refreshRate: 'Yenileme (Hz)', rotation: 'Döndürme', setPrimary: 'Ana Ekran Yap', primaryBadge: 'Ana Ekran',
     whiteDim: 'Beyaz Kısma', overallDim: 'Parlaklık Düşüşü', clarity: 'Netlik (Keskinlik)', threshold: 'Kısma Eşiği', warmth: 'Beyaz Tonu', active: 'Aktif',
@@ -61,10 +94,43 @@ const I18N = {
     rulesTitle: 'App-Specific Automation Rules',
     rulesDesc: 'Automatically pause White Dimming or apply a preset when a specific app becomes active.',
     ruleDisable: 'Pause White Dimming', addRule: '+ Add',
-    notchTitle: 'Dynamic Notch Hub (Windows Top Pill)',
-    notchDesc: 'Smart capsule at the top-center of your primary display. Expands on hover for clock, Eye Comfort toggle, and quick settings.',
-    notchEnableLabel: 'Show Dynamic Notch pill at top of screen',
-    notchExpandLabel: 'Automatically expand pill on mouse hover',
+    notchTitle: 'Dynamic Notch & Multi-Display',
+    notchDesc: 'Smart capsule at the top-center of your display. Expands on hover for media, calendar, file shelf, and display controls.',
+    notchEnableLabel: 'Enable Dynamic Notch Hub (Media + Calendar + File Shelf + Display)',
+    notchScreenModeLabel: 'Notch Screen Placement',
+    modeFollowActive: 'Follow Active Display (Auto)',
+    modeExternalFirst: 'External Display Preferred',
+    modePrimaryOnly: 'Primary Display Only',
+    modeManualDisplay: 'Manual Display Selection',
+    notchDisplayLabel: 'Manual Display',
+    notchVisualStyleLabel: 'Notch Visual Style',
+    styleAmbientGlow: 'A — Ambient Glow',
+    styleSpinningVinyl: 'B — Spinning Vinyl',
+    styleCinematicWings: 'C — Cinematic Wings',
+    styleMinimal: 'D — Minimal Pill',
+    notchPosLabel: 'Notch Alignment',
+    posTopLeft: 'Top Left',
+    posTopCenter: 'Top Center',
+    posTopRight: 'Top Right',
+    posBottomCenter: 'Bottom Center',
+    notchHeightLabel: 'Collapsed Height',
+    notchWidthLabel: 'Collapsed Width',
+    notchOpacityLabel: 'Glass Opacity',
+    notchExpandLabel: 'Auto-open notch on hover (when off, opens on click only)',
+    notchOpenDelayLabel: 'Open Sensitivity (Delay)',
+    notchCloseDelayLabel: 'Close Delay',
+    notchPinLabel: 'Keep notch always expanded (pinned)',
+    notchHUDLabel: 'Show brightness & volume HUD inside Notch',
+    showTaskbarLabel: 'Show app icon on Taskbar (when off, runs in background via tray & notch)',
+    menuPrefsTitle: 'Quick Control Popover Items',
+    menuShowBrightness: 'Brightness slider',
+    menuShowContrast: 'Contrast slider',
+    menuShowVolume: 'Sound card',
+    menuShowProfile: 'Color Profile picker',
+    menuShowPct: 'Show percentage values',
+    menuSnapSliders: 'Snap sliders to 5% steps',
+    notchTabsTitle: 'Visible Notch Tabs',
+    refProfilesTitle: 'Color Profile & Reference Modes',
     connectedDisplays: 'Connected Displays', refresh: 'Refresh',
     brightness: 'Brightness (DDC)', contrast: 'Contrast (DDC)', refreshRate: 'Refresh (Hz)', rotation: 'Rotation', setPrimary: 'Set as Main', primaryBadge: 'Main',
     whiteDim: 'White Dimming', overallDim: 'Overall Dimming', clarity: 'Clarity', threshold: 'Threshold', warmth: 'White Tint', active: 'Enabled',
@@ -80,7 +146,7 @@ const I18N = {
 
 let displays = [];
 let config = { language: 'tr', appearanceMode: 'system', accentTheme: 'ocean', rules: [], profiles: {} };
-let appVersion = '3.3.4';
+let appVersion = '3.3.5';
 const prefersDark = window.matchMedia('(prefers-color-scheme: dark)');
 
 const t = (key) => (I18N[config.language] || I18N.tr)[key] || key;
@@ -236,6 +302,17 @@ function syncFormControls() {
   document.getElementById('chkNotchHub').checked = config.notchHubEnabled !== false;
   document.getElementById('chkNotchAutoExpand').checked = config.notchAutoExpand !== false;
   document.getElementById('chkNotchPinned').checked = !!config.notchPinned;
+  document.getElementById('chkNotchHUD').checked = config.notchHUDEnabled !== false;
+  document.getElementById('chkShowTaskbarIcon').checked = !!config.showTaskbarIcon;
+
+  const screenMode = config.notchScreenMode || 'followActive';
+  const selScreenMode = document.getElementById('selNotchScreenMode');
+  if (selScreenMode) selScreenMode.value = screenMode;
+  const rowManual = document.getElementById('rowManualDisplay');
+  if (rowManual) rowManual.style.display = screenMode === 'manual' ? '' : 'none';
+
+  const selStyle = document.getElementById('selNotchVisualStyle');
+  if (selStyle) selStyle.value = config.notchVisualStyle || 'cinematicWings';
 
   const pos = config.notchPosition || 'top-center';
   document.querySelectorAll('#notchPosSeg button').forEach((b) => {
@@ -253,14 +330,28 @@ function syncFormControls() {
   const nw = Number(config.notchWidth) || 240;
   const nh = Number(config.notchHeight) || 30;
   const no = Number(config.notchOpacity) || 88;
+  const nod = Number.isFinite(Number(config.notchOpenDelay)) ? Number(config.notchOpenDelay) : 180;
+  const ncd = Number.isFinite(Number(config.notchCloseDelay)) ? Number(config.notchCloseDelay) : 450;
   document.getElementById('rngNotchWidth').value = nw;
-  document.getElementById('valNotchWidth').textContent = `${nw}px`;
+  document.getElementById('valNotchWidth').textContent = `${nw} px`;
   document.getElementById('rngNotchHeight').value = nh;
-  document.getElementById('valNotchHeight').textContent = `${nh}px`;
+  document.getElementById('valNotchHeight').textContent = `${nh} px`;
   document.getElementById('rngNotchOpacity').value = no;
   document.getElementById('valNotchOpacity').textContent = `${no}%`;
+  document.getElementById('rngNotchOpenDelay').value = nod;
+  document.getElementById('valNotchOpenDelay').textContent = `${nod} ms`;
+  document.getElementById('rngNotchCloseDelay').value = ncd;
+  document.getElementById('valNotchCloseDelay').textContent = `${ncd} ms`;
 
-  const ntabs = config.notchTabs || { media: true, calendar: true, shelf: true, display: true };
+  const mp = config.menuPrefs || {};
+  document.getElementById('chkMenuBrightness').checked = mp.showBrightnessSlider !== false;
+  document.getElementById('chkMenuContrast').checked = mp.showContrastSlider !== false;
+  document.getElementById('chkMenuVolume').checked = mp.showVolumeSlider !== false;
+  document.getElementById('chkMenuProfile').checked = mp.showReferenceModePicker !== false;
+  document.getElementById('chkMenuPercentage').checked = mp.showPercentage !== false;
+  document.getElementById('chkMenuSnap').checked = !!mp.snapSliders;
+
+  const ntabs = config.notchTabs || { media: true, calendar: true, shelf: true, display: true, shortcuts: true };
   document.querySelectorAll('.ntab-chk').forEach((chk) => {
     chk.checked = ntabs[chk.value] !== false;
   });
@@ -268,7 +359,7 @@ function syncFormControls() {
 
 async function init() {
   const info = await window.notchDisplay.getAppInfo();
-  appVersion = info.version || '3.3.4';
+  appVersion = info.version || '3.3.5';
   config = await window.notchDisplay.getConfig();
   displays = await window.notchDisplay.getDisplays();
   syncFormControls();
@@ -319,6 +410,19 @@ async function init() {
   document.getElementById('chkNotchPinned').addEventListener('change', async (e) => {
     config = await window.notchDisplay.saveConfig({ notchPinned: e.target.checked });
   });
+  document.getElementById('chkNotchHUD').addEventListener('change', async (e) => {
+    config = await window.notchDisplay.saveConfig({ notchHUDEnabled: e.target.checked });
+  });
+  document.getElementById('chkShowTaskbarIcon').addEventListener('change', async (e) => {
+    config = await window.notchDisplay.saveConfig({ showTaskbarIcon: e.target.checked });
+  });
+  document.getElementById('selNotchScreenMode').addEventListener('change', async (e) => {
+    config = await window.notchDisplay.saveConfig({ notchScreenMode: e.target.value });
+    syncFormControls();
+  });
+  document.getElementById('selNotchVisualStyle').addEventListener('change', async (e) => {
+    config = await window.notchDisplay.saveConfig({ notchVisualStyle: e.target.value });
+  });
   document.getElementById('notchPosSeg').addEventListener('click', async (e) => {
     const b = e.target.closest('button[data-val]');
     if (!b) return;
@@ -332,20 +436,42 @@ async function init() {
     config = await window.notchDisplay.saveConfig(patch);
   }, 90);
   document.getElementById('rngNotchWidth').addEventListener('input', (e) => {
-    document.getElementById('valNotchWidth').textContent = `${e.target.value}px`;
+    document.getElementById('valNotchWidth').textContent = `${e.target.value} px`;
     debouncedSaveNotch({ notchWidth: Number(e.target.value) });
   });
   document.getElementById('rngNotchHeight').addEventListener('input', (e) => {
-    document.getElementById('valNotchHeight').textContent = `${e.target.value}px`;
+    document.getElementById('valNotchHeight').textContent = `${e.target.value} px`;
     debouncedSaveNotch({ notchHeight: Number(e.target.value) });
   });
   document.getElementById('rngNotchOpacity').addEventListener('input', (e) => {
     document.getElementById('valNotchOpacity').textContent = `${e.target.value}%`;
     debouncedSaveNotch({ notchOpacity: Number(e.target.value) });
   });
+  document.getElementById('rngNotchOpenDelay').addEventListener('input', (e) => {
+    document.getElementById('valNotchOpenDelay').textContent = `${e.target.value} ms`;
+    debouncedSaveNotch({ notchOpenDelay: Number(e.target.value) });
+  });
+  document.getElementById('rngNotchCloseDelay').addEventListener('input', (e) => {
+    document.getElementById('valNotchCloseDelay').textContent = `${e.target.value} ms`;
+    debouncedSaveNotch({ notchCloseDelay: Number(e.target.value) });
+  });
+  const menuPrefMap = {
+    chkMenuBrightness: 'showBrightnessSlider',
+    chkMenuContrast: 'showContrastSlider',
+    chkMenuVolume: 'showVolumeSlider',
+    chkMenuProfile: 'showReferenceModePicker',
+    chkMenuPercentage: 'showPercentage',
+    chkMenuSnap: 'snapSliders'
+  };
+  for (const [elId, key] of Object.entries(menuPrefMap)) {
+    document.getElementById(elId)?.addEventListener('change', async (e) => {
+      const nextPrefs = { ...(config.menuPrefs || {}), [key]: e.target.checked };
+      config = await window.notchDisplay.saveConfig({ menuPrefs: nextPrefs });
+    });
+  }
   document.querySelectorAll('.ntab-chk').forEach((chk) => {
     chk.addEventListener('change', async () => {
-      const nextTabs = { ...(config.notchTabs || { media: true, calendar: true, shelf: true, display: true }) };
+      const nextTabs = { ...(config.notchTabs || { media: true, calendar: true, shelf: true, display: true, shortcuts: true }) };
       nextTabs[chk.value] = chk.checked;
       config = await window.notchDisplay.saveConfig({ notchTabs: nextTabs });
     });

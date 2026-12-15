@@ -24,15 +24,57 @@
       display: flex;
       flex-direction: column;
       overflow: hidden;
-      transition: width 0.2s ease, height 0.2s ease, border-radius 0.2s ease;
+      transition: width 0.2s ease, height 0.2s ease, border-radius 0.2s ease, box-shadow 0.25s ease, border-color 0.25s ease;
+    }
+    .pill.style-ambientGlow {
+      border-color: rgba(56, 189, 248, 0.38);
+      box-shadow: 0 6px 26px rgba(13, 166, 232, 0.28), 0 0 18px rgba(140, 92, 245, 0.18), inset 0 1px 0 rgba(255,255,255,0.14);
+    }
+    .pill.style-cinematicWings {
+      border-color: rgba(255, 255, 255, 0.20);
+      box-shadow: 0 10px 30px rgba(0,0,0,0.62), inset 0 0 0 1px rgba(255,255,255,0.06);
+    }
+    .pill.style-minimal {
+      border-color: rgba(255, 255, 255, 0.08);
+      box-shadow: 0 4px 14px rgba(0,0,0,0.42);
+    }
+    @keyframes spinVinyl { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+    .pill.style-spinningVinyl .art-box {
+      border-radius: 50%;
+      background: radial-gradient(circle at center, #0c0d11 16%, rgba(13,166,232,0.55) 18%, #15171e 34%, #252834 62%, #0c0d11 100%);
+      box-shadow: 0 0 0 2px rgba(255,255,255,0.14), 0 8px 20px rgba(0,0,0,0.45);
+    }
+    .pill.style-spinningVinyl .art-box.playing {
+      animation: spinVinyl 6s linear infinite;
     }
     .pill.bottom { border-radius: 16px 16px 0 0; border-top: 1px solid rgba(255,255,255,0.14); border-bottom: none; }
     .pill.expanded {
       width: 540px;
-      height: 268px;
+      height: 274px;
       border-radius: 0 0 22px 22px;
       box-shadow: 0 18px 46px rgba(0,0,0,0.68), inset 0 1px 0 rgba(255,255,255,0.08);
     }
+    .pill.style-ambientGlow.expanded {
+      box-shadow: 0 18px 50px rgba(13, 166, 232, 0.34), 0 0 28px rgba(140, 92, 245, 0.24), inset 0 1px 0 rgba(255,255,255,0.14);
+    }
+    .hud-overlay {
+      display: none;
+      align-items: center;
+      gap: 7px;
+      flex: 1;
+      min-width: 0;
+    }
+    .hud-overlay.visible { display: flex; }
+    .top-strip.hud-active .top-left { display: none; }
+    .hud-bar-track {
+      flex: 1; height: 5px; border-radius: 999px; background: rgba(255,255,255,0.18); overflow: hidden;
+    }
+    .hud-bar-fill {
+      height: 100%; width: 50%; border-radius: 999px; background: linear-gradient(90deg, #38bdf8, #0da6e8); transition: width 0.12s ease;
+    }
+    .hud-pct { font-size: 11px; font-weight: 700; color: #f4f4f6; font-variant-numeric: tabular-nums; min-width: 32px; text-align: right; }
+    .hex-chip { display: inline-flex; align-items: center; gap: 5px; }
+    .hex-swatch { width: 11px; height: 11px; border-radius: 3px; border: 1px solid rgba(255,255,255,0.3); display: inline-block; }
     .pill.bottom.expanded { border-radius: 22px 22px 0 0; }
 
     .top-strip {
@@ -189,12 +231,17 @@
   </style>
 </head>
 <body>
-  <div class="pill" id="pill">
-    <div class="top-strip">
+  <div class="pill style-cinematicWings" id="pill">
+    <div class="top-strip" id="topStrip">
       <div class="top-left">
         <span class="dot" id="dot"></span>
         <span id="clock">00:00</span>
         <span class="top-title" id="topLabel" style="color:#a1a1aa;font-weight:500;">· NotchDisplay</span>
+      </div>
+      <div class="hud-overlay" id="notchHud">
+        <span id="hudIcon">☀</span>
+        <div class="hud-bar-track"><div class="hud-bar-fill" id="hudFill"></div></div>
+        <span class="hud-pct" id="hudVal">50%</span>
       </div>
       <div class="top-right exp-only">
         <button class="mini-ico-btn" id="btnLangToggle" title="Dil / Language">TR</button>
@@ -269,9 +316,16 @@
           <button class="mode-btn" data-preset="gaming">🎮 Oyun<span class="mode-sub">Canlı Mod</span></button>
           <button class="mode-btn" data-preset="codeReading">💻 Kod &amp; Okuma<span class="mode-sub">Konfor</span></button>
         </div>
-        <div style="display:flex;gap:6px;justify-content:space-between;margin-top:2px;">
-          <button class="btn-sm" id="btnOffDim">✕ Beyaz Kısma Kapat</button>
-          <button class="btn-sm" id="btnEyeRest">⏱ 20-20-20</button>
+        <div style="display:flex;gap:6px;justify-content:space-between;align-items:center;margin-top:4px;flex-wrap:wrap;">
+          <div style="display:flex;gap:5px;">
+            <button class="btn-sm" id="btnOffDim">✕ Kapat</button>
+            <button class="btn-sm" id="btnEyeRest">⏱ 20-20-20</button>
+          </div>
+          <div style="display:flex;gap:5px;align-items:center;">
+            <button class="btn-sm" id="btnNotchPomo" title="Pomodoro 25/5">🍅 <span id="notchPomoTxt">25:00</span></button>
+            <button class="btn-sm" id="btnNotchPomoReset" title="Sıfırla">↺</button>
+            <button class="btn-sm hex-chip" id="btnNotchHex" title="Ekran Renk Seçici (#HEX)"><span class="hex-swatch" id="hexSwatch" style="background:#38bdf8;"></span><span id="hexLabel">HEX</span></button>
+          </div>
         </div>
       </div>
 
@@ -293,8 +347,10 @@
 
   <script>
     const pill = document.getElementById('pill');
-    let state = { language: 'tr', autoExpand: true, pinned: false, position: 'top-center' };
+    let state = { language: 'tr', autoExpand: true, pinned: false, position: 'top-center', visualStyle: 'cinematicWings', openDelay: 180, closeDelay: 450, hudEnabled: true };
+    let openTimer = null;
     let collapseTimer = null;
+    let hudTimer = null;
     let isExpanded = false;
     let mediaPollTimer = null;
     const esc = (s) => String(s || '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -318,6 +374,7 @@
     }
 
     function expand() {
+      if (openTimer) { clearTimeout(openTimer); openTimer = null; }
       if (collapseTimer) { clearTimeout(collapseTimer); collapseTimer = null; }
       isExpanded = true;
       window.notchDisplay.notchSetExpanded(true).catch(() => {});
@@ -328,18 +385,27 @@
       startMediaPolling();
     }
     function collapse(force = false) {
+      if (openTimer) { clearTimeout(openTimer); openTimer = null; }
       if (state.pinned && !force) return;
       if (collapseTimer) { clearTimeout(collapseTimer); collapseTimer = null; }
+      const delay = force ? 0 : Math.max(150, Math.min(1500, Number(state.closeDelay) || 450));
       collapseTimer = setTimeout(() => {
         if ((state.pinned && !force) || (document.activeElement && document.activeElement.tagName === 'INPUT')) return;
         isExpanded = false;
         stopMediaPolling();
         pill.classList.remove('expanded');
         window.notchDisplay.notchSetExpanded(false).catch(() => {});
-      }, force ? 0 : 280);
+      }, delay);
     }
 
-    pill.addEventListener('mouseenter', () => { if (state.autoExpand) expand(); });
+    pill.addEventListener('mouseenter', () => {
+      if (collapseTimer) { clearTimeout(collapseTimer); collapseTimer = null; }
+      if (!state.autoExpand || isExpanded) return;
+      const delay = Math.max(0, Math.min(600, Number(state.openDelay) || 0));
+      if (delay === 0) { expand(); return; }
+      if (openTimer) clearTimeout(openTimer);
+      openTimer = setTimeout(() => { openTimer = null; expand(); }, delay);
+    });
     pill.addEventListener('mouseleave', () => collapse(false));
     document.querySelector('.top-strip').addEventListener('click', (e) => {
       if (e.target.closest('button')) return;
@@ -377,16 +443,19 @@
         const artEl = document.getElementById('mediaArtist');
         const topEl = document.getElementById('topLabel');
         const playBtn = document.getElementById('mcPlayBtn');
+        const artBox = document.querySelector('.art-box');
         if (info && info.title) {
           titleEl.textContent = info.title;
           artEl.textContent = info.artist || info.app || 'Medya';
           topEl.textContent = `· ${info.title}`;
           playBtn.textContent = info.playing ? '⏸' : '▶';
+          if (artBox) artBox.classList.toggle('playing', !!info.playing);
         } else {
           titleEl.textContent = state.language === 'en' ? 'Nothing playing' : 'Şu an oynatılan medya yok';
           artEl.textContent = state.language === 'en' ? 'Play from Spotify, YouTube or browser' : 'Spotify, YouTube veya tarayıcıdan oynatın';
           topEl.textContent = '· NotchDisplay';
           playBtn.textContent = '▶';
+          if (artBox) artBox.classList.remove('playing');
         }
       } catch (_err) {
         // Ignore transient IPC errors
@@ -406,6 +475,64 @@
     document.getElementById('btnEyeRest').addEventListener('click', () => window.notchDisplay.testEyeRest());
     document.getElementById('scEyeRest2').addEventListener('click', () => window.notchDisplay.testEyeRest());
     document.getElementById('scSettings2').addEventListener('click', () => window.notchDisplay.showMainWindow());
+
+    // In-Notch Pomodoro (25/5 min)
+    let nPomoSec = 25 * 60;
+    let nPomoTimer = null;
+    const renderNPomo = () => {
+      const m = String(Math.floor(nPomoSec / 60)).padStart(2, '0');
+      const s = String(nPomoSec % 60).padStart(2, '0');
+      document.getElementById('notchPomoTxt').textContent = `${m}:${s}`;
+    };
+    document.getElementById('btnNotchPomo').addEventListener('click', () => {
+      if (nPomoTimer) {
+        clearInterval(nPomoTimer); nPomoTimer = null;
+      } else {
+        nPomoTimer = setInterval(() => {
+          if (nPomoSec > 0) { nPomoSec -= 1; renderNPomo(); }
+          else { clearInterval(nPomoTimer); nPomoTimer = null; nPomoSec = 25 * 60; renderNPomo(); window.notchDisplay.testEyeRest(); }
+        }, 1000);
+      }
+    });
+    document.getElementById('btnNotchPomoReset').addEventListener('click', () => {
+      if (nPomoTimer) { clearInterval(nPomoTimer); nPomoTimer = null; }
+      nPomoSec = 25 * 60; renderNPomo();
+    });
+
+    // In-Notch #HEX Screen Eyedropper
+    document.getElementById('btnNotchHex').addEventListener('click', async () => {
+      if (!window.EyeDropper) return;
+      try {
+        const ed = new window.EyeDropper();
+        const res = await ed.open();
+        if (res && res.sRGBHex) {
+          const hex = res.sRGBHex.toUpperCase();
+          document.getElementById('hexSwatch').style.background = hex;
+          document.getElementById('hexLabel').textContent = hex;
+          if (window.notchDisplay.copyText) window.notchDisplay.copyText(hex);
+        }
+      } catch (_err) {}
+    });
+
+    // Inline Notch HUD (Brightness / Contrast / Volume)
+    if (window.notchDisplay.onNotchHUD) {
+      window.notchDisplay.onNotchHUD((payload) => {
+        if (!payload || state.hudEnabled === false) return;
+        const icons = { brightness: '☀', contrast: '◐', volume: '🔊' };
+        const pct = Math.max(0, Math.min(100, Math.round(Number(payload.value) || 0)));
+        document.getElementById('hudIcon').textContent = icons[payload.kind] || '☀';
+        document.getElementById('hudFill').style.width = `${pct}%`;
+        document.getElementById('hudVal').textContent = `${pct}%`;
+        document.getElementById('topStrip').classList.add('hud-active');
+        document.getElementById('notchHud').classList.add('visible');
+        if (hudTimer) clearTimeout(hudTimer);
+        hudTimer = setTimeout(() => {
+          document.getElementById('topStrip').classList.remove('hud-active');
+          document.getElementById('notchHud').classList.remove('visible');
+          hudTimer = null;
+        }, 1600);
+      });
+    }
 
     // File Shelf Drag & Drop
     const dz = document.getElementById('dropZone');
@@ -482,6 +609,8 @@
       pill.style.setProperty('--ch', `${st.collapsedHeight || 30}px`);
       pill.style.setProperty('--op', `${Math.max(0.55, Math.min(1, (st.opacity || 88) / 100))}`);
       pill.classList.toggle('bottom', st.position === 'bottom-center');
+      pill.classList.remove('style-ambientGlow', 'style-spinningVinyl', 'style-cinematicWings', 'style-minimal');
+      pill.classList.add(`style-${st.visualStyle || 'cinematicWings'}`);
       document.getElementById('btnLangToggle').textContent = (st.language || 'tr').toUpperCase();
       document.getElementById('btnPinToggle').classList.toggle('active', !!st.pinned);
       const dot = document.getElementById('dot');

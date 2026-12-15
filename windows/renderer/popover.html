@@ -382,6 +382,20 @@
         return;
       }
 
+      const mp = config.menuPrefs || {};
+      const showBright = mp.showBrightnessSlider !== false;
+      const showContrast = mp.showContrastSlider !== false;
+      const showProfile = mp.showReferenceModePicker !== false;
+      const showPct = mp.showPercentage !== false;
+      const stepVal = mp.snapSliders ? 5 : 1;
+
+      const audioCard = document.getElementById('audioCard');
+      if (audioCard) audioCard.style.display = mp.showVolumeSlider === false ? 'none' : '';
+      const audioRng = document.getElementById('rngAudioVol');
+      if (audioRng) audioRng.step = String(stepVal);
+      const audioVal = document.getElementById('valAudioVol');
+      if (audioVal) audioVal.style.display = showPct ? '' : 'none';
+
       const primary = displays.find((d) => d.isPrimary) || displays[0];
       wrap.innerHTML = displays.map((d, idx) => {
         const prof = config.profiles?.[d.deviceName] || { enabled: false, strength: 0.72, overallDim: 0.22, clarity: 0.65, threshold: 0.56, warmth: 0.22 };
@@ -400,24 +414,26 @@
                 <div class="mon-name" title="${esc(d.name || d.deviceName)}">${esc(d.name || d.deviceName)}</div>
                 <div class="mon-sub">${esc(badgeSub)}</div>
               </div>
+              ${showProfile ? `
               <button class="prof-pill" data-open-prof="${esc(d.deviceName)}">
                 <span class="dot-ind"></span>
                 <span>${esc(profileLabelFor(d.deviceName))}</span>
                 <span>▾</span>
-              </button>
+              </button>` : ''}
             </div>
 
+            ${showBright ? `
             <div class="s-row">
               <span class="s-ico">☀</span>
-              <input type="range" min="10" max="100" value="${brightVal}" data-pop-bright="${idx}" data-is-ddc="${isDDC ? '1' : '0'}" data-dev="${esc(d.deviceName)}" />
-              <span class="s-val">${brightVal}%</span>
-            </div>
+              <input type="range" min="10" max="100" step="${stepVal}" value="${brightVal}" data-pop-bright="${idx}" data-is-ddc="${isDDC ? '1' : '0'}" data-dev="${esc(d.deviceName)}" />
+              <span class="s-val" style="${showPct ? '' : 'display:none;'}">${brightVal}%</span>
+            </div>` : ''}
 
-            ${isDDC ? `
+            ${isDDC && showContrast ? `
               <div class="s-row">
                 <span class="s-ico">◐</span>
-                <input type="range" min="0" max="100" value="${d.contrast ?? 50}" data-pop-contrast="${idx}" />
-                <span class="s-val">${d.contrast ?? 50}%</span>
+                <input type="range" min="0" max="100" step="${stepVal}" value="${d.contrast ?? 50}" data-pop-contrast="${idx}" />
+                <span class="s-val" style="${showPct ? '' : 'display:none;'}">${d.contrast ?? 50}%</span>
               </div>
             ` : ''}
 

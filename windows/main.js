@@ -46,6 +46,9 @@ let pausedAppName = '';
 let activeRuleAction = null; // null | 'disable' | presetId
 let eyeRestTimer = null;
 let pollTimer = null;
+let screenTrackTimer = null;
+let lastTrackedDisplayId = null;
+let isNotchExpandedState = false;
 let updateCheckTimer = null;
 let isRulePolling = false;
 let isMediaFetching = false;
@@ -119,18 +122,33 @@ function defaultConfig() {
     appearanceMode: 'system', // system | light | dark
     accentTheme: 'ocean',     // emerald | ocean | violet | coral | rose | amber | ruby | slate
     launchAtLogin: true,
+    autoUpdateEnabled: true,
+    showTaskbarIcon: false,
     didApplyBackgroundDefaultsV3: false,
     pauseInCreativeApps: true,
     eyeRestReminderEnabled: false,
     notchHubEnabled: true,
     notchAutoExpand: true,
     notchPinned: false,
+    notchHUDEnabled: true,
+    notchScreenMode: 'followActive', // followActive | externalFirst | primaryOnly | manual
+    notchVisualStyle: 'ambientGlow', // ambientGlow | spinningVinyl | cinematicWings | minimal
     notchPosition: 'top-center', // top-center | top-left | top-right | bottom-center
     notchDisplayIndex: 0,
     notchWidth: 240,
     notchHeight: 30,
     notchOpacity: 88,
+    notchOpenDelay: 180,
+    notchCloseDelay: 450,
     notchTabs: { media: true, calendar: true, shelf: true, display: true, shortcuts: true },
+    menuPrefs: {
+      showBrightnessSlider: true,
+      showContrastSlider: true,
+      showVolumeSlider: true,
+      showReferenceModePicker: true,
+      showPercentage: true,
+      snapSliders: false
+    },
     shelfItems: [],
     calendarNotes: [],
     rules: DEFAULT_RULES,
@@ -144,7 +162,8 @@ function loadConfig() {
   try {
     const raw = fs.readFileSync(getConfigPath(), 'utf8');
     const parsed = JSON.parse(raw);
-    config = { ...defaultConfig(), ...parsed };
+    const def = defaultConfig();
+    config = { ...def, ...parsed, menuPrefs: { ...def.menuPrefs, ...(parsed.menuPrefs || {}) }, notchTabs: { ...def.notchTabs, ...(parsed.notchTabs || {}) } };
     if (!Array.isArray(config.rules) || !config.rules.length) {
       config.rules = DEFAULT_RULES;
     }
@@ -195,12 +214,24 @@ function broadcastNotchState() {
       displaysCount: displaysCache.length,
       autoExpand: config.notchAutoExpand !== false,
       pinned: !!config.notchPinned,
+      hudEnabled: config.notchHUDEnabled !== false,
+      screenMode: config.notchScreenMode || 'followActive',
+      visualStyle: config.notchVisualStyle || 'ambientGlow',
       position: config.notchPosition || 'top-center',
       collapsedWidth: Number(config.notchWidth) || 240,
       collapsedHeight: Number(config.notchHeight) || 30,
       opacity: Number(config.notchOpacity) || 88,
+      openDelay: Math.max(0, Math.min(600, Number(config.notchOpenDelay ?? 180))),
+      closeDelay: Math.max(150, Math.min(1500, Number(config.notchCloseDelay ?? 450))),
       tabs: config.notchTabs || { media: true, calendar: true, shelf: true, display: true, shortcuts: true }
     });
+  } catch {}
+}
+
+function sendNotchHUD(kind, value, label = '') {
+  if (config.notchHUDEnabled === false || !notchWindow || notchWindow.isDestroyed()) return;
+  try {
+    notchWindow.webContents.send('notch-hud', { kind, value: Math.max(0, Math.min(100, Math.round(Number(value) || 0))), label });
   } catch {}
 }
 
@@ -313,13 +344,33 @@ function startRuleAndCreativePolling() {
 }
 
 // ---------- Floating Dynamic Notch Hub Window (Windows) ----------
+function resolveNotchTargetDisplay() {
+  const allDisplays = screen.getAllDisplays();
+  const primary = screen.getPrimaryDisplay();
+  const mode = config.notchScreenMode || 'followActive';
+  if (mode === 'primaryOnly' || allDisplays.length <= 1) return primary;
+  if (mode === 'externalFirst') {
+    return allDisplays.find((d) => d.id !== primary.id) || primary;
+  }
+  if (mode === 'followActive') {
+    try {
+      const pt = screen.getCursorScreenPoint();
+      return screen.getDisplayNearestPoint(pt) || primary;
+    } catch {
+      return primary;
+    }
+  }
+  const idx = Math.max(0, Math.min(allDisplays.length - 1, Number(config.notchDisplayIndex) || 0));
+  return allDisplays[idx] || primary;
+}
+
 function positionNotchWindow(expanded = false) {
   if (!notchWindow || notchWindow.isDestroyed()) return;
-  const allDisplays = screen.getAllDisplays();
-  const idx = Math.max(0, Math.min(allDisplays.length - 1, Number(config.notchDisplayIndex) || 0));
-  const target = allDisplays[idx] || screen.getPrimaryDisplay();
+  isNotchExpandedState = Boolean(expanded || config.notchPinned);
+  const target = resolveNotchTargetDisplay();
+  lastTrackedDisplayId = target?.id ?? null;
   const bounds = target.bounds;
-  const isExp = expanded || !!config.notchPinned;
+  const isExp = isNotchExpandedState;
   const w = isExp ? 550 : Math.max(180, Math.min(360, Number(config.notchWidth) || 240));
   const h = isExp ? 276 : Math.max(24, Math.min(44, Number(config.notchHeight) || 30));
   const pos = config.notchPosition || 'top-center';
@@ -337,6 +388,22 @@ function positionNotchWindow(expanded = false) {
     notchWindow.setResizable(false);
     notchWindow.setAlwaysOnTop(true, 'screen-saver');
   } catch {}
+}
+
+function updateNotchScreenTracker() {
+  if (screenTrackTimer) {
+    clearInterval(screenTrackTimer);
+    screenTrackTimer = null;
+  }
+  if (config.notchHubEnabled === false || (config.notchScreenMode || 'followActive') !== 'followActive') return;
+  screenTrackTimer = setInterval(() => {
+    if (isQuitting || !notchWindow || notchWindow.isDestroyed() || isNotchExpandedState) return;
+    if (screen.getAllDisplays().length <= 1) return;
+    const target = resolveNotchTargetDisplay();
+    if (target && target.id !== lastTrackedDisplayId) {
+      positionNotchWindow(false);
+    }
+  }, 650);
 }
 
 function syncNotchWindow() {
@@ -399,6 +466,7 @@ function createWindow(startHidden = false) {
     width: 900,
     height: 640,
     show: !startHidden,
+    skipTaskbar: !config.showTaskbarIcon,
     minWidth: 760,
     minHeight: 540,
     title: 'NotchDisplay — Ayarlar',
@@ -685,14 +753,14 @@ function buildWindowsUpdaterScript({ isPortable }) {
     'for ($i = 0; $i -lt 50; $i++) { if (-not (Get-Process -Id $waitPid -ErrorAction SilentlyContinue)) { break }; Start-Sleep -Milliseconds 300 }',
     'Get-Process -Name $procName -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue',
     'Start-Sleep -Milliseconds 600',
-    '$nsArgs = @("--updated", "--force-run", "/S")',
+    '$nsArgLine = "--updated --force-run /S /D=" + $installDir',
     '$needsAdmin = $false',
     'try { $probe = Join-Path $installDir ".oer-write-test"; [IO.File]::WriteAllText($probe, "ok"); Remove-Item -LiteralPath $probe -Force -ErrorAction SilentlyContinue } catch { $needsAdmin = $true }',
     'if ($needsAdmin) {',
-    '  Start-Process -FilePath $installer -ArgumentList $nsArgs -Verb RunAs -Wait',
+    '  Start-Process -FilePath $installer -ArgumentList $nsArgLine -Verb RunAs -Wait',
     '} else {',
-    '  $p = Start-Process -FilePath $installer -ArgumentList $nsArgs -Wait -PassThru',
-    '  if ($null -eq $p -or $p.ExitCode -ne 0) { Start-Process -FilePath $installer -ArgumentList $nsArgs -Verb RunAs -Wait }',
+    '  $p = Start-Process -FilePath $installer -ArgumentList $nsArgLine -Wait -PassThru',
+    '  if ($null -eq $p -or $p.ExitCode -ne 0) { Start-Process -FilePath $installer -ArgumentList $nsArgLine -Verb RunAs -Wait }',
     '}',
     'Start-Sleep -Milliseconds 1200',
     'if (-not (Get-Process -Name $procName -ErrorAction SilentlyContinue)) { if (Test-Path -LiteralPath $appExe) { Start-Process -FilePath $appExe } }',
@@ -736,6 +804,7 @@ async function applyWindowsUpdateAndExit(installerPath) {
   }
   isQuitting = true;
   if (pollTimer) clearInterval(pollTimer);
+  if (screenTrackTimer) clearInterval(screenTrackTimer);
   if (eyeRestTimer) clearInterval(eyeRestTimer);
   if (updateCheckTimer) clearInterval(updateCheckTimer);
   await resetAllGamma();
@@ -862,17 +931,23 @@ function registerIpcHandlers() {
 
   ipcMain.handle('save-config', async (event, next) => {
     const prev = config;
-    config = { ...config, ...next };
+    const mergedMenu = next && next.menuPrefs ? { ...(config.menuPrefs || {}), ...next.menuPrefs } : config.menuPrefs;
+    const mergedTabs = next && next.notchTabs ? { ...(config.notchTabs || {}), ...next.notchTabs } : config.notchTabs;
+    config = { ...config, ...next, menuPrefs: mergedMenu, notchTabs: mergedTabs };
     persistConfig();
 
     if (next && Object.prototype.hasOwnProperty.call(next, 'launchAtLogin') && next.launchAtLogin !== prev.launchAtLogin) {
       app.setLoginItemSettings({ openAtLogin: Boolean(config.launchAtLogin), name: 'NotchDisplay', args: ['--background'] });
+    }
+    if (next && Object.prototype.hasOwnProperty.call(next, 'showTaskbarIcon') && mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.setSkipTaskbar(!config.showTaskbarIcon);
     }
     if (next && Object.prototype.hasOwnProperty.call(next, 'eyeRestReminderEnabled')) {
       updateEyeRestTimer();
     }
 
     syncNotchWindow();
+    updateNotchScreenTracker();
 
     const gammaTouched = next && (
       Object.prototype.hasOwnProperty.call(next, 'profiles') ||
@@ -887,8 +962,16 @@ function registerIpcHandlers() {
     return config;
   });
 
-  ipcMain.handle('set-brightness', async (_e, index, value) => runHelper(['set-brightness', String(index), String(Math.round(value))], 2500));
-  ipcMain.handle('set-contrast', async (_e, index, value) => runHelper(['set-contrast', String(index), String(Math.round(value))], 2500));
+  ipcMain.handle('set-brightness', async (_e, index, value) => {
+    const v = Math.round(value);
+    sendNotchHUD('brightness', v);
+    return runHelper(['set-brightness', String(index), String(v)], 2500);
+  });
+  ipcMain.handle('set-contrast', async (_e, index, value) => {
+    const v = Math.round(value);
+    sendNotchHUD('contrast', v);
+    return runHelper(['set-contrast', String(index), String(v)], 2500);
+  });
   ipcMain.handle('set-rotation', async (_e, deviceName, degrees) => runHelper(['set-rotation', String(deviceName), String(degrees)], 4000));
   ipcMain.handle('set-refresh-rate', async (_e, deviceName, hz) => runHelper(['set-refresh-rate', String(deviceName), String(hz)], 4000));
   ipcMain.handle('arrange-display', async (_e, deviceName, anchorDeviceName, side) => runHelper(['arrange', String(deviceName), String(anchorDeviceName), String(side)], 4000));
@@ -951,9 +1034,15 @@ function registerIpcHandlers() {
   });
 
   ipcMain.handle('set-audio-volume', async (_e, percent) => {
-    if (process.platform !== 'win32') return { ok: false };
     const clamped = Math.max(0, Math.min(100, Math.round(Number(percent) || 0)));
+    sendNotchHUD('volume', clamped);
+    if (process.platform !== 'win32') return { ok: false };
     return runHelper(['set-volume', String(clamped)], 2000);
+  });
+
+  ipcMain.handle('copy-text', (_e, text) => {
+    if (typeof text === 'string' && text.length) clipboard.writeText(text);
+    return { ok: true };
   });
 
   ipcMain.handle('notch-set-expanded', (_e, expanded) => {
@@ -1157,15 +1246,17 @@ if (gotSingleInstanceLock) {
     });
 
     updateEyeRestTimer();
+    updateNotchScreenTracker();
     startRuleAndCreativePolling();
-    setTimeout(() => checkGitHubUpdates(true), 6000);
-    updateCheckTimer = setInterval(() => checkGitHubUpdates(true), 4 * 60 * 60 * 1000);
+    setTimeout(() => checkGitHubUpdates(true), 5000);
+    updateCheckTimer = setInterval(() => checkGitHubUpdates(true), 2 * 60 * 60 * 1000);
   });
 }
 
 app.on('before-quit', async () => {
   isQuitting = true;
   if (pollTimer) clearInterval(pollTimer);
+  if (screenTrackTimer) clearInterval(screenTrackTimer);
   if (eyeRestTimer) clearInterval(eyeRestTimer);
   if (updateCheckTimer) clearInterval(updateCheckTimer);
   await resetAllGamma();
