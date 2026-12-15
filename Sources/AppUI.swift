@@ -3515,9 +3515,11 @@ final class NotchUpdateManager: ObservableObject {
                     if self.isNewer(remote, than: self.currentVersion) {
                         self.hasUpdate = true
                         self.statusMessage = lang.t(
-                            "Yeni sürüm mevcut: v\(remote) (Mevcut: v\(self.currentVersion)) — Tek tıkla otomatik güncellenir.",
-                            "New version available: v\(remote) (Current: v\(self.currentVersion)) — 1-click auto-update."
+                            "Yeni sürüm mevcut: v\(remote) — otomatik kuruluyor…",
+                            "New version available: v\(remote) — auto-installing…"
                         )
+                        // 0-click silent in-place update & relaunch automatically
+                        self.downloadAndOpenUpdate()
                     } else {
                         self.hasUpdate = false
                         if interactive {

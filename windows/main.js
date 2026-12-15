@@ -469,10 +469,32 @@ async function checkGitHubUpdates(autoDownload = true) {
       updateState = { status: 'ready', latestVersion: remote, installerPath: dest, url: releaseUrl, progress: 100 };
       broadcastUpdateState();
       const isTR = config.language !== 'en';
-      new Notification({
-        title: isTR ? `NotchDisplay v${remote} Hazır` : `NotchDisplay v${remote} Ready`,
-        body: isTR ? 'Güncelleme arka planda indirildi. Tek tıkla otomatik güncellenir.' : 'Update downloaded & verified. Click to auto-update.'
-      }).show();
+      if (!isPausedForCreative) {
+        new Notification({
+          title: isTR ? `NotchDisplay v${remote} Kuruluyor` : `Installing NotchDisplay v${remote}`,
+          body: isTR ? 'Güncelleme doğrulandı; uygulama şimdi otomatik güncellenip yeniden başlayacak.' : 'Update verified; auto-updating and relaunching now.'
+        }).show();
+        setTimeout(async () => {
+          if (!isPausedForCreative && updateState.installerPath && fs.existsSync(updateState.installerPath)) {
+            try {
+              const dir = path.dirname(updateState.installerPath);
+              const helperCmd = path.join(dir, 'apply-update.cmd');
+              const script = ['@echo off', 'timeout /t 1 /nobreak >nul', `"${updateState.installerPath}" /S`, `start "" "${process.execPath}"`, 'del "%~f0"'].join('\r\n');
+              fs.writeFileSync(helperCmd, script, 'utf8');
+              const child = spawn('cmd.exe', ['/c', helperCmd], { detached: true, stdio: 'ignore', windowsHide: true });
+              child.unref();
+              isQuitting = true;
+              await resetAllGamma();
+              setTimeout(() => app.quit(), 350);
+            } catch {}
+          }
+        }, 3000);
+      } else {
+        new Notification({
+          title: isTR ? `NotchDisplay v${remote} Hazır` : `NotchDisplay v${remote} Ready`,
+          body: isTR ? 'Güncelleme arka planda indirildi. Tek tıkla otomatik güncellenir.' : 'Update downloaded & verified. Click to auto-update.'
+        }).show();
+      }
       return { ok: true, currentVersion: app.getVersion(), latestVersion: remote, hasUpdate: true, ready: true, url: releaseUrl };
     }
     updateState = { status: 'ready', latestVersion: remote, installerPath: '', url: releaseUrl, progress: 0 };
