@@ -458,13 +458,34 @@ async function downloadAndVerifyUpdate(assetUrl, assetName, expectedSha256) {
   return dest;
 }
 
+function cleanupLegacyStartupEntries() {
+  if (process.platform !== 'win32') return;
+  const ps = `
+    $runPath = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run'
+    $props = Get-ItemProperty -Path $runPath -ErrorAction SilentlyContinue
+    if ($props) {
+      foreach ($p in $props.PSObject.Properties) {
+        if ($p.Name -match 'Monit|MonitorStudio|Monitor Studio' -or "$($p.Value)" -match 'Monit.*St.*dyo|MonitorStudio') {
+          Remove-ItemProperty -Path $runPath -Name $p.Name -ErrorAction SilentlyContinue
+        }
+      }
+    }
+    $startupDir = [Environment]::GetFolderPath('Startup')
+    Get-ChildItem -Path $startupDir -Filter '*Monit*' -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+  `;
+  spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', ps], { windowsHide: true });
+}
+
 async function applyWindowsUpdateAndExit(installerPath) {
   const portableTarget = process.env.PORTABLE_EXECUTABLE_FILE || '';
   const exePath = portableTarget || process.execPath;
+  const installDir = path.dirname(exePath);
+  const procName = path.basename(exePath, '.exe');
   const isPortable = Boolean(portableTarget);
+
   const psCmd = isPortable
-    ? '$p=[int]$env:OER_WAIT_PID; while (Get-Process -Id $p -ErrorAction SilentlyContinue) { Start-Sleep -Milliseconds 250 }; Start-Sleep -Milliseconds 400; Copy-Item -LiteralPath $env:OER_INSTALLER -Destination $env:OER_APP_EXE -Force; Start-Process -FilePath $env:OER_APP_EXE'
-    : '$p=[int]$env:OER_WAIT_PID; while (Get-Process -Id $p -ErrorAction SilentlyContinue) { Start-Sleep -Milliseconds 250 }; Start-Sleep -Milliseconds 400; Start-Process -FilePath $env:OER_INSTALLER -ArgumentList "/S" -Wait -PassThru | Out-Null; if (Test-Path -LiteralPath $env:OER_APP_EXE) { Start-Process -FilePath $env:OER_APP_EXE }';
+    ? '$p=[int]$env:OER_WAIT_PID; for ($i=0; $i -lt 30; $i++) { if (-not (Get-Process -Id $p -ErrorAction SilentlyContinue)) { break }; Start-Sleep -Milliseconds 300 }; Start-Sleep -Milliseconds 800; Copy-Item -LiteralPath $env:OER_INSTALLER -Destination $env:OER_APP_EXE -Force; Start-Process -FilePath $env:OER_APP_EXE'
+    : '$p=[int]$env:OER_WAIT_PID; for ($i=0; $i -lt 30; $i++) { if (-not (Get-Process -Id $p -ErrorAction SilentlyContinue)) { break }; Start-Sleep -Milliseconds 300 }; Get-Process -Name $env:OER_PROC_NAME -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 900; $r = Start-Process -FilePath $env:OER_INSTALLER -ArgumentList @("/S", ("/D=" + $env:OER_INSTALL_DIR)) -Wait -PassThru; if ($r.ExitCode -ne 0) { Start-Process -FilePath $env:OER_INSTALLER -ArgumentList "/S" -Verb RunAs -Wait -ErrorAction SilentlyContinue }; Start-Sleep -Milliseconds 500; if (Test-Path -LiteralPath $env:OER_APP_EXE) { Start-Process -FilePath $env:OER_APP_EXE }';
 
   const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', psCmd], {
     detached: true,
@@ -473,8 +494,10 @@ async function applyWindowsUpdateAndExit(installerPath) {
     env: {
       ...process.env,
       OER_WAIT_PID: String(process.pid),
+      OER_PROC_NAME: procName,
       OER_INSTALLER: installerPath,
-      OER_APP_EXE: exePath
+      OER_APP_EXE: exePath,
+      OER_INSTALL_DIR: installDir
     }
   });
   child.unref();
@@ -572,7 +595,8 @@ app.whenReady().then(async () => {
     config.didApplyBackgroundDefaultsV3 = true;
     persistConfig();
   }
-  app.setLoginItemSettings({ openAtLogin: Boolean(config.launchAtLogin), args: ['--background'] });
+  cleanupLegacyStartupEntries();
+  app.setLoginItemSettings({ openAtLogin: Boolean(config.launchAtLogin), name: 'NotchDisplay', args: ['--background'] });
   const list = await runHelper(['list']);
   displaysCache = Array.isArray(list) ? list : [];
   const startHidden = process.argv.includes('--background');
@@ -605,7 +629,7 @@ app.whenReady().then(async () => {
   ipcMain.handle('save-config', async (_e, next) => {
     config = { ...config, ...next };
     persistConfig();
-    app.setLoginItemSettings({ openAtLogin: Boolean(config.launchAtLogin), args: ['--background'] });
+    app.setLoginItemSettings({ openAtLogin: Boolean(config.launchAtLogin), name: 'NotchDisplay', args: ['--background'] });
     updateEyeRestTimer();
     syncNotchWindow();
     await applyAllGamma();
