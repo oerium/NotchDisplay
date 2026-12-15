@@ -184,3 +184,15 @@ jobs:
             release-assets/*.exe
             release-assets/SHA256SUMS.txt
             version.json
+
+      - name: Eski Sürümleri ve Eski Etiketleri Otomatik Temizle
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CURRENT_TAG: ${{ github.ref_name }}
+        run: |
+          for tag in $(gh release list --repo "${{ github.repository }}" --limit 50 --json tagName -q '.[].tagName'); do
+            if [ "$tag" != "$CURRENT_TAG" ]; then
+              echo "Eski sürüm siliniyor: $tag"
+              gh release delete "$tag" --repo "${{ github.repository }}" --yes --cleanup-tag || true
+            fi
+          done
