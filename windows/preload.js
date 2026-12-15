@@ -46,5 +46,6 @@ contextBridge.exposeInMainWorld('notchDisplay', {
   onPauseStateChanged: (cb) => ipcRenderer.on('pause-state', (_e, payload) => cb(payload)),
   onUpdateStateChanged: (cb) => ipcRenderer.on('update-state', (_e, payload) => cb(payload)),
   onConfigUpdated: (cb) => ipcRenderer.on('config-updated', (_e, payload) => cb(payload)),
-  onNotchState: (cb) => ipcRenderer.on('notch-state', (_e, payload) => cb(payload))
+  onNotchState: (cb) => ipcRenderer.on('notch-state', (_e, payload) => cb(payload)),
+  onDisplaysUpdated: (cb) => ipcRenderer.on('displays-updated', (_e, payload) => cb(payload))
 });

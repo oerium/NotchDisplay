@@ -80,11 +80,18 @@ const I18N = {
 
 let displays = [];
 let config = { language: 'tr', appearanceMode: 'system', accentTheme: 'ocean', rules: [], profiles: {} };
-let appVersion = '3.0.4';
+let appVersion = '3.3.4';
 const prefersDark = window.matchMedia('(prefers-color-scheme: dark)');
 
 const t = (key) => (I18N[config.language] || I18N.tr)[key] || key;
 const esc = (s) => String(s || '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+function debounce(fn, wait) {
+  let timer = null;
+  return (...args) => {
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => { timer = null; fn(...args); }, wait);
+  };
+}
 
 function applyTheme() {
   const mode = config.appearanceMode || 'system';
@@ -261,7 +268,7 @@ function syncFormControls() {
 
 async function init() {
   const info = await window.notchDisplay.getAppInfo();
-  appVersion = info.version || '3.0.4';
+  appVersion = info.version || '3.3.4';
   config = await window.notchDisplay.getConfig();
   displays = await window.notchDisplay.getDisplays();
   syncFormControls();
@@ -321,17 +328,20 @@ async function init() {
   document.getElementById('selNotchDisplay').addEventListener('change', async (e) => {
     config = await window.notchDisplay.saveConfig({ notchDisplayIndex: Number(e.target.value) || 0 });
   });
-  document.getElementById('rngNotchWidth').addEventListener('input', async (e) => {
+  const debouncedSaveNotch = debounce(async (patch) => {
+    config = await window.notchDisplay.saveConfig(patch);
+  }, 90);
+  document.getElementById('rngNotchWidth').addEventListener('input', (e) => {
     document.getElementById('valNotchWidth').textContent = `${e.target.value}px`;
-    config = await window.notchDisplay.saveConfig({ notchWidth: Number(e.target.value) });
+    debouncedSaveNotch({ notchWidth: Number(e.target.value) });
   });
-  document.getElementById('rngNotchHeight').addEventListener('input', async (e) => {
+  document.getElementById('rngNotchHeight').addEventListener('input', (e) => {
     document.getElementById('valNotchHeight').textContent = `${e.target.value}px`;
-    config = await window.notchDisplay.saveConfig({ notchHeight: Number(e.target.value) });
+    debouncedSaveNotch({ notchHeight: Number(e.target.value) });
   });
-  document.getElementById('rngNotchOpacity').addEventListener('input', async (e) => {
+  document.getElementById('rngNotchOpacity').addEventListener('input', (e) => {
     document.getElementById('valNotchOpacity').textContent = `${e.target.value}%`;
-    config = await window.notchDisplay.saveConfig({ notchOpacity: Number(e.target.value) });
+    debouncedSaveNotch({ notchOpacity: Number(e.target.value) });
   });
   document.querySelectorAll('.ntab-chk').forEach((chk) => {
     chk.addEventListener('change', async () => {
@@ -359,13 +369,20 @@ async function init() {
   });
 
   // Eye Health per-monitor sliders
-  document.getElementById('eyeHealthMonitors').addEventListener('input', async (e) => {
+  const debouncedApplyProfile = debounce((dev, cur) => window.notchDisplay.applyProfile(dev, cur), 90);
+  const debouncedSetBrightness = debounce((idx, val) => window.notchDisplay.setBrightness(idx, val), 90);
+  const debouncedSetContrast = debounce((idx, val) => window.notchDisplay.setContrast(idx, val), 90);
+
+  document.getElementById('eyeHealthMonitors').addEventListener('input', (e) => {
     const card = e.target.closest('[data-prof-dev]');
     if (!card) return;
     const dev = card.getAttribute('data-prof-dev');
     const cur = { enabled: true, strength: 0.72, overallDim: 0.22, clarity: 0.65, threshold: 0.56, warmth: 0.22, ...(config.profiles[dev] || {}) };
     if (e.target.hasAttribute('data-p-en')) {
       cur.enabled = e.target.checked;
+      config.profiles[dev] = cur;
+      window.notchDisplay.applyProfile(dev, cur);
+      return;
     } else if (e.target.hasAttribute('data-p-key')) {
       const k = e.target.getAttribute('data-p-key');
       cur[k] = Number(e.target.value) / 100;
@@ -373,7 +390,7 @@ async function init() {
       if (valEl) valEl.textContent = `${e.target.value}%`;
     }
     config.profiles[dev] = cur;
-    await window.notchDisplay.applyProfile(dev, cur);
+    debouncedApplyProfile(dev, cur);
   });
 
   document.getElementById('refProfilesGrid')?.addEventListener('click', async (e) => {
@@ -392,10 +409,10 @@ async function init() {
   document.getElementById('displaysList').addEventListener('input', (e) => {
     if (e.target.hasAttribute('data-ddc-b')) {
       e.target.nextElementSibling.textContent = `${e.target.value}%`;
-      window.notchDisplay.setBrightness(Number(e.target.getAttribute('data-ddc-b')), Number(e.target.value));
+      debouncedSetBrightness(Number(e.target.getAttribute('data-ddc-b')), Number(e.target.value));
     } else if (e.target.hasAttribute('data-ddc-c')) {
       e.target.nextElementSibling.textContent = `${e.target.value}%`;
-      window.notchDisplay.setContrast(Number(e.target.getAttribute('data-ddc-c')), Number(e.target.value));
+      debouncedSetContrast(Number(e.target.getAttribute('data-ddc-c')), Number(e.target.value));
     }
   });
   document.getElementById('displaysList').addEventListener('change', async (e) => {
@@ -527,6 +544,14 @@ async function init() {
     config = next;
     syncFormControls();
   });
+  if (window.notchDisplay.onDisplaysUpdated) {
+    window.notchDisplay.onDisplaysUpdated((nextDisplays) => {
+      if (Array.isArray(nextDisplays)) {
+        displays = nextDisplays;
+        syncFormControls();
+      }
+    });
+  }
 }
 
 init();

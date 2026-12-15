@@ -86,6 +86,56 @@ namespace NotchDisplayHelper
         [DllImport("user32.dll")]
         static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
 
+        [DllImport("user32.dll")]
+        static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);
+
+        [Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IAudioEndpointVolume
+        {
+            int RegisterControlChangeNotify(IntPtr pNotify);
+            int UnregisterControlChangeNotify(IntPtr pNotify);
+            int GetChannelCount(out uint pnChannelCount);
+            int SetMasterVolumeLevel(float fLevelDB, ref Guid pguidEventContext);
+            int SetMasterVolumeLevelScalar(float fLevel, ref Guid pguidEventContext);
+            int GetMasterVolumeLevel(out float pfLevelDB);
+            int GetMasterVolumeLevelScalar(out float pfLevel);
+            int SetChannelVolumeLevel(uint nChannel, float fLevelDB, ref Guid pguidEventContext);
+            int SetChannelVolumeLevelScalar(uint nChannel, float fLevel, ref Guid pguidEventContext);
+            int GetChannelVolumeLevel(uint nChannel, out float pfLevelDB);
+            int GetChannelVolumeLevelScalar(uint nChannel, out float pfLevel);
+            int SetMute([MarshalAs(UnmanagedType.Bool)] bool bMute, ref Guid pguidEventContext);
+            int GetMute([MarshalAs(UnmanagedType.Bool)] out bool pbMute);
+        }
+
+        [Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IMMDevice
+        {
+            int Activate(ref Guid id, int clsCtx, IntPtr activationParams, [MarshalAs(UnmanagedType.IUnknown)] out object interfacePointer);
+        }
+
+        [Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IMMDeviceEnumerator
+        {
+            int EnumAudioEndpoints(int dataFlow, int dwStateMask, out IntPtr ppDevices);
+            int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice ppEndpoint);
+        }
+
+        [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")]
+        class MMDeviceEnumeratorComObject { }
+
+        static IAudioEndpointVolume GetDefaultAudioVolume()
+        {
+            var enumerator = (IMMDeviceEnumerator)(new MMDeviceEnumeratorComObject());
+            IMMDevice device;
+            int hr = enumerator.GetDefaultAudioEndpoint(0, 1, out device);
+            if (hr != 0 || device == null) return null;
+            Guid iid = typeof(IAudioEndpointVolume).GUID;
+            object obj;
+            hr = device.Activate(ref iid, 23, IntPtr.Zero, out obj);
+            if (hr != 0 || obj == null) return null;
+            return (IAudioEndpointVolume)obj;
+        }
+
         const int ENUM_CURRENT_SETTINGS = -1;
         const int CDS_UPDATEREGISTRY = 0x00000001;
         const int CDS_SET_PRIMARY = 0x00000010;
@@ -521,6 +571,66 @@ namespace NotchDisplayHelper
                         }
                     }
                     Console.WriteLine("{\"processName\":\"" + EscapeJson(procName) + "\"}");
+                    return 0;
+                }
+                else if (cmd == "get-volume")
+                {
+                    int vol = 50;
+                    bool muted = false;
+                    try
+                    {
+                        var ep = GetDefaultAudioVolume();
+                        if (ep != null)
+                        {
+                            float scalar;
+                            if (ep.GetMasterVolumeLevelScalar(out scalar) == 0)
+                            {
+                                vol = (int)Math.Round(Clamp(scalar, 0.0, 1.0) * 100.0);
+                            }
+                            bool m;
+                            if (ep.GetMute(out m) == 0) muted = m;
+                        }
+                    }
+                    catch { }
+                    Console.WriteLine(string.Format(CultureInfo.InvariantCulture,
+                        "{{\"volume\":{0},\"muted\":{1}}}", vol, muted ? "true" : "false"));
+                    return 0;
+                }
+                else if (cmd == "set-volume" && args.Length >= 2)
+                {
+                    int pct = Math.Max(0, Math.Min(100, int.Parse(args[1], CultureInfo.InvariantCulture)));
+                    bool ok = false;
+                    try
+                    {
+                        var ep = GetDefaultAudioVolume();
+                        if (ep != null)
+                        {
+                            Guid ctx = Guid.Empty;
+                            ok = (ep.SetMasterVolumeLevelScalar((float)(pct / 100.0), ref ctx) == 0);
+                        }
+                    }
+                    catch { }
+                    Console.WriteLine(ok ? "{\"ok\":true}" : "{\"ok\":false}");
+                    return ok ? 0 : 3;
+                }
+                else if (cmd == "media-key" && args.Length >= 2)
+                {
+                    string action = args[1].ToLowerInvariant();
+                    byte vk = 0;
+                    if (action == "playpause") vk = 0xB3;
+                    else if (action == "next") vk = 0xB0;
+                    else if (action == "prev") vk = 0xB1;
+                    else if (action == "mute") vk = 0xAD;
+                    else if (action == "volup") vk = 0xAF;
+                    else if (action == "voldown") vk = 0xAE;
+                    if (vk == 0)
+                    {
+                        Console.WriteLine("{\"ok\":false}");
+                        return 2;
+                    }
+                    keybd_event(vk, 0, 0, UIntPtr.Zero);
+                    keybd_event(vk, 0, 2, UIntPtr.Zero);
+                    Console.WriteLine("{\"ok\":true}");
                     return 0;
                 }
             }

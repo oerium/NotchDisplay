@@ -28,6 +28,12 @@ const DEFAULT_RULES = [
   { id: 'rule-code', appName: 'VS Code', processName: 'code', action: 'codeReading', enabled: false }
 ];
 
+// Prevent multiple competing instances on Windows
+const gotSingleInstanceLock = app.requestSingleInstanceLock();
+if (!gotSingleInstanceLock) {
+  app.quit();
+}
+
 let mainWindow = null;
 let popoverWindow = null;
 let notchWindow = null;
@@ -41,6 +47,10 @@ let activeRuleAction = null; // null | 'disable' | presetId
 let eyeRestTimer = null;
 let pollTimer = null;
 let updateCheckTimer = null;
+let isRulePolling = false;
+let isMediaFetching = false;
+let lastMediaResult = { title: '', artist: '', playing: false };
+let lastMediaAt = 0;
 let eventLog = [];
 
 let updateState = {
@@ -57,6 +67,13 @@ function logEvent(msg) {
   if (eventLog.length > 200) eventLog.shift();
 }
 
+function isWindows11Build22621Plus() {
+  if (process.platform !== 'win32') return false;
+  const parts = String(os.release() || '').split('.');
+  const build = parseInt(parts[2] || '0', 10) || 0;
+  return build >= 22621;
+}
+
 function getHelperPath() {
   if (app.isPackaged) {
     return path.join(process.resourcesPath, 'native', 'NotchDisplayHelper.exe');
@@ -71,14 +88,14 @@ function getAssetPath(name) {
   return path.join(__dirname, '..', 'assets', name);
 }
 
-function runHelper(args) {
+function runHelper(args, timeoutMs = 4500) {
   return new Promise((resolve) => {
     const helper = getHelperPath();
     if (!fs.existsSync(helper)) {
       resolve({ error: 'helper_missing' });
       return;
     }
-    execFile(helper, args, { windowsHide: true, timeout: 6000 }, (err, stdout) => {
+    execFile(helper, args, { windowsHide: true, timeout: timeoutMs }, (err, stdout) => {
       if (err) {
         resolve({ error: err.message });
         return;
@@ -131,6 +148,9 @@ function loadConfig() {
     if (!Array.isArray(config.rules) || !config.rules.length) {
       config.rules = DEFAULT_RULES;
     }
+    if (!config.profiles || typeof config.profiles !== 'object') {
+      config.profiles = {};
+    }
   } catch {
     config = defaultConfig();
   }
@@ -143,24 +163,45 @@ function persistConfig() {
   } catch {}
 }
 
+function broadcastConfig(excludeWebContents = null) {
+  const targets = [mainWindow, popoverWindow];
+  for (const win of targets) {
+    if (win && !win.isDestroyed() && win.webContents !== excludeWebContents) {
+      try { win.webContents.send('config-updated', config); } catch {}
+    }
+  }
+}
+
+function broadcastDisplays() {
+  const targets = [mainWindow, popoverWindow];
+  for (const win of targets) {
+    if (win && !win.isDestroyed()) {
+      try { win.webContents.send('displays-updated', displaysCache); } catch {}
+    }
+  }
+  broadcastNotchState();
+}
+
 function broadcastNotchState() {
   if (!notchWindow || notchWindow.isDestroyed()) return;
   const anyEnabled = displaysCache.some((d) => config.profiles[d.deviceName]?.enabled);
-  notchWindow.webContents.send('notch-state', {
-    language: config.language,
-    accentTheme: config.accentTheme,
-    eyeHealthActive: anyEnabled && !isPausedForCreative,
-    paused: isPausedForCreative,
-    pausedAppName,
-    displaysCount: displaysCache.length,
-    autoExpand: config.notchAutoExpand !== false,
-    pinned: !!config.notchPinned,
-    position: config.notchPosition || 'top-center',
-    collapsedWidth: Number(config.notchWidth) || 240,
-    collapsedHeight: Number(config.notchHeight) || 30,
-    opacity: Number(config.notchOpacity) || 88,
-    tabs: config.notchTabs || { media: true, calendar: true, shelf: true, display: true }
-  });
+  try {
+    notchWindow.webContents.send('notch-state', {
+      language: config.language,
+      accentTheme: config.accentTheme,
+      eyeHealthActive: anyEnabled && !isPausedForCreative,
+      paused: isPausedForCreative,
+      pausedAppName,
+      displaysCount: displaysCache.length,
+      autoExpand: config.notchAutoExpand !== false,
+      pinned: !!config.notchPinned,
+      position: config.notchPosition || 'top-center',
+      collapsedWidth: Number(config.notchWidth) || 240,
+      collapsedHeight: Number(config.notchHeight) || 30,
+      opacity: Number(config.notchOpacity) || 88,
+      tabs: config.notchTabs || { media: true, calendar: true, shelf: true, display: true, shortcuts: true }
+    });
+  } catch {}
 }
 
 async function applyAllGamma() {
@@ -199,7 +240,7 @@ async function applyAllGamma() {
 async function resetAllGamma() {
   if (!Array.isArray(displaysCache)) return;
   for (const d of displaysCache) {
-    await runHelper(['reset-gamma', d.deviceName]);
+    await runHelper(['reset-gamma', d.deviceName], 2000);
   }
 }
 
@@ -215,49 +256,60 @@ function updateEyeRestTimer() {
 
 function showEyeRestNotification() {
   const isTR = config.language !== 'en';
-  new Notification({
-    title: isTR ? 'NotchDisplay — 20-20-20 Göz Dinlendirme' : 'NotchDisplay — 20-20-20 Eye Rest',
-    body: isTR
-      ? '20 saniye boyunca 6 metre uzağa bakarak gözlerini dinlendir.'
-      : 'Look 20 feet (6m) away for 20 seconds to relax your eyes.'
-  }).show();
+  try {
+    if (Notification.isSupported()) {
+      new Notification({
+        title: isTR ? 'NotchDisplay — 20-20-20 Göz Dinlendirme' : 'NotchDisplay — 20-20-20 Eye Rest',
+        body: isTR
+          ? '20 saniye boyunca 6 metre uzağa bakarak gözlerini dinlendir.'
+          : 'Look 20 feet (6m) away for 20 seconds to relax your eyes.'
+      }).show();
+    }
+  } catch {}
 }
 
 function startRuleAndCreativePolling() {
   if (pollTimer) clearInterval(pollTimer);
   pollTimer = setInterval(async () => {
-    const res = await runHelper(['frontmost-app']);
-    const proc = String(res.processName || '').toLowerCase();
+    if (isRulePolling || isQuitting) return;
+    isRulePolling = true;
+    try {
+      const res = await runHelper(['frontmost-app'], 2500);
+      const proc = String(res.processName || '').toLowerCase();
 
-    let nextPaused = false;
-    let nextApp = '';
-    let nextRuleAction = null;
+      let nextPaused = false;
+      let nextApp = '';
+      let nextRuleAction = null;
 
-    // 1. Check user-defined rules first
-    const matchedRule = (config.rules || []).find(
-      (r) => r.enabled && r.processName && proc === String(r.processName).toLowerCase()
-    );
-    if (matchedRule) {
-      nextRuleAction = matchedRule.action;
-      if (matchedRule.action === 'disable') {
+      const matchedRule = (config.rules || []).find(
+        (r) => r.enabled && r.processName && proc === String(r.processName).toLowerCase()
+      );
+      if (matchedRule) {
+        nextRuleAction = matchedRule.action;
+        if (matchedRule.action === 'disable') {
+          nextPaused = true;
+          nextApp = matchedRule.appName || matchedRule.processName;
+        }
+      } else if (config.pauseInCreativeApps && CREATIVE_PROCESSES.has(proc)) {
         nextPaused = true;
-        nextApp = matchedRule.appName || matchedRule.processName;
+        nextApp = proc === 'afterfx' ? 'After Effects' : proc === 'adobe premiere pro' ? 'Premiere Pro' : proc;
+        nextRuleAction = 'disable';
       }
-    } else if (config.pauseInCreativeApps && CREATIVE_PROCESSES.has(proc)) {
-      nextPaused = true;
-      nextApp = proc === 'afterfx' ? 'After Effects' : proc === 'adobe premiere pro' ? 'Premiere Pro' : proc;
-      nextRuleAction = 'disable';
-    }
 
-    if (nextPaused !== isPausedForCreative || nextRuleAction !== activeRuleAction || nextApp !== pausedAppName) {
-      isPausedForCreative = nextPaused;
-      pausedAppName = nextApp;
-      activeRuleAction = nextRuleAction;
-      logEvent(`Rule state changed: paused=${nextPaused} app=${nextApp} action=${nextRuleAction || 'none'}`);
-      await applyAllGamma();
-      mainWindow?.webContents.send('pause-state', { paused: isPausedForCreative, appName: pausedAppName });
+      if (nextPaused !== isPausedForCreative || nextRuleAction !== activeRuleAction || nextApp !== pausedAppName) {
+        isPausedForCreative = nextPaused;
+        pausedAppName = nextApp;
+        activeRuleAction = nextRuleAction;
+        logEvent(`Rule state changed: paused=${nextPaused} app=${nextApp} action=${nextRuleAction || 'none'}`);
+        await applyAllGamma();
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send('pause-state', { paused: isPausedForCreative, appName: pausedAppName });
+        }
+      }
+    } finally {
+      isRulePolling = false;
     }
-  }, 2200);
+  }, 3000);
 }
 
 // ---------- Floating Dynamic Notch Hub Window (Windows) ----------
@@ -278,7 +330,13 @@ function positionNotchWindow(expanded = false) {
   else if (pos === 'top-right') x = bounds.x + bounds.width - w - 16;
   else if (pos === 'bottom-center') y = bounds.y + bounds.height - h;
 
-  notchWindow.setBounds({ x, y, width: w, height: h }, false);
+  try {
+    // Toggle resizable around setBounds so Windows HiDPI never ignores size changes
+    notchWindow.setResizable(true);
+    notchWindow.setBounds({ x, y, width: w, height: h }, false);
+    notchWindow.setResizable(false);
+    notchWindow.setAlwaysOnTop(true, 'screen-saver');
+  } catch {}
 }
 
 function syncNotchWindow() {
@@ -291,15 +349,24 @@ function syncNotchWindow() {
   }
   if (notchWindow && !notchWindow.isDestroyed()) {
     positionNotchWindow(!!config.notchPinned);
+    if (!notchWindow.isVisible()) {
+      notchWindow.showInactive();
+    }
     broadcastNotchState();
     return;
   }
+  const initW = Math.max(180, Math.min(360, Number(config.notchWidth) || 240));
+  const initH = Math.max(24, Math.min(44, Number(config.notchHeight) || 30));
   notchWindow = new BrowserWindow({
-    width: 250,
-    height: 30,
+    width: initW,
+    height: initH,
+    minWidth: 120,
+    minHeight: 24,
+    show: false,
     frame: false,
     transparent: true,
-    resizable: false,
+    backgroundColor: '#00000000',
+    resizable: true,
     movable: false,
     minimizable: false,
     maximizable: false,
@@ -315,15 +382,20 @@ function syncNotchWindow() {
     }
   });
   notchWindow.setAlwaysOnTop(true, 'screen-saver');
-  notchWindow.setVisibleOnAllWorkspaces(true);
-  positionNotchWindow(false);
+  notchWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   notchWindow.loadFile(path.join(__dirname, 'renderer', 'notch.html'));
+  notchWindow.once('ready-to-show', () => {
+    if (!notchWindow || notchWindow.isDestroyed()) return;
+    positionNotchWindow(!!config.notchPinned);
+    notchWindow.showInactive();
+    broadcastNotchState();
+  });
   notchWindow.webContents.on('did-finish-load', () => broadcastNotchState());
   notchWindow.on('closed', () => { notchWindow = null; });
 }
 
 function createWindow(startHidden = false) {
-  mainWindow = new BrowserWindow({
+  const winOpts = {
     width: 900,
     height: 640,
     show: !startHidden,
@@ -331,8 +403,7 @@ function createWindow(startHidden = false) {
     minHeight: 540,
     title: 'NotchDisplay — Ayarlar',
     icon: getAssetPath('AppIcon.ico'),
-    backgroundColor: '#00000000',
-    backgroundMaterial: 'acrylic',
+    backgroundColor: '#18191d',
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -340,7 +411,11 @@ function createWindow(startHidden = false) {
       nodeIntegration: false,
       sandbox: true
     }
-  });
+  };
+  if (isWindows11Build22621Plus()) {
+    winOpts.backgroundMaterial = 'acrylic';
+  }
+  mainWindow = new BrowserWindow(winOpts);
 
   mainWindow.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   mainWindow.on('close', (e) => {
@@ -403,6 +478,7 @@ function togglePopoverWindow() {
       return;
     }
   } else {
+    // Do NOT combine transparent: true with backgroundMaterial: 'acrylic' (causes invisible/frozen DWM window on Windows)
     popoverWindow = new BrowserWindow({
       width: 368,
       height: 560,
@@ -415,7 +491,6 @@ function togglePopoverWindow() {
       alwaysOnTop: true,
       skipTaskbar: true,
       backgroundColor: '#00000000',
-      backgroundMaterial: 'acrylic',
       webPreferences: {
         preload: path.join(__dirname, 'preload.js'),
         contextIsolation: true,
@@ -504,7 +579,7 @@ function fetchHttpsFollow(targetUrl, options = {}, redirects = 0) {
 
 function broadcastUpdateState() {
   if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.webContents.send('update-state', updateState);
+    try { mainWindow.webContents.send('update-state', updateState); } catch {}
   }
 }
 
@@ -609,16 +684,17 @@ function buildWindowsUpdaterScript({ isPortable }) {
     '$installDir = $env:OER_INSTALL_DIR',
     'for ($i = 0; $i -lt 50; $i++) { if (-not (Get-Process -Id $waitPid -ErrorAction SilentlyContinue)) { break }; Start-Sleep -Milliseconds 300 }',
     'Get-Process -Name $procName -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue',
-    'Start-Sleep -Milliseconds 700',
+    'Start-Sleep -Milliseconds 600',
+    '$nsArgs = @("--updated", "--force-run", "/S")',
     '$needsAdmin = $false',
     'try { $probe = Join-Path $installDir ".oer-write-test"; [IO.File]::WriteAllText($probe, "ok"); Remove-Item -LiteralPath $probe -Force -ErrorAction SilentlyContinue } catch { $needsAdmin = $true }',
     'if ($needsAdmin) {',
-    '  Start-Process -FilePath $installer -ArgumentList "/S" -Verb RunAs -Wait',
+    '  Start-Process -FilePath $installer -ArgumentList $nsArgs -Verb RunAs -Wait',
     '} else {',
-    '  $p = Start-Process -FilePath $installer -ArgumentList "/S" -Wait -PassThru',
-    '  if ($null -eq $p -or $p.ExitCode -ne 0) { Start-Process -FilePath $installer -ArgumentList "/S" -Verb RunAs -Wait }',
+    '  $p = Start-Process -FilePath $installer -ArgumentList $nsArgs -Wait -PassThru',
+    '  if ($null -eq $p -or $p.ExitCode -ne 0) { Start-Process -FilePath $installer -ArgumentList $nsArgs -Verb RunAs -Wait }',
     '}',
-    'Start-Sleep -Milliseconds 800',
+    'Start-Sleep -Milliseconds 1200',
     'if (-not (Get-Process -Name $procName -ErrorAction SilentlyContinue)) { if (Test-Path -LiteralPath $appExe) { Start-Process -FilePath $appExe } }',
     'Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue'
   ].join('\r\n');
@@ -766,31 +842,7 @@ function buildDiagnosticSummary(userNote = '') {
   ].filter(Boolean).join('\n');
 }
 
-app.whenReady().then(async () => {
-  if (process.platform === 'win32') {
-    app.setAppUserModelId('com.notchdisplay.app');
-  }
-  loadConfig();
-  logEvent(`NotchDisplay v${app.getVersion()} started`);
-  if (!config.didApplyBackgroundDefaultsV3) {
-    config.launchAtLogin = true;
-    config.didApplyBackgroundDefaultsV3 = true;
-    persistConfig();
-  }
-  cleanupLegacyStartupEntries();
-  app.setLoginItemSettings({ openAtLogin: Boolean(config.launchAtLogin), name: 'NotchDisplay', args: ['--background'] });
-  const list = await runHelper(['list']);
-  displaysCache = normalizeDisplays(list);
-  const startHidden = process.argv.includes('--background');
-  createWindow(startHidden);
-  createTray();
-  syncNotchWindow();
-  await applyAllGamma();
-  updateEyeRestTimer();
-  startRuleAndCreativePolling();
-  setTimeout(() => checkGitHubUpdates(true), 5000);
-  updateCheckTimer = setInterval(() => checkGitHubUpdates(true), 4 * 60 * 60 * 1000);
-
+function registerIpcHandlers() {
   ipcMain.handle('get-app-info', () => ({
     version: app.getVersion(),
     platform: process.platform,
@@ -808,34 +860,49 @@ app.whenReady().then(async () => {
 
   ipcMain.handle('get-config', () => config);
 
-  ipcMain.handle('save-config', async (_e, next) => {
+  ipcMain.handle('save-config', async (event, next) => {
+    const prev = config;
     config = { ...config, ...next };
     persistConfig();
-    app.setLoginItemSettings({ openAtLogin: Boolean(config.launchAtLogin), name: 'NotchDisplay', args: ['--background'] });
-    updateEyeRestTimer();
-    syncNotchWindow();
-    await applyAllGamma();
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send('config-updated', config);
+
+    if (next && Object.prototype.hasOwnProperty.call(next, 'launchAtLogin') && next.launchAtLogin !== prev.launchAtLogin) {
+      app.setLoginItemSettings({ openAtLogin: Boolean(config.launchAtLogin), name: 'NotchDisplay', args: ['--background'] });
     }
+    if (next && Object.prototype.hasOwnProperty.call(next, 'eyeRestReminderEnabled')) {
+      updateEyeRestTimer();
+    }
+
+    syncNotchWindow();
+
+    const gammaTouched = next && (
+      Object.prototype.hasOwnProperty.call(next, 'profiles') ||
+      Object.prototype.hasOwnProperty.call(next, 'rules') ||
+      Object.prototype.hasOwnProperty.call(next, 'pauseInCreativeApps')
+    );
+    if (gammaTouched) {
+      await applyAllGamma();
+    }
+
+    broadcastConfig(event?.sender || null);
     return config;
   });
 
-  ipcMain.handle('set-brightness', async (_e, index, value) => runHelper(['set-brightness', String(index), String(Math.round(value))]));
-  ipcMain.handle('set-contrast', async (_e, index, value) => runHelper(['set-contrast', String(index), String(Math.round(value))]));
-  ipcMain.handle('set-rotation', async (_e, deviceName, degrees) => runHelper(['set-rotation', String(deviceName), String(degrees)]));
-  ipcMain.handle('set-refresh-rate', async (_e, deviceName, hz) => runHelper(['set-refresh-rate', String(deviceName), String(hz)]));
-  ipcMain.handle('arrange-display', async (_e, deviceName, anchorDeviceName, side) => runHelper(['arrange', String(deviceName), String(anchorDeviceName), String(side)]));
-  ipcMain.handle('set-primary-display', async (_e, deviceName) => runHelper(['set-primary', String(deviceName)]));
+  ipcMain.handle('set-brightness', async (_e, index, value) => runHelper(['set-brightness', String(index), String(Math.round(value))], 2500));
+  ipcMain.handle('set-contrast', async (_e, index, value) => runHelper(['set-contrast', String(index), String(Math.round(value))], 2500));
+  ipcMain.handle('set-rotation', async (_e, deviceName, degrees) => runHelper(['set-rotation', String(deviceName), String(degrees)], 4000));
+  ipcMain.handle('set-refresh-rate', async (_e, deviceName, hz) => runHelper(['set-refresh-rate', String(deviceName), String(hz)], 4000));
+  ipcMain.handle('arrange-display', async (_e, deviceName, anchorDeviceName, side) => runHelper(['arrange', String(deviceName), String(anchorDeviceName), String(side)], 4000));
+  ipcMain.handle('set-primary-display', async (_e, deviceName) => runHelper(['set-primary', String(deviceName)], 4000));
 
-  ipcMain.handle('apply-profile', async (_e, deviceName, profile) => {
+  ipcMain.handle('apply-profile', async (event, deviceName, profile) => {
     config.profiles[deviceName] = profile;
     persistConfig();
     await applyAllGamma();
+    broadcastConfig(event?.sender || null);
     return { ok: true };
   });
 
-  ipcMain.handle('apply-preset-all', async (_e, presetId) => {
+  ipcMain.handle('apply-preset-all', async (event, presetId) => {
     const p = PRESETS[presetId];
     if (!p) return { ok: false };
     for (const d of displaysCache) {
@@ -843,78 +910,21 @@ app.whenReady().then(async () => {
     }
     persistConfig();
     await applyAllGamma();
-    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('config-updated', config);
-    if (popoverWindow && !popoverWindow.isDestroyed()) popoverWindow.webContents.send('config-updated', config);
+    broadcastConfig(event?.sender || null);
     return config;
   });
 
-  ipcMain.handle('apply-preset-for-display', async (_e, deviceName, presetId) => {
+  ipcMain.handle('apply-preset-for-display', async (event, deviceName, presetId) => {
     const p = PRESETS[presetId];
     if (!p || !deviceName) return config;
     config.profiles[deviceName] = { enabled: true, preset: presetId, ...p };
     persistConfig();
     await applyAllGamma();
-    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('config-updated', config);
-    if (popoverWindow && !popoverWindow.isDestroyed()) popoverWindow.webContents.send('config-updated', config);
+    broadcastConfig(event?.sender || null);
     return config;
   });
 
-  ipcMain.handle('toggle-popover', () => { togglePopoverWindow(); return { ok: true }; });
-  ipcMain.handle('quit-app', async () => { isQuitting = true; await resetAllGamma(); app.quit(); return { ok: true }; });
-
-  ipcMain.handle('get-audio-info', () => new Promise((resolve) => {
-    if (process.platform !== 'win32') return resolve({ volume: 50, muted: false, deviceName: 'Sistem Sesi' });
-    const ps = `
-      [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-      $dev = (Get-CimInstance Win32_SoundDevice | Where-Object { $_.Status -eq 'OK' } | Select-Object -First 1 -ExpandProperty Name)
-      if (-not $dev) { $dev = 'Sistem Sesi' }
-      @{ volume = 50; muted = $false; deviceName = "$dev" } | ConvertTo-Json -Compress
-    `;
-    execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { windowsHide: true, timeout: 2200 }, (err, stdout) => {
-      if (err || !stdout) return resolve({ volume: 50, muted: false, deviceName: 'Sistem Sesi' });
-      try { resolve(JSON.parse(stdout.trim())); } catch { resolve({ volume: 50, muted: false, deviceName: 'Sistem Sesi' }); }
-    });
-  }));
-
-  ipcMain.handle('set-audio-volume', (_e, percent) => {
-    if (process.platform !== 'win32') return { ok: false };
-    const clamped = Math.max(0, Math.min(100, Math.round(Number(percent) || 0)));
-    const ps = `
-      Add-Type -TypeDefinition @'
-using System;
-using System.Runtime.InteropServices;
-[Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-interface IAudioEndpointVolume {
-  int f(); int g(); int h(); int i();
-  int SetMasterVolumeLevelScalar(float fLevel, Guid pguidEventContext);
-}
-[Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-interface IMMDevice {
-  int Activate(ref Guid id, int clsCtx, IntPtr p, [MarshalAs(UnmanagedType.IUnknown)] out object o);
-}
-[Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-interface IMMDeviceEnumerator {
-  int f();
-  int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice dev);
-}
-[ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class MMDeviceEnumerator {}
-public class VolCtrl {
-  public static void Set(float level) {
-    var e = (IMMDeviceEnumerator)(new MMDeviceEnumerator());
-    IMMDevice d; e.GetDefaultAudioEndpoint(0, 1, out d);
-    var iid = typeof(IAudioEndpointVolume).GUID;
-    object o; d.Activate(ref iid, 23, IntPtr.Zero, out o);
-    ((IAudioEndpointVolume)o).SetMasterVolumeLevelScalar(level, Guid.Empty);
-  }
-}
-'@
-      [VolCtrl]::Set(${(clamped / 100).toFixed(2)})
-    `;
-    spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { windowsHide: true });
-    return { ok: true };
-  });
-
-  ipcMain.handle('disable-dimming-all', async () => {
+  ipcMain.handle('disable-dimming-all', async (event) => {
     for (const d of displaysCache) {
       const existing = config.profiles[d.deviceName] || {};
       config.profiles[d.deviceName] = { ...existing, enabled: false };
@@ -922,97 +932,58 @@ public class VolCtrl {
     persistConfig();
     await resetAllGamma();
     broadcastNotchState();
-    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('config-updated', config);
-    if (popoverWindow && !popoverWindow.isDestroyed()) popoverWindow.webContents.send('config-updated', config);
-    return config;
-  });
-
-  ipcMain.handle('apply-preset-for-display', async (_e, deviceName, presetId) => {
-    const p = PRESETS[presetId];
-    if (!p || !deviceName) return config;
-    config.profiles[deviceName] = { enabled: true, preset: presetId, ...p };
-    persistConfig();
-    await applyAllGamma();
-    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('config-updated', config);
-    if (popoverWindow && !popoverWindow.isDestroyed()) popoverWindow.webContents.send('config-updated', config);
+    broadcastConfig(event?.sender || null);
     return config;
   });
 
   ipcMain.handle('toggle-popover', () => { togglePopoverWindow(); return { ok: true }; });
   ipcMain.handle('quit-app', async () => { isQuitting = true; await resetAllGamma(); app.quit(); return { ok: true }; });
 
-  ipcMain.handle('get-audio-info', () => new Promise((resolve) => {
-    if (process.platform !== 'win32') return resolve({ volume: 50, muted: false, deviceName: 'Sistem Sesi' });
-    const ps = `
-      [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-      $dev = (Get-CimInstance Win32_SoundDevice | Where-Object { $_.Status -eq 'OK' } | Select-Object -First 1 -ExpandProperty Name)
-      if (-not $dev) { $dev = 'Sistem Sesi' }
-      @{ volume = 50; muted = $false; deviceName = "$dev" } | ConvertTo-Json -Compress
-    `;
-    execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { windowsHide: true, timeout: 2200 }, (err, stdout) => {
-      if (err || !stdout) return resolve({ volume: 50, muted: false, deviceName: 'Sistem Sesi' });
-      try { resolve(JSON.parse(stdout.trim())); } catch { resolve({ volume: 50, muted: false, deviceName: 'Sistem Sesi' }); }
-    });
-  }));
+  // Native Win32 COM audio control via NotchDisplayHelper.exe (zero PowerShell/Add-Type stalls)
+  ipcMain.handle('get-audio-info', async () => {
+    if (process.platform !== 'win32') return { volume: 50, muted: false, deviceName: 'Sistem Sesi' };
+    const res = await runHelper(['get-volume'], 2000);
+    return {
+      volume: typeof res.volume === 'number' ? res.volume : 50,
+      muted: Boolean(res.muted),
+      deviceName: config.language === 'en' ? 'System Audio' : 'Sistem Sesi'
+    };
+  });
 
-  ipcMain.handle('set-audio-volume', (_e, percent) => {
+  ipcMain.handle('set-audio-volume', async (_e, percent) => {
     if (process.platform !== 'win32') return { ok: false };
     const clamped = Math.max(0, Math.min(100, Math.round(Number(percent) || 0)));
-    const ps = `
-      Add-Type -TypeDefinition @'
-using System;
-using System.Runtime.InteropServices;
-[Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-interface IAudioEndpointVolume {
-  int f(); int g(); int h(); int i();
-  int SetMasterVolumeLevelScalar(float fLevel, Guid pguidEventContext);
-}
-[Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-interface IMMDevice {
-  int Activate(ref Guid id, int clsCtx, IntPtr p, [MarshalAs(UnmanagedType.IUnknown)] out object o);
-}
-[Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-interface IMMDeviceEnumerator {
-  int f();
-  int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice dev);
-}
-[ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class MMDeviceEnumerator {}
-public class VolCtrl {
-  public static void Set(float level) {
-    var e = (IMMDeviceEnumerator)(new MMDeviceEnumerator());
-    IMMDevice d; e.GetDefaultAudioEndpoint(0, 1, out d);
-    var iid = typeof(IAudioEndpointVolume).GUID;
-    object o; d.Activate(ref iid, 23, IntPtr.Zero, out o);
-    ((IAudioEndpointVolume)o).SetMasterVolumeLevelScalar(level, Guid.Empty);
-  }
-}
-'@
-      [VolCtrl]::Set(${(clamped / 100).toFixed(2)})
-    `;
-    spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { windowsHide: true });
-    return { ok: true };
+    return runHelper(['set-volume', String(clamped)], 2000);
   });
 
   ipcMain.handle('notch-set-expanded', (_e, expanded) => {
     positionNotchWindow(!!expanded);
     return { ok: true };
   });
+
   ipcMain.handle('show-main-window', () => {
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.show();
       mainWindow.focus();
+    } else {
+      createWindow(false);
     }
     return { ok: true };
   });
 
-  // Live Windows Media (SMTC) info + Media key controls + Quick Shortcuts
+  // Live Windows Media (SMTC) info with overlap guard + 3s cache so PowerShell never stacks
   ipcMain.handle('get-media-info', () => new Promise((resolve) => {
     if (process.platform !== 'win32') return resolve({ title: '', artist: '', playing: false });
+    const now = Date.now();
+    if (isMediaFetching || (now - lastMediaAt) < 3000) {
+      return resolve(lastMediaResult);
+    }
+    isMediaFetching = true;
     const psScript = `
       [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
       Add-Type -AssemblyName System.Runtime.WindowsRuntime
       $asTaskGeneric = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation\`1' })[0]
-      function Await($op, $type) { $t = $asTaskGeneric.MakeGenericMethod($type).Invoke($null, @($op)); $t.Wait(1500) | Out-Null; $t.Result }
+      function Await($op, $type) { $t = $asTaskGeneric.MakeGenericMethod($type).Invoke($null, @($op)); $t.Wait(1200) | Out-Null; $t.Result }
       [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager,Windows.Media.Control,ContentType=WindowsRuntime] | Out-Null
       $mgr = Await ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager])
       $sess = $mgr.GetCurrentSession()
@@ -1022,20 +993,23 @@ public class VolCtrl {
       $playing = ($pb.PlaybackStatus -eq 4)
       @{ title = "$($props.Title)"; artist = "$($props.Artist)"; playing = $playing; app = "$($sess.SourceAppUserModelId)" } | ConvertTo-Json -Compress
     `;
-    execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', psScript], { windowsHide: true, timeout: 2500 }, (err, stdout) => {
-      if (err || !stdout) return resolve({ title: '', artist: '', playing: false });
-      try { resolve(JSON.parse(stdout.trim())); } catch { resolve({ title: '', artist: '', playing: false }); }
+    execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', psScript], { windowsHide: true, timeout: 2400 }, (err, stdout) => {
+      isMediaFetching = false;
+      lastMediaAt = Date.now();
+      if (err || !stdout) return resolve(lastMediaResult);
+      try {
+        lastMediaResult = JSON.parse(stdout.trim());
+        resolve(lastMediaResult);
+      } catch {
+        resolve(lastMediaResult);
+      }
     });
   }));
 
-  ipcMain.handle('media-control', (_e, action) => {
+  // Native Win32 media keys via NotchDisplayHelper.exe (instant, zero PowerShell compile lag)
+  ipcMain.handle('media-control', async (_e, action) => {
     if (process.platform !== 'win32') return { ok: false };
-    const vkMap = { playPause: '0xB3', next: '0xB0', prev: '0xB1', mute: '0xAD', volUp: '0xAF', volDown: '0xAE' };
-    const vk = vkMap[action];
-    if (!vk) return { ok: false };
-    const ps = `Add-Type -TypeDefinition 'using System.Runtime.InteropServices; public class K { [DllImport("user32.dll")] public static extern void keybd_event(byte bVk, byte bScan, int dwFlags, int dwExtraInfo); }'; [K]::keybd_event(${vk},0,0,0); [K]::keybd_event(${vk},0,2,0)`;
-    spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { windowsHide: true });
-    return { ok: true };
+    return runHelper(['media-key', String(action || '')], 2000);
   });
 
   ipcMain.handle('run-shortcut', (_e, id) => {
@@ -1049,7 +1023,7 @@ public class VolCtrl {
     return { ok: true };
   });
 
-  // File Shelf (Program / File carry tray in Notch)
+  // File Shelf
   ipcMain.handle('shelf-list', () => config.shelfItems || []);
   ipcMain.handle('shelf-add', (_e, filePaths) => {
     const existing = new Set((config.shelfItems || []).map((x) => x.path));
@@ -1127,7 +1101,67 @@ public class VolCtrl {
     shell.openExternal(`https://github.com/${GITHUB_REPO}/issues/new?title=${title}&body=${body}`);
     return { ok: true };
   });
-});
+}
+
+if (gotSingleInstanceLock) {
+  app.on('second-instance', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.show();
+      mainWindow.focus();
+    } else {
+      createWindow(false);
+    }
+    syncNotchWindow();
+  });
+
+  app.whenReady().then(async () => {
+    if (process.platform === 'win32') {
+      app.setAppUserModelId('com.notchdisplay.app');
+    }
+    loadConfig();
+    logEvent(`NotchDisplay v${app.getVersion()} started`);
+    if (!config.didApplyBackgroundDefaultsV3) {
+      config.launchAtLogin = true;
+      config.didApplyBackgroundDefaultsV3 = true;
+      persistConfig();
+    }
+    cleanupLegacyStartupEntries();
+    app.setLoginItemSettings({ openAtLogin: Boolean(config.launchAtLogin), name: 'NotchDisplay', args: ['--background'] });
+
+    // 1. Initialize instant display list & register ALL IPC handlers BEFORE creating any window
+    displaysCache = normalizeDisplays([]);
+    registerIpcHandlers();
+
+    // 2. Show UI immediately (zero DDC startup freeze)
+    const startHidden = process.argv.includes('--background');
+    createWindow(startHidden);
+    createTray();
+    syncNotchWindow();
+
+    // Keep notch positioned cleanly when monitors or DPI change
+    const reposition = () => {
+      if (notchWindow && !notchWindow.isDestroyed()) {
+        positionNotchWindow(!!config.notchPinned);
+      }
+    };
+    screen.on('display-metrics-changed', reposition);
+    screen.on('display-added', reposition);
+    screen.on('display-removed', reposition);
+
+    // 3. Query native DDC/CI display list asynchronously in the background
+    runHelper(['list'], 6000).then(async (list) => {
+      displaysCache = normalizeDisplays(list);
+      await applyAllGamma();
+      broadcastDisplays();
+    });
+
+    updateEyeRestTimer();
+    startRuleAndCreativePolling();
+    setTimeout(() => checkGitHubUpdates(true), 6000);
+    updateCheckTimer = setInterval(() => checkGitHubUpdates(true), 4 * 60 * 60 * 1000);
+  });
+}
 
 app.on('before-quit', async () => {
   isQuitting = true;

@@ -529,25 +529,39 @@
       }
     });
 
-    document.getElementById('popDisplaysWrap').addEventListener('input', async (e) => {
+    function debounce(fn, wait) {
+      let timer = null;
+      return (...args) => {
+        if (timer) clearTimeout(timer);
+        timer = setTimeout(() => { timer = null; fn(...args); }, wait);
+      };
+    }
+    const debouncedSetBrightness = debounce((idx, val) => window.notchDisplay.setBrightness(idx, val), 90);
+    const debouncedSetContrast = debounce((idx, val) => window.notchDisplay.setContrast(idx, val), 90);
+    const debouncedApplyProfile = debounce((dev, cur) => window.notchDisplay.applyProfile(dev, cur), 90);
+    const debouncedSetAudioVolume = debounce((vol) => {
+      if (window.notchDisplay.setAudioVolume) window.notchDisplay.setAudioVolume(vol);
+    }, 90);
+
+    document.getElementById('popDisplaysWrap').addEventListener('input', (e) => {
       if (e.target.hasAttribute('data-pop-bright')) {
         const val = Number(e.target.value);
         e.target.nextElementSibling.textContent = `${val}%`;
         const isDDC = e.target.getAttribute('data-is-ddc') === '1';
         if (isDDC) {
-          window.notchDisplay.setBrightness(Number(e.target.getAttribute('data-pop-bright')), val);
+          debouncedSetBrightness(Number(e.target.getAttribute('data-pop-bright')), val);
         } else {
           const dev = e.target.getAttribute('data-dev');
           const cur = { enabled: true, strength: 0.0, clarity: 0.0, threshold: 0.72, warmth: 0.0, ...(config.profiles?.[dev] || {}) };
           cur.enabled = true;
           cur.overallDim = Math.max(0, Math.min(0.50, (100 - val) / 100));
           config.profiles[dev] = cur;
-          window.notchDisplay.applyProfile(dev, cur);
+          debouncedApplyProfile(dev, cur);
         }
       } else if (e.target.hasAttribute('data-pop-contrast')) {
         const val = Number(e.target.value);
         e.target.nextElementSibling.textContent = `${val}%`;
-        window.notchDisplay.setContrast(Number(e.target.getAttribute('data-pop-contrast')), val);
+        debouncedSetContrast(Number(e.target.getAttribute('data-pop-contrast')), val);
       }
     });
 
@@ -593,7 +607,7 @@
       const vol = Number(e.target.value);
       audioState.volume = vol;
       document.getElementById('valAudioVol').textContent = `${vol}%`;
-      if (window.notchDisplay.setAudioVolume) window.notchDisplay.setAudioVolume(vol);
+      debouncedSetAudioVolume(vol);
     });
     document.getElementById('btnAudioMute').addEventListener('click', () => {
       audioState.muted = !audioState.muted;
@@ -622,6 +636,11 @@
     document.getElementById('btnPopQuit').addEventListener('click', () => window.notchDisplay.quitApp());
 
     window.notchDisplay.onConfigUpdated((next) => { config = next; renderMain(); });
+    if (window.notchDisplay.onDisplaysUpdated) {
+      window.notchDisplay.onDisplaysUpdated((nextDisplays) => {
+        if (Array.isArray(nextDisplays)) { displays = nextDisplays; renderMain(); }
+      });
+    }
     window.addEventListener('focus', refreshAll);
     refreshAll();
   </script>

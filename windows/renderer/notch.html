@@ -295,6 +295,8 @@
     const pill = document.getElementById('pill');
     let state = { language: 'tr', autoExpand: true, pinned: false, position: 'top-center' };
     let collapseTimer = null;
+    let isExpanded = false;
+    let mediaPollTimer = null;
     const esc = (s) => String(s || '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
     function tick() {
@@ -305,25 +307,45 @@
     tick();
     setInterval(tick, 15000);
 
+    function startMediaPolling() {
+      if (mediaPollTimer) return;
+      mediaPollTimer = setInterval(() => {
+        if (isExpanded) refreshMedia();
+      }, 6000);
+    }
+    function stopMediaPolling() {
+      if (mediaPollTimer) { clearInterval(mediaPollTimer); mediaPollTimer = null; }
+    }
+
     function expand() {
       if (collapseTimer) { clearTimeout(collapseTimer); collapseTimer = null; }
-      window.notchDisplay.notchSetExpanded(true);
+      isExpanded = true;
+      window.notchDisplay.notchSetExpanded(true).catch(() => {});
       pill.classList.add('expanded');
       refreshMedia();
       renderShelf();
       renderCalendar();
+      startMediaPolling();
     }
-    function collapse() {
-      if (state.pinned) return;
+    function collapse(force = false) {
+      if (state.pinned && !force) return;
+      if (collapseTimer) { clearTimeout(collapseTimer); collapseTimer = null; }
       collapseTimer = setTimeout(() => {
-        if (state.pinned || (document.activeElement && document.activeElement.tagName === 'INPUT')) return;
+        if ((state.pinned && !force) || (document.activeElement && document.activeElement.tagName === 'INPUT')) return;
+        isExpanded = false;
+        stopMediaPolling();
         pill.classList.remove('expanded');
-        window.notchDisplay.notchSetExpanded(false);
-      }, 280);
+        window.notchDisplay.notchSetExpanded(false).catch(() => {});
+      }, force ? 0 : 280);
     }
 
     pill.addEventListener('mouseenter', () => { if (state.autoExpand) expand(); });
-    pill.addEventListener('mouseleave', collapse);
+    pill.addEventListener('mouseleave', () => collapse(false));
+    document.querySelector('.top-strip').addEventListener('click', (e) => {
+      if (e.target.closest('button')) return;
+      if (isExpanded) collapse(true);
+      else expand();
+    });
 
     document.getElementById('hubTabs').addEventListener('click', (e) => {
       const b = e.target.closest('.htab');
@@ -349,24 +371,27 @@
     document.getElementById('btnOpenSettings').addEventListener('click', () => window.notchDisplay.showMainWindow());
 
     async function refreshMedia() {
-      const info = await window.notchDisplay.getMediaInfo();
-      const titleEl = document.getElementById('mediaTitle');
-      const artEl = document.getElementById('mediaArtist');
-      const topEl = document.getElementById('topLabel');
-      const playBtn = document.getElementById('mcPlayBtn');
-      if (info && info.title) {
-        titleEl.textContent = info.title;
-        artEl.textContent = info.artist || info.app || 'Medya';
-        topEl.textContent = `· ${info.title}`;
-        playBtn.textContent = info.playing ? '⏸' : '▶';
-      } else {
-        titleEl.textContent = state.language === 'en' ? 'Nothing playing' : 'Şu an oynatılan medya yok';
-        artEl.textContent = state.language === 'en' ? 'Play from Spotify, YouTube or browser' : 'Spotify, YouTube veya tarayıcıdan oynatın';
-        topEl.textContent = '· NotchDisplay';
-        playBtn.textContent = '▶';
+      try {
+        const info = await window.notchDisplay.getMediaInfo();
+        const titleEl = document.getElementById('mediaTitle');
+        const artEl = document.getElementById('mediaArtist');
+        const topEl = document.getElementById('topLabel');
+        const playBtn = document.getElementById('mcPlayBtn');
+        if (info && info.title) {
+          titleEl.textContent = info.title;
+          artEl.textContent = info.artist || info.app || 'Medya';
+          topEl.textContent = `· ${info.title}`;
+          playBtn.textContent = info.playing ? '⏸' : '▶';
+        } else {
+          titleEl.textContent = state.language === 'en' ? 'Nothing playing' : 'Şu an oynatılan medya yok';
+          artEl.textContent = state.language === 'en' ? 'Play from Spotify, YouTube or browser' : 'Spotify, YouTube veya tarayıcıdan oynatın';
+          topEl.textContent = '· NotchDisplay';
+          playBtn.textContent = '▶';
+        }
+      } catch (_err) {
+        // Ignore transient IPC errors
       }
     }
-    setInterval(refreshMedia, 5000);
 
     document.querySelectorAll('[data-mc]').forEach((b) => {
       b.addEventListener('click', () => { window.notchDisplay.mediaControl(b.getAttribute('data-mc')); setTimeout(refreshMedia, 500); });
@@ -394,8 +419,9 @@
     });
 
     async function renderShelf() {
-      const items = await window.notchDisplay.shelfList();
-      document.getElementById('shelfList').innerHTML = items.map((i) => `
+      try {
+        const items = await window.notchDisplay.shelfList();
+        document.getElementById('shelfList').innerHTML = (items || []).map((i) => `
         <div class="shelf-row">
           <span class="shelf-name" title="${esc(i.path)}">📄 ${esc(i.name)}</span>
           <div style="display:flex;gap:4px;">
@@ -405,6 +431,7 @@
           </div>
         </div>
       `).join('');
+      } catch (_err) {}
     }
     document.getElementById('shelfList').addEventListener('click', async (e) => {
       const o = e.target.getAttribute('data-sh-open');
@@ -426,13 +453,15 @@
       const days = Array.from({ length: daysInMonth }, (_, i) => `<div class="cal-day ${i + 1 === now.getDate() ? 'today' : ''}">${i + 1}</div>`).join('');
       document.getElementById('calGrid').innerHTML = heads + blanks + days;
 
-      const notes = await window.notchDisplay.calendarList();
-      document.getElementById('calNotesList').innerHTML = notes.slice(0, 4).map((n) => `
-        <div class="shelf-row">
-          <span class="shelf-name">${esc(n.text)}</span>
-          <button class="btn-sm" data-cal-del="${esc(n.id)}">✕</button>
-        </div>
-      `).join('');
+      try {
+        const notes = await window.notchDisplay.calendarList();
+        document.getElementById('calNotesList').innerHTML = (notes || []).slice(0, 4).map((n) => `
+          <div class="shelf-row">
+            <span class="shelf-name">${esc(n.text)}</span>
+            <button class="btn-sm" data-cal-del="${esc(n.id)}">✕</button>
+          </div>
+        `).join('');
+      } catch (_err) {}
     }
     document.getElementById('calAddBtn').addEventListener('click', async () => {
       const inp = document.getElementById('calInput');
