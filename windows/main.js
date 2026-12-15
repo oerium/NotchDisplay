@@ -29,9 +29,11 @@ const DEFAULT_RULES = [
 ];
 
 let mainWindow = null;
+let popoverWindow = null;
 let notchWindow = null;
 let tray = null;
 let isQuitting = false;
+let lastNotifiedUpdateVersion = '';
 let displaysCache = [];
 let isPausedForCreative = false;
 let pausedAppName = '';
@@ -349,18 +351,106 @@ function createWindow(startHidden = false) {
   });
 }
 
+function normalizeDisplays(rawList) {
+  if (Array.isArray(rawList) && rawList.length > 0) {
+    return rawList.map((d, i) => {
+      const hz = Number(d.refreshRateHz ?? d.refreshRate ?? 60) || 60;
+      const rates = Array.isArray(d.availableRefreshRates) && d.availableRefreshRates.length
+        ? d.availableRefreshRates
+        : (Array.isArray(d.supportedRates) && d.supportedRates.length ? d.supportedRates : [hz]);
+      const rot = Number(d.rotationDegrees ?? d.rotation ?? 0) || 0;
+      const ddc = Boolean(d.supportsDDC ?? d.ddcSupported);
+      return {
+        ...d,
+        index: d.index ?? i,
+        refreshRateHz: hz,
+        refreshRate: hz,
+        availableRefreshRates: rates,
+        supportedRates: rates,
+        rotationDegrees: rot,
+        rotation: rot,
+        supportsDDC: ddc,
+        ddcSupported: ddc
+      };
+    });
+  }
+  return screen.getAllDisplays().map((sd, i) => ({
+    index: i,
+    deviceName: `\\\\.\\DISPLAY${i + 1}`,
+    name: sd.label || (i === 0 ? 'Ana Ekran' : `Ekran ${i + 1}`),
+    originX: sd.bounds.x,
+    originY: sd.bounds.y,
+    width: sd.bounds.width,
+    height: sd.bounds.height,
+    refreshRateHz: sd.displayFrequency || 60,
+    refreshRate: sd.displayFrequency || 60,
+    availableRefreshRates: [sd.displayFrequency || 60],
+    supportedRates: [sd.displayFrequency || 60],
+    rotationDegrees: sd.rotation || 0,
+    rotation: sd.rotation || 0,
+    isPrimary: i === 0,
+    supportsDDC: false,
+    ddcSupported: false,
+    brightness: 75,
+    contrast: 50
+  }));
+}
+
+function togglePopoverWindow() {
+  if (popoverWindow && !popoverWindow.isDestroyed()) {
+    if (popoverWindow.isVisible()) {
+      popoverWindow.hide();
+      return;
+    }
+  } else {
+    popoverWindow = new BrowserWindow({
+      width: 368,
+      height: 560,
+      show: false,
+      frame: false,
+      transparent: true,
+      resizable: false,
+      minimizable: false,
+      maximizable: false,
+      alwaysOnTop: true,
+      skipTaskbar: true,
+      backgroundColor: '#00000000',
+      backgroundMaterial: 'acrylic',
+      webPreferences: {
+        preload: path.join(__dirname, 'preload.js'),
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true
+      }
+    });
+    popoverWindow.loadFile(path.join(__dirname, 'renderer', 'popover.html'));
+    popoverWindow.on('blur', () => {
+      if (popoverWindow && !popoverWindow.isDestroyed() && popoverWindow.isVisible()) {
+        popoverWindow.hide();
+      }
+    });
+    popoverWindow.on('closed', () => { popoverWindow = null; });
+  }
+
+  const work = screen.getPrimaryDisplay().workArea;
+  const w = 368;
+  const h = Math.min(580, work.height - 24);
+  const x = Math.round(work.x + work.width - w - 12);
+  const y = Math.round(work.y + work.height - h - 12);
+  popoverWindow.setBounds({ x, y, width: w, height: h }, false);
+  popoverWindow.show();
+  popoverWindow.focus();
+}
+
 function createTray() {
   const iconPath = getAssetPath('tray-icon.png');
   const icon = fs.existsSync(iconPath) ? nativeImage.createFromPath(iconPath) : nativeImage.createEmpty();
   tray = new Tray(icon);
-  tray.setToolTip('NotchDisplay');
-  tray.on('click', () => {
-    if (!mainWindow) return;
-    if (mainWindow.isVisible()) mainWindow.focus();
-    else mainWindow.show();
-  });
+  tray.setToolTip('NotchDisplay — Hızlı Kontrol');
+  tray.on('click', () => togglePopoverWindow());
   const menu = Menu.buildFromTemplate([
-    { label: 'NotchDisplay — Ayarlar', click: () => mainWindow?.show() },
+    { label: 'Hızlı Kontrol Paneli', click: () => togglePopoverWindow() },
+    { label: 'NotchDisplay — Ayarlar', click: () => { mainWindow?.show(); mainWindow?.focus(); } },
     { type: 'separator' },
     {
       label: 'Çıkış / Quit',
@@ -476,38 +566,114 @@ function cleanupLegacyStartupEntries() {
   spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', ps], { windowsHide: true });
 }
 
+function getUpdateAttemptFile() {
+  return path.join(app.getPath('userData'), 'update-attempt.json');
+}
+
+function readUpdateAttempt() {
+  try { return JSON.parse(fs.readFileSync(getUpdateAttemptFile(), 'utf8')); } catch { return { version: '', attempts: 0, timestamp: 0 }; }
+}
+
+function recordUpdateAttempt(version) {
+  const prev = readUpdateAttempt();
+  const recent = prev.version === version && (Date.now() - (prev.timestamp || 0)) < 10 * 60 * 1000;
+  const next = { version, attempts: recent ? (prev.attempts || 0) + 1 : 1, timestamp: Date.now() };
+  try { fs.writeFileSync(getUpdateAttemptFile(), JSON.stringify(next), 'utf8'); } catch {}
+}
+
+function shouldSkipAutoInstallLoop(version) {
+  const prev = readUpdateAttempt();
+  return prev.version === version && (prev.attempts || 0) >= 2 && (Date.now() - (prev.timestamp || 0)) < 10 * 60 * 1000;
+}
+
+function buildWindowsUpdaterScript({ isPortable }) {
+  if (isPortable) {
+    return [
+      '$ErrorActionPreference = "SilentlyContinue"',
+      '$waitPid = [int]$env:OER_WAIT_PID',
+      '$installer = $env:OER_INSTALLER',
+      '$appExe = $env:OER_APP_EXE',
+      'for ($i = 0; $i -lt 50; $i++) { if (-not (Get-Process -Id $waitPid -ErrorAction SilentlyContinue)) { break }; Start-Sleep -Milliseconds 300 }',
+      'Start-Sleep -Milliseconds 600',
+      'for ($j = 0; $j -lt 12; $j++) { try { Copy-Item -LiteralPath $installer -Destination $appExe -Force -ErrorAction Stop; break } catch { Start-Sleep -Milliseconds 500 } }',
+      'if (Test-Path -LiteralPath $appExe) { Start-Process -FilePath $appExe }',
+      'Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue'
+    ].join('\r\n');
+  }
+  return [
+    '$ErrorActionPreference = "SilentlyContinue"',
+    '$waitPid = [int]$env:OER_WAIT_PID',
+    '$procName = $env:OER_PROC_NAME',
+    '$installer = $env:OER_INSTALLER',
+    '$appExe = $env:OER_APP_EXE',
+    '$installDir = $env:OER_INSTALL_DIR',
+    'for ($i = 0; $i -lt 50; $i++) { if (-not (Get-Process -Id $waitPid -ErrorAction SilentlyContinue)) { break }; Start-Sleep -Milliseconds 300 }',
+    'Get-Process -Name $procName -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue',
+    'Start-Sleep -Milliseconds 700',
+    '$needsAdmin = $false',
+    'try { $probe = Join-Path $installDir ".oer-write-test"; [IO.File]::WriteAllText($probe, "ok"); Remove-Item -LiteralPath $probe -Force -ErrorAction SilentlyContinue } catch { $needsAdmin = $true }',
+    'if ($needsAdmin) {',
+    '  Start-Process -FilePath $installer -ArgumentList "/S" -Verb RunAs -Wait',
+    '} else {',
+    '  $p = Start-Process -FilePath $installer -ArgumentList "/S" -Wait -PassThru',
+    '  if ($null -eq $p -or $p.ExitCode -ne 0) { Start-Process -FilePath $installer -ArgumentList "/S" -Verb RunAs -Wait }',
+    '}',
+    'Start-Sleep -Milliseconds 800',
+    'if (-not (Get-Process -Name $procName -ErrorAction SilentlyContinue)) { if (Test-Path -LiteralPath $appExe) { Start-Process -FilePath $appExe } }',
+    'Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue'
+  ].join('\r\n');
+}
+
 async function applyWindowsUpdateAndExit(installerPath) {
+  if (updateState.status === 'installing') return;
+  updateState = { ...updateState, status: 'installing' };
+  broadcastUpdateState();
+  recordUpdateAttempt(updateState.latestVersion || '');
+
   const portableTarget = process.env.PORTABLE_EXECUTABLE_FILE || '';
   const exePath = portableTarget || process.execPath;
   const installDir = path.dirname(exePath);
   const procName = path.basename(exePath, '.exe');
   const isPortable = Boolean(portableTarget);
 
-  const psCmd = isPortable
-    ? '$p=[int]$env:OER_WAIT_PID; for ($i=0; $i -lt 30; $i++) { if (-not (Get-Process -Id $p -ErrorAction SilentlyContinue)) { break }; Start-Sleep -Milliseconds 300 }; Start-Sleep -Milliseconds 800; Copy-Item -LiteralPath $env:OER_INSTALLER -Destination $env:OER_APP_EXE -Force; Start-Process -FilePath $env:OER_APP_EXE'
-    : '$p=[int]$env:OER_WAIT_PID; for ($i=0; $i -lt 30; $i++) { if (-not (Get-Process -Id $p -ErrorAction SilentlyContinue)) { break }; Start-Sleep -Milliseconds 300 }; Get-Process -Name $env:OER_PROC_NAME -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 900; $r = Start-Process -FilePath $env:OER_INSTALLER -ArgumentList @("/S", ("/D=" + $env:OER_INSTALL_DIR)) -Wait -PassThru; if ($r.ExitCode -ne 0) { Start-Process -FilePath $env:OER_INSTALLER -ArgumentList "/S" -Verb RunAs -Wait -ErrorAction SilentlyContinue }; Start-Sleep -Milliseconds 500; if (Test-Path -LiteralPath $env:OER_APP_EXE) { Start-Process -FilePath $env:OER_APP_EXE }';
-
-  const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', psCmd], {
-    detached: true,
-    stdio: 'ignore',
-    windowsHide: true,
-    env: {
-      ...process.env,
-      OER_WAIT_PID: String(process.pid),
-      OER_PROC_NAME: procName,
-      OER_INSTALLER: installerPath,
-      OER_APP_EXE: exePath,
-      OER_INSTALL_DIR: installDir
-    }
-  });
-  child.unref();
+  try {
+    const scriptPath = path.join(os.tmpdir(), `notchdisplay-update-${Date.now()}.ps1`);
+    fs.writeFileSync(scriptPath, buildWindowsUpdaterScript({ isPortable }), 'utf8');
+    const child = spawn('powershell.exe', [
+      '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', scriptPath
+    ], {
+      detached: true,
+      stdio: 'ignore',
+      windowsHide: true,
+      env: {
+        ...process.env,
+        OER_WAIT_PID: String(process.pid),
+        OER_PROC_NAME: procName,
+        OER_INSTALLER: installerPath,
+        OER_APP_EXE: exePath,
+        OER_INSTALL_DIR: installDir
+      }
+    });
+    child.unref();
+  } catch {
+    shell.openPath(installerPath);
+  }
   isQuitting = true;
+  if (pollTimer) clearInterval(pollTimer);
+  if (eyeRestTimer) clearInterval(eyeRestTimer);
+  if (updateCheckTimer) clearInterval(updateCheckTimer);
   await resetAllGamma();
-  setTimeout(() => app.exit(0), 250);
+  if (tray) { try { tray.destroy(); } catch {} tray = null; }
+  for (const w of BrowserWindow.getAllWindows()) {
+    try { w.destroy(); } catch {}
+  }
+  setTimeout(() => app.exit(0), 150);
 }
 
-async function checkGitHubUpdates(autoDownload = true) {
-  if (updateState.status === 'downloading') return { ok: true, currentVersion: app.getVersion(), ...updateState };
+async function checkGitHubUpdates(autoDownload = true, interactive = false) {
+  if (['checking', 'downloading', 'installing'].includes(updateState.status)) {
+    return { ok: true, currentVersion: app.getVersion(), ...updateState };
+  }
   const isPortable = Boolean(process.env.PORTABLE_EXECUTABLE_FILE);
   updateState = { ...updateState, status: 'checking' };
   broadcastUpdateState();
@@ -546,21 +712,34 @@ async function checkGitHubUpdates(autoDownload = true) {
       updateState = { status: 'ready', latestVersion: remote, installerPath: dest, url: releaseUrl, progress: 100 };
       broadcastUpdateState();
       const isTR = config.language !== 'en';
-      if (!isPausedForCreative) {
-        new Notification({
-          title: isTR ? `NotchDisplay v${remote} Kuruluyor` : `Installing NotchDisplay v${remote}`,
-          body: isTR ? 'Güncelleme doğrulandı; uygulama şimdi otomatik güncellenip yeniden başlayacak.' : 'Update verified; auto-updating and relaunching now.'
-        }).show();
+      const skipLoop = shouldSkipAutoInstallLoop(remote);
+      if (!isPausedForCreative && (interactive || !skipLoop)) {
+        if (lastNotifiedUpdateVersion !== remote) {
+          lastNotifiedUpdateVersion = remote;
+          try {
+            if (Notification.isSupported()) {
+              new Notification({
+                title: isTR ? `NotchDisplay v${remote} Kuruluyor` : `Installing NotchDisplay v${remote}`,
+                body: isTR ? 'Güncelleme doğrulandı; uygulama kapatılıp yeni sürümle açılacak.' : 'Update verified; closing and relaunching now.'
+              }).show();
+            }
+          } catch {}
+        }
         setTimeout(() => {
           if (!isPausedForCreative && updateState.installerPath && fs.existsSync(updateState.installerPath)) {
             applyWindowsUpdateAndExit(updateState.installerPath);
           }
-        }, 2500);
-      } else {
-        new Notification({
-          title: isTR ? `NotchDisplay v${remote} Hazır` : `NotchDisplay v${remote} Ready`,
-          body: isTR ? 'Güncelleme arka planda indirildi. Tek tıkla otomatik güncellenir.' : 'Update downloaded & verified. Click to auto-update.'
-        }).show();
+        }, 1200);
+      } else if (lastNotifiedUpdateVersion !== remote) {
+        lastNotifiedUpdateVersion = remote;
+        try {
+          if (Notification.isSupported()) {
+            new Notification({
+              title: isTR ? `NotchDisplay v${remote} Hazır` : `NotchDisplay v${remote} Ready`,
+              body: isTR ? 'Güncelleme arka planda indirildi. Tek tıkla otomatik güncellenir.' : 'Update downloaded & verified. Click to auto-update.'
+            }).show();
+          }
+        } catch {}
       }
       return { ok: true, currentVersion: app.getVersion(), latestVersion: remote, hasUpdate: true, ready: true, url: releaseUrl };
     }
@@ -568,7 +747,7 @@ async function checkGitHubUpdates(autoDownload = true) {
     broadcastUpdateState();
     return { ok: true, currentVersion: app.getVersion(), latestVersion: remote, hasUpdate: true, url: releaseUrl };
   } catch {
-    updateState = { ...updateState, status: 'error' };
+    updateState = { ...updateState, status: 'idle' };
     broadcastUpdateState();
     return { ok: false, currentVersion: app.getVersion() };
   }
@@ -588,6 +767,9 @@ function buildDiagnosticSummary(userNote = '') {
 }
 
 app.whenReady().then(async () => {
+  if (process.platform === 'win32') {
+    app.setAppUserModelId('com.notchdisplay.app');
+  }
   loadConfig();
   logEvent(`NotchDisplay v${app.getVersion()} started`);
   if (!config.didApplyBackgroundDefaultsV3) {
@@ -598,7 +780,7 @@ app.whenReady().then(async () => {
   cleanupLegacyStartupEntries();
   app.setLoginItemSettings({ openAtLogin: Boolean(config.launchAtLogin), name: 'NotchDisplay', args: ['--background'] });
   const list = await runHelper(['list']);
-  displaysCache = Array.isArray(list) ? list : [];
+  displaysCache = normalizeDisplays(list);
   const startHidden = process.argv.includes('--background');
   createWindow(startHidden);
   createTray();
@@ -619,7 +801,7 @@ app.whenReady().then(async () => {
 
   ipcMain.handle('get-displays', async () => {
     const res = await runHelper(['list']);
-    if (Array.isArray(res)) displaysCache = res;
+    displaysCache = normalizeDisplays(res);
     broadcastNotchState();
     return displaysCache;
   });
@@ -662,7 +844,74 @@ app.whenReady().then(async () => {
     persistConfig();
     await applyAllGamma();
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('config-updated', config);
+    if (popoverWindow && !popoverWindow.isDestroyed()) popoverWindow.webContents.send('config-updated', config);
     return config;
+  });
+
+  ipcMain.handle('apply-preset-for-display', async (_e, deviceName, presetId) => {
+    const p = PRESETS[presetId];
+    if (!p || !deviceName) return config;
+    config.profiles[deviceName] = { enabled: true, preset: presetId, ...p };
+    persistConfig();
+    await applyAllGamma();
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('config-updated', config);
+    if (popoverWindow && !popoverWindow.isDestroyed()) popoverWindow.webContents.send('config-updated', config);
+    return config;
+  });
+
+  ipcMain.handle('toggle-popover', () => { togglePopoverWindow(); return { ok: true }; });
+  ipcMain.handle('quit-app', async () => { isQuitting = true; await resetAllGamma(); app.quit(); return { ok: true }; });
+
+  ipcMain.handle('get-audio-info', () => new Promise((resolve) => {
+    if (process.platform !== 'win32') return resolve({ volume: 50, muted: false, deviceName: 'Sistem Sesi' });
+    const ps = `
+      [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+      $dev = (Get-CimInstance Win32_SoundDevice | Where-Object { $_.Status -eq 'OK' } | Select-Object -First 1 -ExpandProperty Name)
+      if (-not $dev) { $dev = 'Sistem Sesi' }
+      @{ volume = 50; muted = $false; deviceName = "$dev" } | ConvertTo-Json -Compress
+    `;
+    execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { windowsHide: true, timeout: 2200 }, (err, stdout) => {
+      if (err || !stdout) return resolve({ volume: 50, muted: false, deviceName: 'Sistem Sesi' });
+      try { resolve(JSON.parse(stdout.trim())); } catch { resolve({ volume: 50, muted: false, deviceName: 'Sistem Sesi' }); }
+    });
+  }));
+
+  ipcMain.handle('set-audio-volume', (_e, percent) => {
+    if (process.platform !== 'win32') return { ok: false };
+    const clamped = Math.max(0, Math.min(100, Math.round(Number(percent) || 0)));
+    const ps = `
+      Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+[Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IAudioEndpointVolume {
+  int f(); int g(); int h(); int i();
+  int SetMasterVolumeLevelScalar(float fLevel, Guid pguidEventContext);
+}
+[Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IMMDevice {
+  int Activate(ref Guid id, int clsCtx, IntPtr p, [MarshalAs(UnmanagedType.IUnknown)] out object o);
+}
+[Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IMMDeviceEnumerator {
+  int f();
+  int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice dev);
+}
+[ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class MMDeviceEnumerator {}
+public class VolCtrl {
+  public static void Set(float level) {
+    var e = (IMMDeviceEnumerator)(new MMDeviceEnumerator());
+    IMMDevice d; e.GetDefaultAudioEndpoint(0, 1, out d);
+    var iid = typeof(IAudioEndpointVolume).GUID;
+    object o; d.Activate(ref iid, 23, IntPtr.Zero, out o);
+    ((IAudioEndpointVolume)o).SetMasterVolumeLevelScalar(level, Guid.Empty);
+  }
+}
+'@
+      [VolCtrl]::Set(${(clamped / 100).toFixed(2)})
+    `;
+    spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { windowsHide: true });
+    return { ok: true };
   });
 
   ipcMain.handle('disable-dimming-all', async () => {
@@ -674,7 +923,74 @@ app.whenReady().then(async () => {
     await resetAllGamma();
     broadcastNotchState();
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('config-updated', config);
+    if (popoverWindow && !popoverWindow.isDestroyed()) popoverWindow.webContents.send('config-updated', config);
     return config;
+  });
+
+  ipcMain.handle('apply-preset-for-display', async (_e, deviceName, presetId) => {
+    const p = PRESETS[presetId];
+    if (!p || !deviceName) return config;
+    config.profiles[deviceName] = { enabled: true, preset: presetId, ...p };
+    persistConfig();
+    await applyAllGamma();
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('config-updated', config);
+    if (popoverWindow && !popoverWindow.isDestroyed()) popoverWindow.webContents.send('config-updated', config);
+    return config;
+  });
+
+  ipcMain.handle('toggle-popover', () => { togglePopoverWindow(); return { ok: true }; });
+  ipcMain.handle('quit-app', async () => { isQuitting = true; await resetAllGamma(); app.quit(); return { ok: true }; });
+
+  ipcMain.handle('get-audio-info', () => new Promise((resolve) => {
+    if (process.platform !== 'win32') return resolve({ volume: 50, muted: false, deviceName: 'Sistem Sesi' });
+    const ps = `
+      [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+      $dev = (Get-CimInstance Win32_SoundDevice | Where-Object { $_.Status -eq 'OK' } | Select-Object -First 1 -ExpandProperty Name)
+      if (-not $dev) { $dev = 'Sistem Sesi' }
+      @{ volume = 50; muted = $false; deviceName = "$dev" } | ConvertTo-Json -Compress
+    `;
+    execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { windowsHide: true, timeout: 2200 }, (err, stdout) => {
+      if (err || !stdout) return resolve({ volume: 50, muted: false, deviceName: 'Sistem Sesi' });
+      try { resolve(JSON.parse(stdout.trim())); } catch { resolve({ volume: 50, muted: false, deviceName: 'Sistem Sesi' }); }
+    });
+  }));
+
+  ipcMain.handle('set-audio-volume', (_e, percent) => {
+    if (process.platform !== 'win32') return { ok: false };
+    const clamped = Math.max(0, Math.min(100, Math.round(Number(percent) || 0)));
+    const ps = `
+      Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+[Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IAudioEndpointVolume {
+  int f(); int g(); int h(); int i();
+  int SetMasterVolumeLevelScalar(float fLevel, Guid pguidEventContext);
+}
+[Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IMMDevice {
+  int Activate(ref Guid id, int clsCtx, IntPtr p, [MarshalAs(UnmanagedType.IUnknown)] out object o);
+}
+[Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IMMDeviceEnumerator {
+  int f();
+  int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice dev);
+}
+[ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class MMDeviceEnumerator {}
+public class VolCtrl {
+  public static void Set(float level) {
+    var e = (IMMDeviceEnumerator)(new MMDeviceEnumerator());
+    IMMDevice d; e.GetDefaultAudioEndpoint(0, 1, out d);
+    var iid = typeof(IAudioEndpointVolume).GUID;
+    object o; d.Activate(ref iid, 23, IntPtr.Zero, out o);
+    ((IAudioEndpointVolume)o).SetMasterVolumeLevelScalar(level, Guid.Empty);
+  }
+}
+'@
+      [VolCtrl]::Set(${(clamped / 100).toFixed(2)})
+    `;
+    spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { windowsHide: true });
+    return { ok: true };
   });
 
   ipcMain.handle('notch-set-expanded', (_e, expanded) => {
@@ -775,7 +1091,7 @@ app.whenReady().then(async () => {
   });
 
   ipcMain.handle('test-eye-rest', () => { showEyeRestNotification(); return { ok: true }; });
-  ipcMain.handle('check-updates', () => checkGitHubUpdates(true));
+  ipcMain.handle('check-updates', () => checkGitHubUpdates(true, true));
   ipcMain.handle('get-update-state', () => updateState);
   ipcMain.handle('install-ready-update', async () => {
     if (updateState.installerPath && fs.existsSync(updateState.installerPath)) {

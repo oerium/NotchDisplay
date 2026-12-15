@@ -150,16 +150,23 @@ function renderDisplays() {
     wrap.innerHTML = `<div class="glass-card muted">Ekran bulunamadı / No displays detected.</div>`;
     return;
   }
-  wrap.innerHTML = displays.map((d, idx) => `
+  wrap.innerHTML = displays.map((d, idx) => {
+    const hz = d.refreshRateHz ?? d.refreshRate ?? 60;
+    const rates = (Array.isArray(d.availableRefreshRates) && d.availableRefreshRates.length)
+      ? d.availableRefreshRates
+      : (Array.isArray(d.supportedRates) && d.supportedRates.length ? d.supportedRates : [hz]);
+    const rot = d.rotationDegrees ?? d.rotation ?? 0;
+    const isDDC = Boolean(d.supportsDDC ?? d.ddcSupported);
+    return `
     <div class="glass-card">
       <div class="toggle-between" style="margin-bottom:8px;">
         <div>
           <div style="font-weight:700;font-size:14px;">${esc(d.name || d.deviceName)}</div>
-          <div class="muted">${d.width || 0}×${d.height || 0} · ${d.refreshRate || 60} Hz · ${d.ddcSupported ? 'DDC/CI' : 'GPU LUT'}</div>
+          <div class="muted">${d.width || 0}×${d.height || 0} · ${hz} Hz · ${isDDC ? 'DDC/CI' : 'GPU LUT'}</div>
         </div>
         ${d.isPrimary ? `<span class="ver-badge">${esc(t('primaryBadge'))}</span>` : `<button class="btn-ghost sm" data-primary="${esc(d.deviceName)}">${esc(t('setPrimary'))}</button>`}
       </div>
-      ${d.ddcSupported ? `
+      ${isDDC ? `
         <div class="slider-row">
           <span>${esc(t('brightness'))}</span>
           <input type="range" min="0" max="100" value="${d.brightness ?? 70}" data-ddc-b="${idx}" />
@@ -172,17 +179,16 @@ function renderDisplays() {
         </div>
       ` : ''}
       <div class="btn-row" style="margin-top:10px;">
-        ${Array.isArray(d.supportedRates) && d.supportedRates.length ? `
-          <select class="glass-select" data-hz="${esc(d.deviceName)}">
-            ${d.supportedRates.map((hz) => `<option value="${hz}" ${hz === d.refreshRate ? 'selected' : ''}>${hz} Hz</option>`).join('')}
-          </select>
-        ` : ''}
+        <select class="glass-select" data-hz="${esc(d.deviceName)}">
+          ${rates.map((r) => `<option value="${r}" ${r === hz ? 'selected' : ''}>${r} Hz</option>`).join('')}
+        </select>
         <select class="glass-select" data-rot="${esc(d.deviceName)}">
-          ${[0, 90, 180, 270].map((deg) => `<option value="${deg}" ${deg === (d.rotation || 0) ? 'selected' : ''}>${deg}°</option>`).join('')}
+          ${[0, 90, 180, 270].map((deg) => `<option value="${deg}" ${deg === rot ? 'selected' : ''}>${deg}°</option>`).join('')}
         </select>
       </div>
     </div>
-  `).join('');
+  `;
+  }).join('');
 }
 
 function renderEyeHealthMonitors() {
@@ -493,10 +499,15 @@ async function init() {
       updBanner.classList.remove('hidden');
       updText.textContent = isTR ? `NotchDisplay v${st.latestVersion} arka planda indiriliyor (${st.progress || 0}%)…` : `Downloading NotchDisplay v${st.latestVersion} (${st.progress || 0}%)…`;
       btnInstallNow.classList.add('hidden');
+    } else if (st.status === 'installing') {
+      updBanner.classList.remove('hidden');
+      updText.textContent = isTR ? `NotchDisplay v${st.latestVersion} kuruluyor, uygulama yeniden başlayacak…` : `Installing NotchDisplay v${st.latestVersion}, restarting shortly…`;
+      btnInstallNow.classList.add('hidden');
     } else if (st.status === 'ready') {
       updBanner.classList.remove('hidden');
       updText.textContent = isTR ? `✓ NotchDisplay v${st.latestVersion} indirildi ve SHA-256 doğrulandı.` : `✓ NotchDisplay v${st.latestVersion} downloaded & SHA-256 verified.`;
       btnInstallNow.textContent = isTR ? 'Şimdi Güncelle ve Yeniden Başlat' : 'Install & Restart';
+      btnInstallNow.disabled = false;
       btnInstallNow.classList.remove('hidden');
     } else {
       updBanner.classList.add('hidden');

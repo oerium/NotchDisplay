@@ -200,6 +200,7 @@
         <button class="mini-ico-btn" id="btnLangToggle" title="Dil / Language">TR</button>
         <button class="mini-ico-btn" id="btnCyclePos" title="Konum Değiştir">✥</button>
         <button class="mini-ico-btn" id="btnPinToggle" title="Sabitle / Pin">📌</button>
+        <button class="mini-ico-btn" id="btnOpenPopover" title="Hızlı Kontrol">🎛</button>
         <button class="mini-ico-btn" id="btnOpenSettings" title="Ayarlar">⚙</button>
       </div>
     </div>
@@ -344,6 +345,7 @@
     document.getElementById('btnPinToggle').addEventListener('click', () => {
       window.notchDisplay.saveConfig({ notchPinned: !state.pinned });
     });
+    document.getElementById('btnOpenPopover').addEventListener('click', () => window.notchDisplay.togglePopover());
     document.getElementById('btnOpenSettings').addEventListener('click', () => window.notchDisplay.showMainWindow());
 
     async function refreshMedia() {

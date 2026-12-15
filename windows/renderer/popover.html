@@ -1,0 +1,629 @@
+<!DOCTYPE html>
+<html lang="tr" data-theme="dark" data-accent="ocean">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline';" />
+  <title>NotchDisplay — Hızlı Kontrol</title>
+  <style>
+    :root {
+      --accent: #0da6e8;
+      --accent-2: #38bdf8;
+      --accent-soft: rgba(13, 166, 232, 0.18);
+      --accent-border: rgba(13, 166, 232, 0.50);
+      --bg: rgba(24, 26, 30, 0.90);
+      --card: rgba(38, 40, 46, 0.72);
+      --card-hover: rgba(48, 51, 58, 0.85);
+      --border: rgba(255, 255, 255, 0.12);
+      --text: #f5f5f7;
+      --muted: #9ca3af;
+    }
+    [data-accent="emerald"] { --accent: #0fb880; --accent-2: #33d99e; --accent-soft: rgba(15, 184, 128, 0.18); --accent-border: rgba(15, 184, 128, 0.50); }
+    [data-accent="ocean"]   { --accent: #0da6e8; --accent-2: #38bdf8; --accent-soft: rgba(13, 166, 232, 0.18); --accent-border: rgba(13, 166, 232, 0.50); }
+    [data-accent="violet"]  { --accent: #8c5cf5; --accent-2: #a68cfa; --accent-soft: rgba(140, 92, 245, 0.18); --accent-border: rgba(140, 92, 245, 0.50); }
+    [data-accent="coral"]   { --accent: #fa7317; --accent-2: #fa913d; --accent-soft: rgba(250, 115, 23, 0.18); --accent-border: rgba(250, 115, 23, 0.50); }
+    [data-accent="rose"]    { --accent: #ed4799; --accent-2: #f573b5; --accent-soft: rgba(237, 71, 153, 0.18); --accent-border: rgba(237, 71, 153, 0.50); }
+    [data-accent="amber"]   { --accent: #ebb308; --accent-2: #facc14; --accent-soft: rgba(235, 179, 8, 0.20); --accent-border: rgba(235, 179, 8, 0.50); }
+    [data-accent="ruby"]    { --accent: #f04545; --accent-2: #f77070; --accent-soft: rgba(240, 69, 69, 0.18); --accent-border: rgba(240, 69, 69, 0.50); }
+    [data-accent="slate"]   { --accent: #63738c; --accent-2: #94a3b8; --accent-soft: rgba(99, 115, 140, 0.20); --accent-border: rgba(99, 115, 140, 0.50); }
+
+    [data-theme="light"] {
+      --bg: rgba(244, 245, 249, 0.92);
+      --card: rgba(255, 255, 255, 0.80);
+      --card-hover: rgba(245, 247, 252, 0.96);
+      --border: rgba(0, 0, 0, 0.11);
+      --text: #1c1c1e;
+      --muted: #5e6068;
+    }
+
+    * { box-sizing: border-box; user-select: none; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%;
+      background: transparent;
+      font-family: "Segoe UI Variable", "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
+      color: var(--text);
+      font-size: 13px;
+      overflow: hidden;
+    }
+
+    .pop-shell {
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      background: var(--bg);
+      backdrop-filter: blur(28px) saturate(175%);
+      -webkit-backdrop-filter: blur(28px) saturate(175%);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      overflow: hidden;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    }
+
+    .pop-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 14px 10px;
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .brand-left { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 14.5px; }
+    .brand-badge {
+      width: 22px; height: 22px; border-radius: 6px;
+      border: 1.5px solid var(--text);
+      display: inline-flex; align-items: center; justify-content: center;
+      font-size: 11px; opacity: 0.9;
+    }
+    .header-pills { display: flex; align-items: center; gap: 6px; }
+    .pill-btn {
+      display: inline-flex; align-items: center; gap: 5px;
+      background: var(--accent-soft);
+      border: 1px solid var(--accent-border);
+      color: var(--accent-2);
+      border-radius: 999px;
+      padding: 3px 9px;
+      font-size: 11.5px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .pill-btn.off { background: rgba(255,255,255,0.06); border-color: var(--border); color: var(--muted); }
+    .pill-btn:hover { filter: brightness(1.12); }
+    .dot-ind { width: 6px; height: 6px; border-radius: 50%; background: var(--accent-2); display: inline-block; }
+    .pill-btn.off .dot-ind { background: var(--muted); }
+
+    .pop-scroll {
+      flex: 1;
+      overflow-y: auto;
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .pop-scroll::-webkit-scrollbar { width: 5px; }
+    .pop-scroll::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.16); border-radius: 4px; }
+
+    .glass-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 12px 13px;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.05);
+    }
+
+    .mon-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+    .mon-name { font-weight: 700; font-size: 14px; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 155px; }
+    .mon-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+
+    .prof-pill {
+      display: inline-flex; align-items: center; gap: 5px;
+      background: var(--accent-soft);
+      border: 1px solid var(--accent-border);
+      color: var(--text);
+      border-radius: 999px;
+      padding: 4px 10px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      max-width: 155px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .prof-pill:hover { filter: brightness(1.12); }
+
+    .s-row {
+      display: grid;
+      grid-template-columns: 20px 1fr 38px;
+      align-items: center;
+      gap: 8px;
+    }
+    .s-ico { font-size: 14px; text-align: center; opacity: 0.85; cursor: pointer; }
+    .s-val { text-align: right; font-size: 12px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
+    input[type="range"] {
+      width: 100%;
+      accent-color: #ffffff;
+      height: 5px;
+      cursor: pointer;
+    }
+    [data-theme="light"] input[type="range"] { accent-color: var(--accent); }
+
+    .inline-controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      padding-top: 2px;
+    }
+    .inline-select-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      color: var(--accent-2);
+      font-size: 11.5px;
+      font-weight: 600;
+    }
+    .inline-select {
+      background: transparent;
+      border: none;
+      color: var(--text);
+      font-family: inherit;
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+      outline: none;
+      padding: 2px 2px;
+    }
+    .inline-select option { background: #1e2026; color: #f5f5f7; }
+
+    .dim-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-top: 2px;
+    }
+    .dim-label { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 500; }
+
+    .pop-footer {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      padding: 10px 12px 12px;
+      border-top: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .foot-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 8px 10px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .foot-btn:hover { background: var(--card-hover); }
+
+    /* Color Profile & Reference Sub-View (Exact macOS Screenshot 5 parity) */
+    .view { display: none; flex-direction: column; flex: 1; min-height: 0; }
+    .view.active { display: flex; }
+
+    .ref-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+    }
+    .ref-card {
+      background: var(--card);
+      border: 1.5px solid var(--border);
+      border-radius: 13px;
+      padding: 11px 12px;
+      text-align: left;
+      cursor: pointer;
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .ref-card:hover { background: var(--card-hover); }
+    .ref-card.active {
+      border-color: var(--accent-2);
+      background: var(--accent-soft);
+    }
+    .ref-head { display: flex; align-items: center; justify-content: space-between; }
+    .ref-ico { font-size: 17px; }
+    .ref-badge {
+      font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 999px;
+      background: var(--accent); color: #fff;
+    }
+    .ref-title { font-weight: 700; font-size: 12.5px; margin-top: 2px; }
+    .ref-sub { font-size: 10.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .native-prof-btn {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      background: var(--card);
+      border: 1.5px solid var(--border);
+      border-radius: 12px;
+      padding: 10px 12px;
+      color: var(--text);
+      text-align: left;
+      cursor: pointer;
+    }
+    .native-prof-btn.active { border-color: var(--accent-2); background: var(--accent-soft); }
+    .native-prof-btn:hover { background: var(--card-hover); }
+  </style>
+</head>
+<body>
+  <div class="pop-shell">
+    <!-- MAIN QUICK CONTROL VIEW (Exact macOS Screenshot 4 & 7 parity) -->
+    <div class="view active" id="viewMain">
+      <div class="pop-header">
+        <div class="brand-left">
+          <span class="brand-badge">☀</span>
+          <span>NotchDisplay</span>
+        </div>
+        <div class="header-pills">
+          <button class="pill-btn" id="btnPopLang" title="Dil / Language">TR</button>
+          <button class="pill-btn" id="btnPopAuto" title="Otomatik Kurallar"><span class="dot-ind"></span><span id="lblPopAuto">Otomatik</span></button>
+          <button class="pill-btn off" id="btnPopNotch" title="Dinamik Çentik">▭</button>
+        </div>
+      </div>
+
+      <div class="pop-scroll" id="popScroll">
+        <div id="popDisplaysWrap" style="display:flex;flex-direction:column;gap:10px;"></div>
+
+        <!-- Audio Card (macOS Ses kartı parity) -->
+        <div class="glass-card" id="audioCard">
+          <div class="mon-top">
+            <div class="mon-name" id="lblAudioTitle">Ses</div>
+            <button class="prof-pill" id="btnAudioSettings" style="background:transparent;border-color:transparent;color:var(--accent-2);">
+              <span>🔊</span>
+              <span id="audioDevName">Sistem Sesi</span>
+            </button>
+          </div>
+          <div class="s-row">
+            <span class="s-ico" id="btnAudioMute" title="Sessize Al">🔊</span>
+            <input type="range" id="rngAudioVol" min="0" max="100" value="50" />
+            <span class="s-val" id="valAudioVol">50%</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="pop-footer">
+        <button class="foot-btn" id="btnPopApply">✨ <span id="lblApply">Uygula</span></button>
+        <button class="foot-btn" id="btnPopSettings">🎛 <span id="lblSettings">Ayarlar</span></button>
+        <button class="foot-btn" id="btnPopQuit">⏻ <span id="lblQuit">Çıkış</span></button>
+      </div>
+    </div>
+
+    <!-- COLOR PROFILE & REFERENCE SUB-VIEW (Exact macOS Screenshot 5 parity) -->
+    <div class="view" id="viewProfiles">
+      <div class="pop-header">
+        <div class="brand-left" style="gap:6px;">
+          <button class="pill-btn off" id="btnProfBack" style="padding:3px 8px;">←</button>
+          <div>
+            <div style="font-size:13.5px;font-weight:700;" id="lblRefTitle">Renk Profili &amp; Referans</div>
+            <div style="font-size:10.5px;color:var(--accent-2);" id="lblRefActive">• Aktif: Monitörün Kendi Profili</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="pop-scroll">
+        <button class="native-prof-btn" id="btnNativeProfile">
+          <span style="font-size:18px;">🖥</span>
+          <div>
+            <div style="font-weight:700;font-size:12.5px;" id="lblNativeProf">Monitörün Kendi Profili</div>
+            <div style="font-size:11px;color:var(--muted);" id="lblNativeMonitorName">Ekran</div>
+          </div>
+        </button>
+
+        <div class="ref-grid" id="popRefGrid"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const esc = (s) => String(s || '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+    const REF_PROFILES = [
+      { id: 'studio',       ico: '🎬', tr: 'Film & Video',      en: 'Film & Video',      sub: 'Rec. ITU-R BT.709-5' },
+      { id: 'crispWhite',   ico: '🎨', tr: 'Tasarım',           en: 'Design',            sub: 'Display P3' },
+      { id: 'softPaper',    ico: '📷', tr: 'Fotoğraf & Baskı',  en: 'Photo & Print',     sub: 'Adobe RGB (1998)' },
+      { id: 'eyeHealth',    ico: '🌐', tr: 'Web & Günlük',      en: 'Web & Daily',       sub: 'sRGB IEC61966-2.1' },
+      { id: 'gaming',       ico: '🎮', tr: 'Oyun',              en: 'Gaming',            sub: 'SMPTE RP 431-2-2007 DCI' },
+      { id: 'codeReading',  ico: '💻', tr: 'Kod & Okuma',       en: 'Code & Reading',    sub: 'Genel RGB Profili' }
+    ];
+
+    let config = { language: 'tr', appearanceMode: 'dark', accentTheme: 'ocean', pauseInCreativeApps: true, profiles: {} };
+    let displays = [];
+    let activeProfileMonitor = null;
+    let audioState = { volume: 50, muted: false, deviceName: 'Sistem Sesi' };
+    const prefersDark = window.matchMedia('(prefers-color-scheme: dark)');
+
+    function applyTheme() {
+      const mode = config.appearanceMode || 'system';
+      const resolved = mode === 'system' ? (prefersDark.matches ? 'dark' : 'light') : mode;
+      document.documentElement.setAttribute('data-theme', resolved);
+      document.documentElement.setAttribute('data-accent', config.accentTheme || 'ocean');
+    }
+
+    function profileLabelFor(devName) {
+      const p = config.profiles?.[devName];
+      if (!p || !p.enabled || !p.preset) return config.language === 'en' ? 'Native Profile' : 'Kendi Profili';
+      const found = REF_PROFILES.find((r) => r.id === p.preset);
+      return found ? found.sub : p.preset;
+    }
+
+    function renderMain() {
+      applyTheme();
+      const en = config.language === 'en';
+      document.getElementById('btnPopLang').textContent = en ? 'EN' : 'TR';
+      const autoOn = config.pauseInCreativeApps !== false;
+      const autoBtn = document.getElementById('btnPopAuto');
+      autoBtn.classList.toggle('off', !autoOn);
+      document.getElementById('lblPopAuto').textContent = en ? 'Auto' : 'Otomatik';
+      document.getElementById('btnPopNotch').classList.toggle('off', config.notchHubEnabled === false);
+      document.getElementById('lblAudioTitle').textContent = en ? 'Sound' : 'Ses';
+      document.getElementById('lblApply').textContent = en ? 'Apply' : 'Uygula';
+      document.getElementById('lblSettings').textContent = en ? 'Settings' : 'Ayarlar';
+      document.getElementById('lblQuit').textContent = en ? 'Quit' : 'Çıkış';
+
+      const wrap = document.getElementById('popDisplaysWrap');
+      if (!displays.length) {
+        wrap.innerHTML = `<div class="glass-card" style="color:var(--muted);text-align:center;">${en ? 'No displays detected' : 'Ekran algılanamadı'}</div>`;
+        return;
+      }
+
+      const primary = displays.find((d) => d.isPrimary) || displays[0];
+      wrap.innerHTML = displays.map((d, idx) => {
+        const prof = config.profiles?.[d.deviceName] || { enabled: false, strength: 0.72, overallDim: 0.22, clarity: 0.65, threshold: 0.56, warmth: 0.22 };
+        const hz = d.refreshRateHz || d.refreshRate || 60;
+        const rates = (Array.isArray(d.availableRefreshRates) && d.availableRefreshRates.length) ? d.availableRefreshRates : [hz];
+        const rot = d.rotationDegrees ?? d.rotation ?? 0;
+        const isDDC = Boolean(d.supportsDDC || d.ddcSupported);
+        const softBright = Math.round((1 - (prof.overallDim || 0)) * 100);
+        const brightVal = isDDC ? (d.brightness ?? 75) : softBright;
+        const badgeSub = `${isDDC ? 'DDC' : (d.isPrimary ? (en ? 'Built-in' : 'Dahili') : 'GPU LUT')} • ${d.width || 1920}×${d.height || 1080}`;
+
+        return `
+          <div class="glass-card" data-mon-dev="${esc(d.deviceName)}" data-mon-idx="${idx}">
+            <div class="mon-top">
+              <div style="min-width:0;">
+                <div class="mon-name" title="${esc(d.name || d.deviceName)}">${esc(d.name || d.deviceName)}</div>
+                <div class="mon-sub">${esc(badgeSub)}</div>
+              </div>
+              <button class="prof-pill" data-open-prof="${esc(d.deviceName)}">
+                <span class="dot-ind"></span>
+                <span>${esc(profileLabelFor(d.deviceName))}</span>
+                <span>▾</span>
+              </button>
+            </div>
+
+            <div class="s-row">
+              <span class="s-ico">☀</span>
+              <input type="range" min="10" max="100" value="${brightVal}" data-pop-bright="${idx}" data-is-ddc="${isDDC ? '1' : '0'}" data-dev="${esc(d.deviceName)}" />
+              <span class="s-val">${brightVal}%</span>
+            </div>
+
+            ${isDDC ? `
+              <div class="s-row">
+                <span class="s-ico">◐</span>
+                <input type="range" min="0" max="100" value="${d.contrast ?? 50}" data-pop-contrast="${idx}" />
+                <span class="s-val">${d.contrast ?? 50}%</span>
+              </div>
+            ` : ''}
+
+            <div class="inline-controls">
+              <span class="inline-select-wrap">⏱
+                <select class="inline-select" data-pop-hz="${esc(d.deviceName)}">
+                  ${rates.map((r) => `<option value="${r}" ${r === hz ? 'selected' : ''}>${r} Hz</option>`).join('')}
+                </select>
+              </span>
+              <span class="inline-select-wrap">↻
+                <select class="inline-select" data-pop-rot="${esc(d.deviceName)}">
+                  ${[0, 90, 180, 270].map((deg) => `<option value="${deg}" ${deg === rot ? 'selected' : ''}>${deg}°</option>`).join('')}
+                </select>
+              </span>
+              <span class="inline-select-wrap">◫
+                <select class="inline-select" data-pop-arrange="${esc(d.deviceName)}" data-anchor="${esc(primary.deviceName)}">
+                  <option value="">${en ? 'Layout' : 'Yerleşim'}</option>
+                  ${!d.isPrimary ? `<option value="primary">${en ? 'Set Main' : 'Ana Ekran Yap'}</option>` : ''}
+                  ${displays.length > 1 && !d.isPrimary ? `
+                    <option value="left">${en ? 'Left of Main' : 'Ana Ekran Solu'}</option>
+                    <option value="right">${en ? 'Right of Main' : 'Ana Ekran Sağı'}</option>
+                    <option value="top">${en ? 'Above Main' : 'Ana Ekran Üstü'}</option>
+                    <option value="bottom">${en ? 'Below Main' : 'Ana Ekran Altı'}</option>
+                  ` : ''}
+                </select>
+              </span>
+            </div>
+
+            <div class="dim-row">
+              <span class="dim-label">☀ ${en ? 'White Dimming' : 'Beyaz Kısma'}</span>
+              <button class="pill-btn ${prof.enabled ? '' : 'off'}" data-toggle-dim="${esc(d.deviceName)}">
+                <span class="dot-ind"></span>
+                <span>${prof.enabled ? (en ? 'On' : 'Açık') : (en ? 'Off' : 'Kapalı')}</span>
+              </button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function openProfilesView(devName) {
+      activeProfileMonitor = devName;
+      const d = displays.find((x) => x.deviceName === devName) || { name: devName };
+      const p = config.profiles?.[devName];
+      const en = config.language === 'en';
+      const activePreset = (p && p.enabled && p.preset) ? p.preset : 'native';
+
+      document.getElementById('lblRefTitle').textContent = en ? 'Color Profile & Reference' : 'Renk Profili & Referans';
+      document.getElementById('lblRefActive').textContent = `• ${en ? 'Active' : 'Aktif'}: ${profileLabelFor(devName)}`;
+      document.getElementById('lblNativeProf').textContent = en ? 'Monitor Native Profile' : 'Monitörün Kendi Profili';
+      document.getElementById('lblNativeMonitorName').textContent = d.name || devName;
+      document.getElementById('btnNativeProfile').classList.toggle('active', activePreset === 'native');
+
+      document.getElementById('popRefGrid').innerHTML = REF_PROFILES.map((rp) => {
+        const isAct = activePreset === rp.id;
+        return `
+          <button class="ref-card ${isAct ? 'active' : ''}" data-pick-preset="${rp.id}">
+            <div class="ref-head">
+              <span class="ref-ico">${rp.ico}</span>
+              ${isAct ? `<span class="ref-badge">✓ ${en ? 'Active' : 'Aktif'}</span>` : ''}
+            </div>
+            <div class="ref-title">${esc(en ? rp.en : rp.tr)}</div>
+            <div class="ref-sub">${esc(rp.sub)}</div>
+          </button>
+        `;
+      }).join('');
+
+      document.getElementById('viewMain').classList.remove('active');
+      document.getElementById('viewProfiles').classList.add('active');
+    }
+
+    function closeProfilesView() {
+      activeProfileMonitor = null;
+      document.getElementById('viewProfiles').classList.remove('active');
+      document.getElementById('viewMain').classList.add('active');
+      renderMain();
+    }
+
+    function renderAudio() {
+      document.getElementById('audioDevName').textContent = audioState.deviceName || (config.language === 'en' ? 'System Audio' : 'Sistem Sesi');
+      document.getElementById('rngAudioVol').value = audioState.volume ?? 50;
+      document.getElementById('valAudioVol').textContent = `${audioState.volume ?? 50}%`;
+      document.getElementById('btnAudioMute').textContent = audioState.muted ? '🔇' : '🔊';
+    }
+
+    async function refreshAll() {
+      config = await window.notchDisplay.getConfig();
+      displays = await window.notchDisplay.getDisplays();
+      renderMain();
+      if (window.notchDisplay.getAudioInfo) {
+        const a = await window.notchDisplay.getAudioInfo();
+        if (a) { audioState = { ...audioState, ...a }; renderAudio(); }
+      }
+    }
+
+    // Event Delegation
+    document.getElementById('popDisplaysWrap').addEventListener('click', async (e) => {
+      const profBtn = e.target.closest('button[data-open-prof]');
+      if (profBtn) { openProfilesView(profBtn.getAttribute('data-open-prof')); return; }
+
+      const dimBtn = e.target.closest('button[data-toggle-dim]');
+      if (dimBtn) {
+        const dev = dimBtn.getAttribute('data-toggle-dim');
+        const cur = { enabled: false, preset: 'eyeHealth', strength: 0.72, overallDim: 0.22, clarity: 0.65, threshold: 0.56, warmth: 0.22, ...(config.profiles?.[dev] || {}) };
+        cur.enabled = !cur.enabled;
+        config.profiles = { ...(config.profiles || {}), [dev]: cur };
+        await window.notchDisplay.applyProfile(dev, cur);
+        renderMain();
+      }
+    });
+
+    document.getElementById('popDisplaysWrap').addEventListener('input', async (e) => {
+      if (e.target.hasAttribute('data-pop-bright')) {
+        const val = Number(e.target.value);
+        e.target.nextElementSibling.textContent = `${val}%`;
+        const isDDC = e.target.getAttribute('data-is-ddc') === '1';
+        if (isDDC) {
+          window.notchDisplay.setBrightness(Number(e.target.getAttribute('data-pop-bright')), val);
+        } else {
+          const dev = e.target.getAttribute('data-dev');
+          const cur = { enabled: true, strength: 0.0, clarity: 0.0, threshold: 0.72, warmth: 0.0, ...(config.profiles?.[dev] || {}) };
+          cur.enabled = true;
+          cur.overallDim = Math.max(0, Math.min(0.50, (100 - val) / 100));
+          config.profiles[dev] = cur;
+          window.notchDisplay.applyProfile(dev, cur);
+        }
+      } else if (e.target.hasAttribute('data-pop-contrast')) {
+        const val = Number(e.target.value);
+        e.target.nextElementSibling.textContent = `${val}%`;
+        window.notchDisplay.setContrast(Number(e.target.getAttribute('data-pop-contrast')), val);
+      }
+    });
+
+    document.getElementById('popDisplaysWrap').addEventListener('change', async (e) => {
+      if (e.target.hasAttribute('data-pop-hz')) {
+        await window.notchDisplay.setRefreshRate(e.target.getAttribute('data-pop-hz'), Number(e.target.value));
+        await refreshAll();
+      } else if (e.target.hasAttribute('data-pop-rot')) {
+        await window.notchDisplay.setRotation(e.target.getAttribute('data-pop-rot'), Number(e.target.value));
+        await refreshAll();
+      } else if (e.target.hasAttribute('data-pop-arrange')) {
+        const val = e.target.value;
+        const dev = e.target.getAttribute('data-pop-arrange');
+        const anchor = e.target.getAttribute('data-anchor');
+        if (val === 'primary') {
+          await window.notchDisplay.setPrimaryDisplay(dev);
+        } else if (val) {
+          await window.notchDisplay.arrangeDisplay(dev, anchor, val);
+        }
+        e.target.value = '';
+        await refreshAll();
+      }
+    });
+
+    document.getElementById('btnProfBack').addEventListener('click', closeProfilesView);
+    document.getElementById('btnNativeProfile').addEventListener('click', async () => {
+      if (!activeProfileMonitor) return;
+      const cur = { ...(config.profiles?.[activeProfileMonitor] || {}), enabled: false, preset: '' };
+      config.profiles[activeProfileMonitor] = cur;
+      await window.notchDisplay.applyProfile(activeProfileMonitor, cur);
+      closeProfilesView();
+    });
+    document.getElementById('popRefGrid').addEventListener('click', async (e) => {
+      const card = e.target.closest('button[data-pick-preset]');
+      if (!card || !activeProfileMonitor) return;
+      const presetId = card.getAttribute('data-pick-preset');
+      config = await window.notchDisplay.applyPresetForDisplay(activeProfileMonitor, presetId);
+      closeProfilesView();
+    });
+
+    // Audio controls
+    document.getElementById('rngAudioVol').addEventListener('input', (e) => {
+      const vol = Number(e.target.value);
+      audioState.volume = vol;
+      document.getElementById('valAudioVol').textContent = `${vol}%`;
+      if (window.notchDisplay.setAudioVolume) window.notchDisplay.setAudioVolume(vol);
+    });
+    document.getElementById('btnAudioMute').addEventListener('click', () => {
+      audioState.muted = !audioState.muted;
+      renderAudio();
+      window.notchDisplay.mediaControl('mute');
+    });
+    document.getElementById('btnAudioSettings').addEventListener('click', () => {
+      window.notchDisplay.runShortcut('soundSettings');
+    });
+
+    // Header & Footer buttons
+    document.getElementById('btnPopLang').addEventListener('click', async () => {
+      config = await window.notchDisplay.saveConfig({ language: config.language === 'en' ? 'tr' : 'en' });
+      renderMain();
+    });
+    document.getElementById('btnPopAuto').addEventListener('click', async () => {
+      config = await window.notchDisplay.saveConfig({ pauseInCreativeApps: !(config.pauseInCreativeApps !== false) });
+      renderMain();
+    });
+    document.getElementById('btnPopNotch').addEventListener('click', async () => {
+      config = await window.notchDisplay.saveConfig({ notchHubEnabled: !(config.notchHubEnabled !== false) });
+      renderMain();
+    });
+    document.getElementById('btnPopApply').addEventListener('click', () => refreshAll());
+    document.getElementById('btnPopSettings').addEventListener('click', () => window.notchDisplay.showMainWindow());
+    document.getElementById('btnPopQuit').addEventListener('click', () => window.notchDisplay.quitApp());
+
+    window.notchDisplay.onConfigUpdated((next) => { config = next; renderMain(); });
+    window.addEventListener('focus', refreshAll);
+    refreshAll();
+  </script>
+</body>
+</html>
