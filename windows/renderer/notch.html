@@ -13,37 +13,55 @@
     }
     .pill {
       margin: 0 auto;
-      width: 240px;
-      height: 28px;
-      background: #0b0c10;
+      width: var(--cw, 240px);
+      height: var(--ch, 30px);
+      background: rgba(8, 9, 12, var(--op, 0.88));
+      backdrop-filter: blur(28px) saturate(170%);
+      -webkit-backdrop-filter: blur(28px) saturate(170%);
       border-radius: 0 0 16px 16px;
-      border: 1px solid rgba(255,255,255,0.13);
+      border: 1px solid rgba(255,255,255,0.14);
       border-top: none;
       display: flex;
       flex-direction: column;
       overflow: hidden;
       transition: width 0.2s ease, height 0.2s ease, border-radius 0.2s ease;
     }
+    .pill.bottom { border-radius: 16px 16px 0 0; border-top: 1px solid rgba(255,255,255,0.14); border-bottom: none; }
     .pill.expanded {
-      width: 530px;
-      height: 272px;
+      width: 540px;
+      height: 268px;
       border-radius: 0 0 22px 22px;
-      box-shadow: 0 16px 40px rgba(0,0,0,0.65);
+      box-shadow: 0 18px 46px rgba(0,0,0,0.68), inset 0 1px 0 rgba(255,255,255,0.08);
     }
+    .pill.bottom.expanded { border-radius: 22px 22px 0 0; }
+
     .top-strip {
-      height: 28px;
+      height: 30px;
       padding: 0 12px;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      font-size: 11.5px;
+      font-size: 12px;
       font-weight: 600;
       flex-shrink: 0;
       gap: 8px;
     }
-    .top-left { display: flex; align-items: center; min-width: 0; flex: 1; }
-    .top-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .dot { width: 7px; height: 7px; border-radius: 50%; background: #22c55e; display: inline-block; margin-right: 6px; flex-shrink: 0; }
+    .top-left { display: flex; align-items: center; gap: 7px; min-width: 0; flex: 1; }
+    .top-right { display: flex; align-items: center; gap: 5px; flex-shrink: 0; }
+    .mini-ico-btn {
+      background: rgba(255,255,255,0.08);
+      border: 1px solid rgba(255,255,255,0.12);
+      color: #e4e4e7;
+      border-radius: 999px;
+      padding: 2px 7px;
+      font-size: 10.5px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .mini-ico-btn:hover { background: rgba(255,255,255,0.18); }
+    .mini-ico-btn.active { background: rgba(13,166,232,0.28); border-color: rgba(13,166,232,0.6); color: #38bdf8; }
+    .pill:not(.expanded) .exp-only { display: none; }
+    .dot { width: 7px; height: 7px; border-radius: 50%; background: #22c55e; display: inline-block; flex-shrink: 0; }
     .dot.off { background: #6b7280; }
     .dot.paused { background: #f59e0b; }
 
@@ -51,75 +69,95 @@
       display: none;
       flex: 1;
       flex-direction: column;
-      padding: 4px 12px 10px;
+      padding: 4px 14px 12px;
       min-height: 0;
     }
     .pill.expanded .hub-body { display: flex; }
 
     .hub-tabs {
       display: flex;
-      gap: 4px;
-      padding-bottom: 8px;
-      border-bottom: 1px solid rgba(255,255,255,0.09);
-      margin-bottom: 8px;
+      justify-content: center;
+      gap: 6px;
+      padding-bottom: 9px;
+      border-bottom: 1px solid rgba(255,255,255,0.10);
+      margin-bottom: 10px;
     }
     .htab {
-      flex: 1;
-      background: rgba(255,255,255,0.06);
+      background: transparent;
       border: 1px solid transparent;
       color: #a1a1aa;
-      border-radius: 8px;
-      padding: 5px 6px;
-      font-size: 11px;
+      border-radius: 999px;
+      padding: 5px 12px;
+      font-size: 11.5px;
       font-weight: 600;
       cursor: pointer;
     }
-    .htab.active { background: rgba(13,166,232,0.22); border-color: rgba(13,166,232,0.45); color: #fff; }
+    .htab:hover { color: #fff; background: rgba(255,255,255,0.08); }
+    .htab.active { background: rgba(13,166,232,0.22); border-color: rgba(13,166,232,0.55); color: #fff; }
+    .htab.hidden { display: none; }
 
     .hpanel { display: none; flex: 1; flex-direction: column; gap: 8px; overflow-y: auto; }
     .hpanel.active { display: flex; }
 
-    .media-box {
+    /* Exact macOS Media Card */
+    .mac-media {
       display: flex;
       align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-      background: rgba(255,255,255,0.06);
-      border-radius: 10px;
-      padding: 8px 10px;
+      gap: 14px;
+      padding: 6px 4px;
     }
-    .media-meta { min-width: 0; flex: 1; }
-    .media-title { font-weight: 700; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .media-artist { font-size: 11px; color: #9ca3af; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .media-btns { display: flex; gap: 5px; }
+    .art-box {
+      width: 78px;
+      height: 78px;
+      border-radius: 14px;
+      background: linear-gradient(135deg, rgba(13,166,232,0.35), rgba(140,92,245,0.35));
+      border: 1px solid rgba(255,255,255,0.15);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 32px;
+      flex-shrink: 0;
+    }
+    .media-col { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+    .media-title { font-weight: 700; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .media-artist { font-size: 11.5px; color: #a1a1aa; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .media-controls-row { display: flex; align-items: center; justify-content: space-between; margin-top: 2px; }
+    .media-btns { display: flex; align-items: center; gap: 10px; }
+    .mc-plain { background: transparent; border: none; color: #fff; font-size: 17px; cursor: pointer; padding: 4px; }
+    .mc-plain:hover { opacity: 0.8; }
+    .mc-play {
+      width: 34px; height: 34px; border-radius: 50%;
+      background: #fff; color: #0b0c10; border: none;
+      font-size: 14px; font-weight: 900; cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .mc-play:hover { transform: scale(1.05); }
 
     .mode-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
     .mode-btn {
       background: rgba(255,255,255,0.07);
-      border: 1px solid rgba(255,255,255,0.10);
+      border: 1px solid rgba(255,255,255,0.11);
       color: #fff;
-      border-radius: 9px;
-      padding: 7px 6px;
+      border-radius: 10px;
+      padding: 8px 8px;
       font-size: 11px;
       font-weight: 600;
       cursor: pointer;
       text-align: left;
     }
-    .mode-btn:hover { background: rgba(13,166,232,0.22); border-color: rgba(13,166,232,0.45); }
+    .mode-btn:hover { background: rgba(13,166,232,0.22); border-color: rgba(13,166,232,0.5); }
     .mode-sub { display: block; font-size: 9.5px; color: #9ca3af; font-weight: 500; margin-top: 2px; }
 
-    button {
+    button.btn-sm {
       background: rgba(255,255,255,0.10);
-      border: 1px solid rgba(255,255,255,0.12);
+      border: 1px solid rgba(255,255,255,0.14);
       color: #fff;
       border-radius: 8px;
-      padding: 5px 9px;
-      font-size: 11.5px;
+      padding: 4px 8px;
+      font-size: 11px;
       font-weight: 600;
       cursor: pointer;
     }
-    button:hover { background: rgba(255,255,255,0.18); }
-    button.accent { background: #0da6e8; border-color: #0da6e8; }
 
     .drop-zone {
       border: 1.5px dashed rgba(255,255,255,0.22);
@@ -148,13 +186,6 @@
       flex: 1; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.14);
       color: #fff; border-radius: 7px; padding: 4px 7px; font-size: 11px; outline: none;
     }
-
-    .shortcuts-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
-    .sc-btn {
-      display: flex; flex-direction: column; align-items: center; justify-content: center;
-      gap: 4px; padding: 10px 6px; border-radius: 10px; font-size: 11px;
-    }
-    .sc-ico { font-size: 17px; }
   </style>
 </head>
 <body>
@@ -162,50 +193,48 @@
     <div class="top-strip">
       <div class="top-left">
         <span class="dot" id="dot"></span>
-        <span class="top-title" id="topLabel">NotchDisplay</span>
+        <span id="clock">00:00</span>
+        <span class="top-title" id="topLabel" style="color:#a1a1aa;font-weight:500;">· NotchDisplay</span>
       </div>
-      <span id="clock">00:00</span>
+      <div class="top-right exp-only">
+        <button class="mini-ico-btn" id="btnLangToggle" title="Dil / Language">TR</button>
+        <button class="mini-ico-btn" id="btnCyclePos" title="Konum Değiştir">✥</button>
+        <button class="mini-ico-btn" id="btnPinToggle" title="Sabitle / Pin">📌</button>
+        <button class="mini-ico-btn" id="btnOpenSettings" title="Ayarlar">⚙</button>
+      </div>
     </div>
 
     <div class="hub-body">
       <div class="hub-tabs" id="hubTabs">
-        <button class="htab active" data-htab="media">🎵 Medya &amp; Ekran</button>
-        <button class="htab" data-htab="shelf">📂 Dosya Rafı</button>
+        <button class="htab active" data-htab="media">🎵 Medya</button>
         <button class="htab" data-htab="calendar">📅 Takvim</button>
-        <button class="htab" data-htab="shortcuts">⚡ Kestirmeler</button>
+        <button class="htab" data-htab="shelf">📥 Dosya Rafı</button>
+        <button class="htab" data-htab="display">👁 Ekran &amp; Göz</button>
       </div>
 
-      <!-- 1. Media & 6-Mode Monitor Quick Panel -->
+      <!-- 1. Media -->
       <div class="hpanel active" id="hp-media">
-        <div class="media-box">
-          <div class="media-meta">
+        <div class="mac-media">
+          <div class="art-box">🎵</div>
+          <div class="media-col">
             <div class="media-title" id="mediaTitle">Şu an oynatılan medya yok</div>
             <div class="media-artist" id="mediaArtist">Spotify, YouTube veya tarayıcıdan oynatın</div>
+            <div class="media-controls-row">
+              <div class="media-btns">
+                <button class="mc-plain" data-mc="prev" title="Önceki">⏮</button>
+                <button class="mc-play" data-mc="playPause" id="mcPlayBtn" title="Oynat / Duraklat">▶</button>
+                <button class="mc-plain" data-mc="next" title="Sonraki">⏭</button>
+              </div>
+              <div style="display:flex;gap:6px;">
+                <button class="mini-ico-btn" data-mc="mute" title="Sessize Al">🔇</button>
+                <button class="mini-ico-btn" data-sc="screenshot" title="Ekran Alıntısı">✂️</button>
+              </div>
+            </div>
           </div>
-          <div class="media-btns">
-            <button data-mc="prev" title="Önceki">⏮</button>
-            <button class="accent" data-mc="playPause" title="Oynat / Duraklat">⏯</button>
-            <button data-mc="next" title="Sonraki">⏭</button>
-            <button data-mc="mute" title="Sesi Kapat/Aç">🔇</button>
-          </div>
-        </div>
-        <div class="mode-grid">
-          <button class="mode-btn" data-preset="studio">🎬 Film &amp; Video<span class="mode-sub">Rec.709 / Sinema</span></button>
-          <button class="mode-btn" data-preset="crispWhite">🎨 Tasarım<span class="mode-sub">Display P3</span></button>
-          <button class="mode-btn" data-preset="softPaper">📷 Fotoğraf &amp; Baskı<span class="mode-sub">Adobe RGB</span></button>
-          <button class="mode-btn" data-preset="eyeHealth">👁 Göz Sağlığı<span class="mode-sub">Beyaz Kısma</span></button>
-          <button class="mode-btn" data-preset="gaming">🎮 Oyun<span class="mode-sub">Canlı Mod</span></button>
-          <button class="mode-btn" data-preset="codeReading">💻 Kod &amp; Okuma<span class="mode-sub">Dengeli Konfor</span></button>
         </div>
       </div>
 
-      <!-- 2. File / Program Carry Shelf -->
-      <div class="hpanel" id="hp-shelf">
-        <div class="drop-zone" id="dropZone">📂 Dosya veya kısayolları buraya sürükleyip bırakın — başka pencereye taşımak için bekletilir</div>
-        <div class="shelf-list" id="shelfList"></div>
-      </div>
-
-      <!-- 3. Mini Calendar & Quick Reminders -->
+      <!-- 2. Calendar -->
       <div class="hpanel" id="hp-calendar">
         <div class="cal-wrap">
           <div>
@@ -215,24 +244,34 @@
           <div class="cal-notes">
             <div class="cal-input-row">
               <input type="text" id="calInput" placeholder="Bugüne not ekle..." />
-              <button class="accent" id="calAddBtn">+</button>
+              <button class="btn-sm" id="calAddBtn" style="background:#0da6e8;border-color:#0da6e8;">+</button>
             </div>
             <div class="shelf-list" id="calNotesList"></div>
           </div>
         </div>
       </div>
 
-      <!-- 4. Quick Shortcuts -->
-      <div class="hpanel" id="hp-shortcuts">
-        <div class="shortcuts-grid">
-          <button class="sc-btn" data-sc="screenshot"><span class="sc-ico">✂️</span><span>Ekran Alıntısı</span></button>
-          <button class="sc-btn" data-sc="lock"><span class="sc-ico">🔒</span><span>Ekranı Kilitle</span></button>
-          <button class="sc-btn" data-sc="displaySettings"><span class="sc-ico">🖥</span><span>Ekran Ayarı</span></button>
-          <button class="sc-btn" data-sc="soundSettings"><span class="sc-ico">🔊</span><span>Ses Ayarı</span></button>
-          <button class="sc-btn" data-sc="calculator"><span class="sc-ico">🧮</span><span>Hesap Mak.</span></button>
-          <button class="sc-btn" data-sc="notepad"><span class="sc-ico">📝</span><span>Not Defteri</span></button>
-          <button class="sc-btn" id="scEyeRest"><span class="sc-ico">⏱</span><span>20-20-20</span></button>
-          <button class="sc-btn accent" id="scSettings"><span class="sc-ico">⚙</span><span>Ayarlar</span></button>
+      <!-- 3. File Shelf -->
+      <div class="hpanel" id="hp-shelf">
+        <div class="drop-zone" id="dropZone">📥 Dosyaları buraya sürükleyip bırakın — başka pencereye taşırken burada tutulur</div>
+        <div class="shelf-list" id="shelfList"></div>
+      </div>
+
+      <!-- 4. Display & Eye Comfort + Shortcuts -->
+      <div class="hpanel" id="hp-display">
+        <div class="mode-grid">
+          <button class="mode-btn" data-preset="studio">🎬 Film &amp; Video<span class="mode-sub">Rec.709</span></button>
+          <button class="mode-btn" data-preset="crispWhite">🎨 Tasarım<span class="mode-sub">Display P3</span></button>
+          <button class="mode-btn" data-preset="softPaper">📷 Fotoğraf<span class="mode-sub">Adobe RGB</span></button>
+          <button class="mode-btn" data-preset="eyeHealth">👁 Göz Sağlığı<span class="mode-sub">Beyaz Kısma</span></button>
+          <button class="mode-btn" data-preset="gaming">🎮 Oyun<span class="mode-sub">Canlı Mod</span></button>
+          <button class="mode-btn" data-preset="codeReading">💻 Kod &amp; Okuma<span class="mode-sub">Konfor</span></button>
+        </div>
+        <div style="display:flex;gap:6px;justify-content:space-between;margin-top:2px;">
+          <button class="btn-sm" id="btnOffDim">✕ Beyaz Kısma Kapat</button>
+          <button class="btn-sm" data-sc="lock">🔒 Kilitle</button>
+          <button class="btn-sm" id="btnEyeRest">⏱ 20-20-20</button>
+          <button class="btn-sm" data-sc="displaySettings">🖥 Ekran Ayarı</button>
         </div>
       </div>
     </div>
@@ -240,7 +279,7 @@
 
   <script>
     const pill = document.getElementById('pill');
-    let autoExpand = true;
+    let state = { language: 'tr', autoExpand: true, pinned: false, position: 'top-center' };
     let collapseTimer = null;
     const esc = (s) => String(s || '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -261,17 +300,17 @@
       renderCalendar();
     }
     function collapse() {
+      if (state.pinned) return;
       collapseTimer = setTimeout(() => {
-        if (document.activeElement && document.activeElement.tagName === 'INPUT') return;
+        if (state.pinned || (document.activeElement && document.activeElement.tagName === 'INPUT')) return;
         pill.classList.remove('expanded');
         window.notchDisplay.notchSetExpanded(false);
       }, 280);
     }
 
-    pill.addEventListener('mouseenter', () => { if (autoExpand) expand(); });
+    pill.addEventListener('mouseenter', () => { if (state.autoExpand) expand(); });
     pill.addEventListener('mouseleave', collapse);
 
-    // Tabs
     document.getElementById('hubTabs').addEventListener('click', (e) => {
       const b = e.target.closest('.htab');
       if (!b) return;
@@ -280,64 +319,72 @@
       document.querySelectorAll('.hpanel').forEach((p) => p.classList.toggle('active', p.id === `hp-${t}`));
     });
 
-    // Live Media (SMTC)
+    // Top bar macOS quick controls
+    document.getElementById('btnLangToggle').addEventListener('click', () => {
+      window.notchDisplay.saveConfig({ language: state.language === 'en' ? 'tr' : 'en' });
+    });
+    document.getElementById('btnCyclePos').addEventListener('click', () => {
+      const order = ['top-center', 'top-left', 'top-right', 'bottom-center'];
+      const next = order[(order.indexOf(state.position || 'top-center') + 1) % order.length];
+      window.notchDisplay.saveConfig({ notchPosition: next });
+    });
+    document.getElementById('btnPinToggle').addEventListener('click', () => {
+      window.notchDisplay.saveConfig({ notchPinned: !state.pinned });
+    });
+    document.getElementById('btnOpenSettings').addEventListener('click', () => window.notchDisplay.showMainWindow());
+
     async function refreshMedia() {
       const info = await window.notchDisplay.getMediaInfo();
       const titleEl = document.getElementById('mediaTitle');
       const artEl = document.getElementById('mediaArtist');
       const topEl = document.getElementById('topLabel');
+      const playBtn = document.getElementById('mcPlayBtn');
       if (info && info.title) {
         titleEl.textContent = info.title;
-        artEl.textContent = info.artist || info.app || 'Medya Oynatılıyor';
-        topEl.textContent = (info.playing ? '▶ ' : '⏸ ') + info.title;
+        artEl.textContent = info.artist || info.app || 'Medya';
+        topEl.textContent = `· ${info.title}`;
+        playBtn.textContent = info.playing ? '⏸' : '▶';
       } else {
-        titleEl.textContent = 'Şu an oynatılan medya yok';
-        artEl.textContent = 'Spotify, YouTube veya tarayıcıdan oynatın';
-        topEl.textContent = 'NotchDisplay';
+        titleEl.textContent = state.language === 'en' ? 'Nothing playing' : 'Şu an oynatılan medya yok';
+        artEl.textContent = state.language === 'en' ? 'Play from Spotify, YouTube or browser' : 'Spotify, YouTube veya tarayıcıdan oynatın';
+        topEl.textContent = '· NotchDisplay';
+        playBtn.textContent = '▶';
       }
     }
     setInterval(refreshMedia, 5000);
 
     document.querySelectorAll('[data-mc]').forEach((b) => {
-      b.addEventListener('click', () => {
-        window.notchDisplay.mediaControl(b.getAttribute('data-mc'));
-        setTimeout(refreshMedia, 500);
-      });
+      b.addEventListener('click', () => { window.notchDisplay.mediaControl(b.getAttribute('data-mc')); setTimeout(refreshMedia, 500); });
     });
-
     document.querySelectorAll('[data-preset]').forEach((b) => {
       b.addEventListener('click', () => window.notchDisplay.applyPresetAll(b.getAttribute('data-preset')));
     });
+    document.querySelectorAll('[data-sc]').forEach((b) => {
+      b.addEventListener('click', () => window.notchDisplay.runShortcut(b.getAttribute('data-sc')));
+    });
+    document.getElementById('btnOffDim').addEventListener('click', () => window.notchDisplay.disableDimmingAll());
+    document.getElementById('btnEyeRest').addEventListener('click', () => window.notchDisplay.testEyeRest());
 
     // File Shelf Drag & Drop
     const dz = document.getElementById('dropZone');
-    document.addEventListener('dragover', (e) => {
-      e.preventDefault();
-      expand();
-      dz.classList.add('over');
-    });
+    document.addEventListener('dragover', (e) => { e.preventDefault(); expand(); dz.classList.add('over'); });
     document.addEventListener('dragleave', () => dz.classList.remove('over'));
     document.addEventListener('drop', async (e) => {
       e.preventDefault();
       dz.classList.remove('over');
       const paths = Array.from(e.dataTransfer?.files || []).map((f) => f.path).filter(Boolean);
-      if (paths.length) {
-        await window.notchDisplay.shelfAdd(paths);
-        renderShelf();
-      }
+      if (paths.length) { await window.notchDisplay.shelfAdd(paths); renderShelf(); }
     });
 
     async function renderShelf() {
       const items = await window.notchDisplay.shelfList();
-      const el = document.getElementById('shelfList');
-      if (!items.length) { el.innerHTML = ''; return; }
-      el.innerHTML = items.map((i) => `
+      document.getElementById('shelfList').innerHTML = items.map((i) => `
         <div class="shelf-row">
           <span class="shelf-name" title="${esc(i.path)}">📄 ${esc(i.name)}</span>
           <div style="display:flex;gap:4px;">
-            <button data-sh-open="${esc(i.path)}">Aç</button>
-            <button data-sh-rev="${esc(i.path)}">Klasör</button>
-            <button data-sh-del="${esc(i.id)}">✕</button>
+            <button class="btn-sm" data-sh-open="${esc(i.path)}">Aç</button>
+            <button class="btn-sm" data-sh-rev="${esc(i.path)}">Klasör</button>
+            <button class="btn-sm" data-sh-del="${esc(i.id)}">✕</button>
           </div>
         </div>
       `).join('');
@@ -351,7 +398,6 @@
       if (d) { await window.notchDisplay.shelfRemove(d); renderShelf(); }
     });
 
-    // Calendar
     async function renderCalendar() {
       const now = new Date();
       const months = ['Ocak','Şubat','Mart','Nisan','Mayıs','Haziran','Temmuz','Ağustos','Eylül','Ekim','Kasım','Aralık'];
@@ -360,17 +406,14 @@
       const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
       const heads = ['Pt','Sa','Ça','Pe','Cu','Ct','Pz'].map((h) => `<div class="cal-day head">${h}</div>`).join('');
       const blanks = Array(firstDay).fill('<div></div>').join('');
-      const days = Array.from({ length: daysInMonth }, (_, i) => {
-        const d = i + 1;
-        return `<div class="cal-day ${d === now.getDate() ? 'today' : ''}">${d}</div>`;
-      }).join('');
+      const days = Array.from({ length: daysInMonth }, (_, i) => `<div class="cal-day ${i + 1 === now.getDate() ? 'today' : ''}">${i + 1}</div>`).join('');
       document.getElementById('calGrid').innerHTML = heads + blanks + days;
 
       const notes = await window.notchDisplay.calendarList();
       document.getElementById('calNotesList').innerHTML = notes.slice(0, 4).map((n) => `
         <div class="shelf-row">
           <span class="shelf-name">${esc(n.text)}</span>
-          <button data-cal-del="${esc(n.id)}">✕</button>
+          <button class="btn-sm" data-cal-del="${esc(n.id)}">✕</button>
         </div>
       `).join('');
     }
@@ -387,17 +430,23 @@
       if (d) { await window.notchDisplay.calendarRemove(d); renderCalendar(); }
     });
 
-    // Shortcuts
-    document.querySelectorAll('[data-sc]').forEach((b) => {
-      b.addEventListener('click', () => window.notchDisplay.runShortcut(b.getAttribute('data-sc')));
-    });
-    document.getElementById('scEyeRest').addEventListener('click', () => window.notchDisplay.testEyeRest());
-    document.getElementById('scSettings').addEventListener('click', () => window.notchDisplay.showMainWindow());
-
     window.notchDisplay.onNotchState((st) => {
-      autoExpand = st.autoExpand !== false;
+      state = { ...state, ...st };
+      pill.style.setProperty('--cw', `${st.collapsedWidth || 240}px`);
+      pill.style.setProperty('--ch', `${st.collapsedHeight || 30}px`);
+      pill.style.setProperty('--op', `${Math.max(0.55, Math.min(1, (st.opacity || 88) / 100))}`);
+      pill.classList.toggle('bottom', st.position === 'bottom-center');
+      document.getElementById('btnLangToggle').textContent = (st.language || 'tr').toUpperCase();
+      document.getElementById('btnPinToggle').classList.toggle('active', !!st.pinned);
       const dot = document.getElementById('dot');
       dot.className = st.paused ? 'dot paused' : (st.eyeHealthActive ? 'dot' : 'dot off');
+
+      const tabs = st.tabs || { media: true, calendar: true, shelf: true, display: true };
+      document.querySelectorAll('.htab').forEach((b) => {
+        b.classList.toggle('hidden', tabs[b.getAttribute('data-htab')] === false);
+      });
+
+      if (st.pinned) expand();
     });
   </script>
 </body>

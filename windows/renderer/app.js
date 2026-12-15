@@ -222,6 +222,35 @@ function syncFormControls() {
   document.getElementById('chkEyeRest').checked = !!config.eyeRestReminderEnabled;
   document.getElementById('chkNotchHub').checked = config.notchHubEnabled !== false;
   document.getElementById('chkNotchAutoExpand').checked = config.notchAutoExpand !== false;
+  document.getElementById('chkNotchPinned').checked = !!config.notchPinned;
+
+  const pos = config.notchPosition || 'top-center';
+  document.querySelectorAll('#notchPosSeg button').forEach((b) => {
+    b.classList.toggle('active', b.getAttribute('data-val') === pos);
+  });
+
+  const selDisp = document.getElementById('selNotchDisplay');
+  if (selDisp) {
+    const opts = displays.length
+      ? displays.map((d, i) => `<option value="${i}" ${i === (Number(config.notchDisplayIndex) || 0) ? 'selected' : ''}>${esc(d.name || d.deviceName)}${d.isPrimary ? ' (Ana)' : ''}</option>`).join('')
+      : '<option value="0">Ana Ekran</option>';
+    selDisp.innerHTML = opts;
+  }
+
+  const nw = Number(config.notchWidth) || 240;
+  const nh = Number(config.notchHeight) || 30;
+  const no = Number(config.notchOpacity) || 88;
+  document.getElementById('rngNotchWidth').value = nw;
+  document.getElementById('valNotchWidth').textContent = `${nw}px`;
+  document.getElementById('rngNotchHeight').value = nh;
+  document.getElementById('valNotchHeight').textContent = `${nh}px`;
+  document.getElementById('rngNotchOpacity').value = no;
+  document.getElementById('valNotchOpacity').textContent = `${no}%`;
+
+  const ntabs = config.notchTabs || { media: true, calendar: true, shelf: true, display: true };
+  document.querySelectorAll('.ntab-chk').forEach((chk) => {
+    chk.checked = ntabs[chk.value] !== false;
+  });
 }
 
 async function init() {
@@ -273,6 +302,37 @@ async function init() {
   });
   document.getElementById('chkNotchAutoExpand').addEventListener('change', async (e) => {
     config = await window.notchDisplay.saveConfig({ notchAutoExpand: e.target.checked });
+  });
+  document.getElementById('chkNotchPinned').addEventListener('change', async (e) => {
+    config = await window.notchDisplay.saveConfig({ notchPinned: e.target.checked });
+  });
+  document.getElementById('notchPosSeg').addEventListener('click', async (e) => {
+    const b = e.target.closest('button[data-val]');
+    if (!b) return;
+    config = await window.notchDisplay.saveConfig({ notchPosition: b.getAttribute('data-val') });
+    syncFormControls();
+  });
+  document.getElementById('selNotchDisplay').addEventListener('change', async (e) => {
+    config = await window.notchDisplay.saveConfig({ notchDisplayIndex: Number(e.target.value) || 0 });
+  });
+  document.getElementById('rngNotchWidth').addEventListener('input', async (e) => {
+    document.getElementById('valNotchWidth').textContent = `${e.target.value}px`;
+    config = await window.notchDisplay.saveConfig({ notchWidth: Number(e.target.value) });
+  });
+  document.getElementById('rngNotchHeight').addEventListener('input', async (e) => {
+    document.getElementById('valNotchHeight').textContent = `${e.target.value}px`;
+    config = await window.notchDisplay.saveConfig({ notchHeight: Number(e.target.value) });
+  });
+  document.getElementById('rngNotchOpacity').addEventListener('input', async (e) => {
+    document.getElementById('valNotchOpacity').textContent = `${e.target.value}%`;
+    config = await window.notchDisplay.saveConfig({ notchOpacity: Number(e.target.value) });
+  });
+  document.querySelectorAll('.ntab-chk').forEach((chk) => {
+    chk.addEventListener('change', async () => {
+      const nextTabs = { ...(config.notchTabs || { media: true, calendar: true, shelf: true, display: true }) };
+      nextTabs[chk.value] = chk.checked;
+      config = await window.notchDisplay.saveConfig({ notchTabs: nextTabs });
+    });
   });
   document.getElementById('btnTestEyeRest').addEventListener('click', () => window.notchDisplay.testEyeRest());
 

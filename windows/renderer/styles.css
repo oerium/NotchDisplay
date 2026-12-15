@@ -19,23 +19,23 @@
 [data-accent="slate"]   { --accent: #63738c; --accent-2: #94a3b8; --accent-soft: rgba(99, 115, 140, 0.18); --accent-border: rgba(99, 115, 140, 0.42); }
 
 [data-theme="dark"] {
-  --bg: #1c1c1e;
-  --bar-bg: #232325;
-  --card: #262629;
-  --card-2: #2e2e32;
-  --border: rgba(255, 255, 255, 0.10);
-  --text: #f2f2f7;
-  --muted: #98989f;
+  --bg: rgba(24, 25, 29, 0.74);
+  --bar-bg: rgba(30, 31, 36, 0.72);
+  --card: rgba(42, 44, 50, 0.62);
+  --card-2: rgba(56, 58, 66, 0.56);
+  --border: rgba(255, 255, 255, 0.13);
+  --text: #f5f5f7;
+  --muted: #a1a1aa;
 }
 
 [data-theme="light"] {
-  --bg: #f5f5f7;
-  --bar-bg: #ececef;
-  --card: #ffffff;
-  --card-2: #f0f0f4;
-  --border: rgba(0, 0, 0, 0.10);
+  --bg: rgba(245, 246, 250, 0.76);
+  --bar-bg: rgba(236, 238, 244, 0.74);
+  --card: rgba(255, 255, 255, 0.68);
+  --card-2: rgba(240, 242, 248, 0.72);
+  --border: rgba(0, 0, 0, 0.11);
   --text: #1c1c1e;
-  --muted: #636366;
+  --muted: #5e6068;
 }
 
 * { box-sizing: border-box; }
@@ -117,7 +117,10 @@ html, body {
 
 .glass-card {
   background: var(--card);
+  backdrop-filter: blur(26px) saturate(165%);
+  -webkit-backdrop-filter: blur(26px) saturate(165%);
   border: 1px solid var(--border);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.08);
   border-radius: 14px;
   padding: 14px 16px;
   margin-bottom: 14px;

@@ -105,6 +105,13 @@ function defaultConfig() {
     eyeRestReminderEnabled: false,
     notchHubEnabled: true,
     notchAutoExpand: true,
+    notchPinned: false,
+    notchPosition: 'top-center', // top-center | top-left | top-right | bottom-center
+    notchDisplayIndex: 0,
+    notchWidth: 240,
+    notchHeight: 30,
+    notchOpacity: 88,
+    notchTabs: { media: true, calendar: true, shelf: true, display: true },
     shelfItems: [],
     calendarNotes: [],
     rules: DEFAULT_RULES,
@@ -144,7 +151,13 @@ function broadcastNotchState() {
     paused: isPausedForCreative,
     pausedAppName,
     displaysCount: displaysCache.length,
-    autoExpand: config.notchAutoExpand !== false
+    autoExpand: config.notchAutoExpand !== false,
+    pinned: !!config.notchPinned,
+    position: config.notchPosition || 'top-center',
+    collapsedWidth: Number(config.notchWidth) || 240,
+    collapsedHeight: Number(config.notchHeight) || 30,
+    opacity: Number(config.notchOpacity) || 88,
+    tabs: config.notchTabs || { media: true, calendar: true, shelf: true, display: true }
   });
 }
 
@@ -248,12 +261,21 @@ function startRuleAndCreativePolling() {
 // ---------- Floating Dynamic Notch Hub Window (Windows) ----------
 function positionNotchWindow(expanded = false) {
   if (!notchWindow || notchWindow.isDestroyed()) return;
-  const primary = screen.getPrimaryDisplay();
-  const bounds = primary.bounds;
-  const w = expanded ? 540 : 250;
-  const h = expanded ? 280 : 30;
-  const x = Math.round(bounds.x + (bounds.width - w) / 2);
-  const y = bounds.y;
+  const allDisplays = screen.getAllDisplays();
+  const idx = Math.max(0, Math.min(allDisplays.length - 1, Number(config.notchDisplayIndex) || 0));
+  const target = allDisplays[idx] || screen.getPrimaryDisplay();
+  const bounds = target.bounds;
+  const isExp = expanded || !!config.notchPinned;
+  const w = isExp ? 550 : Math.max(180, Math.min(360, Number(config.notchWidth) || 240));
+  const h = isExp ? 276 : Math.max(24, Math.min(44, Number(config.notchHeight) || 30));
+  const pos = config.notchPosition || 'top-center';
+
+  let x = Math.round(bounds.x + (bounds.width - w) / 2);
+  let y = bounds.y;
+  if (pos === 'top-left') x = bounds.x + 16;
+  else if (pos === 'top-right') x = bounds.x + bounds.width - w - 16;
+  else if (pos === 'bottom-center') y = bounds.y + bounds.height - h;
+
   notchWindow.setBounds({ x, y, width: w, height: h }, false);
 }
 
@@ -266,6 +288,7 @@ function syncNotchWindow() {
     return;
   }
   if (notchWindow && !notchWindow.isDestroyed()) {
+    positionNotchWindow(!!config.notchPinned);
     broadcastNotchState();
     return;
   }
@@ -306,7 +329,8 @@ function createWindow(startHidden = false) {
     minHeight: 540,
     title: 'NotchDisplay — Ayarlar',
     icon: getAssetPath('AppIcon.ico'),
-    backgroundColor: '#1c1c1e',
+    backgroundColor: '#00000000',
+    backgroundMaterial: 'acrylic',
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
