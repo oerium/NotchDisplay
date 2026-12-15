@@ -251,19 +251,21 @@ function computeFileSha256(filePath) {
   });
 }
 
-function fetchHttpsFollow(targetUrl, headers = {}, redirects = 0) {
+function fetchHttpsFollow(targetUrl, options = {}, redirects = 0) {
   return new Promise((resolve, reject) => {
     if (redirects > 8) return reject(new Error('Too many redirects'));
-    const req = https.get(targetUrl, { headers: { 'User-Agent': `NotchDisplay/${app.getVersion()}`, ...headers }, timeout: 25000 }, (res) => {
+    const headers = { 'User-Agent': `NotchDisplay/${app.getVersion()}`, ...(options.headers || {}) };
+    const req = https.request(targetUrl, { method: options.method || 'GET', headers, timeout: 25000 }, (res) => {
       if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location) {
         res.resume();
         const next = new URL(res.headers.location, targetUrl).toString();
-        return resolve(fetchHttpsFollow(next, headers, redirects + 1));
+        return resolve(fetchHttpsFollow(next, options, redirects + 1));
       }
-      resolve(res);
+      resolve({ res, finalUrl: targetUrl });
     });
     req.on('error', reject);
     req.on('timeout', () => req.destroy(new Error('Timeout')));
+    req.end();
   });
 }
 
@@ -283,7 +285,7 @@ async function downloadAndVerifyUpdate(assetUrl, assetName, expectedSha256) {
     }
   }
   const tmp = `${dest}.part`;
-  const res = await fetchHttpsFollow(assetUrl);
+  const { res } = await fetchHttpsFollow(assetUrl);
   if (res.statusCode >= 400) { res.resume(); throw new Error(`HTTP ${res.statusCode}`); }
   const total = parseInt(res.headers['content-length'] || '0', 10) || 0;
   let got = 0;
@@ -318,44 +320,42 @@ async function checkGitHubUpdates(autoDownload = true) {
   updateState = { ...updateState, status: 'checking' };
   broadcastUpdateState();
   try {
-    const res = await fetchHttpsFollow(`https://api.github.com/repos/${GITHUB_REPO}/releases/latest`, { Accept: 'application/vnd.github+json' });
-    let body = '';
-    for await (const c of res) body += c;
-    if (res.statusCode !== 200) throw new Error(`HTTP ${res.statusCode}`);
-    const json = JSON.parse(body);
-    const remote = String(json.tag_name || '').replace(/^[vV]/, '').trim();
+    // Rate-limit-free github.com/releases/latest redirect + SHA256SUMS.txt
+    const { res, finalUrl } = await fetchHttpsFollow(`https://github.com/${GITHUB_REPO}/releases/latest`, { method: 'HEAD' });
+    res.resume();
+    const tagMatch = String(finalUrl || '').match(/\/releases\/tag\/([^/?#]+)/i);
+    if (!tagMatch) throw new Error('No release tag');
+    const rawTag = decodeURIComponent(tagMatch[1]);
+    const remote = rawTag.replace(/^[vV]/, '').trim();
     const hasUpdate = Boolean(remote && isNewerVersion(remote, app.getVersion()));
-    const releaseUrl = json.html_url || `https://github.com/${GITHUB_REPO}/releases`;
+    const releaseUrl = finalUrl;
     if (!hasUpdate) {
       updateState = { status: 'upToDate', latestVersion: app.getVersion(), installerPath: '', url: releaseUrl, progress: 100 };
       broadcastUpdateState();
       return { ok: true, currentVersion: app.getVersion(), latestVersion: remote, hasUpdate: false, url: releaseUrl };
     }
-    const assets = Array.isArray(json.assets) ? json.assets : [];
-    const setupAsset = assets.find((a) => /setup.*\.exe$/i.test(a.name || '')) || assets.find((a) => /\.exe$/i.test(a.name || ''));
-    const shaAsset = assets.find((a) => /SHA256SUMS\.txt$/i.test(a.name || ''));
+    let setupName = `NotchDisplay-Setup-v${remote}.exe`;
     let expectedSha = '';
-    if (setupAsset && shaAsset?.browser_download_url) {
-      try {
-        const sr = await fetchHttpsFollow(shaAsset.browser_download_url);
-        let st = '';
-        for await (const c of sr) st += c;
-        for (const line of st.split(/\r?\n/)) {
-          const m = line.trim().match(/^([a-f0-9]{64})\s+\*?(.+)$/i);
-          if (m && m[2].trim() === setupAsset.name) { expectedSha = m[1]; break; }
-        }
-      } catch {}
-    }
-    if (autoDownload && setupAsset?.browser_download_url) {
+    try {
+      const { res: sr } = await fetchHttpsFollow(`https://github.com/${GITHUB_REPO}/releases/download/${rawTag}/SHA256SUMS.txt`);
+      let st = '';
+      for await (const c of sr) st += c;
+      for (const line of st.split(/\r?\n/)) {
+        const m = line.trim().match(/^([a-f0-9]{64})\s+\*?(.+)$/i);
+        if (m && /setup.*\.exe$/i.test(m[2].trim())) { expectedSha = m[1]; setupName = m[2].trim(); break; }
+      }
+    } catch {}
+    const setupUrl = `https://github.com/${GITHUB_REPO}/releases/download/${rawTag}/${encodeURIComponent(setupName)}`;
+    if (autoDownload) {
       updateState = { status: 'downloading', latestVersion: remote, installerPath: '', url: releaseUrl, progress: 0 };
       broadcastUpdateState();
-      const dest = await downloadAndVerifyUpdate(setupAsset.browser_download_url, setupAsset.name, expectedSha);
+      const dest = await downloadAndVerifyUpdate(setupUrl, setupName, expectedSha);
       updateState = { status: 'ready', latestVersion: remote, installerPath: dest, url: releaseUrl, progress: 100 };
       broadcastUpdateState();
       const isTR = config.language !== 'en';
       new Notification({
         title: isTR ? `NotchDisplay v${remote} Hazır` : `NotchDisplay v${remote} Ready`,
-        body: isTR ? 'Güncelleme arka planda indirildi ve SHA-256 doğrulandı.' : 'Update downloaded & SHA-256 verified.'
+        body: isTR ? 'Güncelleme arka planda indirildi. Tek tıkla otomatik güncellenir.' : 'Update downloaded & verified. Click to auto-update.'
       }).show();
       return { ok: true, currentVersion: app.getVersion(), latestVersion: remote, hasUpdate: true, ready: true, url: releaseUrl };
     }
@@ -475,7 +475,17 @@ app.whenReady().then(async () => {
   ipcMain.handle('install-ready-update', async () => {
     if (updateState.installerPath && fs.existsSync(updateState.installerPath)) {
       try {
-        const child = spawn(updateState.installerPath, ['/S'], { detached: true, stdio: 'ignore', windowsHide: false });
+        const dir = path.dirname(updateState.installerPath);
+        const helperCmd = path.join(dir, 'apply-update.cmd');
+        const script = [
+          '@echo off',
+          'timeout /t 1 /nobreak >nul',
+          `"${updateState.installerPath}" /S`,
+          `start "" "${process.execPath}"`,
+          'del "%~f0"'
+        ].join('\r\n');
+        fs.writeFileSync(helperCmd, script, 'utf8');
+        const child = spawn('cmd.exe', ['/c', helperCmd], { detached: true, stdio: 'ignore', windowsHide: true });
         child.unref();
       } catch {
         shell.openPath(updateState.installerPath);

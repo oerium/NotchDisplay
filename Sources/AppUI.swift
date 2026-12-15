@@ -3501,22 +3501,22 @@ final class NotchUpdateManager: ObservableObject {
             }
 
             let remote = rawTag.trimmingCharacters(in: CharacterSet(charactersIn: "vV "))
-            let finish: (String?, String?) -> Void = { dmgFile, expectedHash in
-                let name = dmgFile ?? "NotchDisplay-v\(remote)-macOS.dmg"
+            let finish: (String?, String?) -> Void = { zipFile, expectedHash in
+                let name = zipFile ?? "NotchDisplay-v\(remote)-macOS.zip"
                 let encoded = name.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? name
-                let dmgURL = URL(string: "https://github.com/\(self.repo)/releases/download/\(rawTag)/\(encoded)")
+                let zipURL = URL(string: "https://github.com/\(self.repo)/releases/download/\(rawTag)/\(encoded)")
                 DispatchQueue.main.async {
                     self.isChecking = false
                     self.latestVersion = remote
                     self.releasePageURL = finalURL
-                    self.downloadURL = dmgURL
+                    self.downloadURL = zipURL
                     self.assetName = name
                     self.expectedSHA256 = expectedHash
                     if self.isNewer(remote, than: self.currentVersion) {
                         self.hasUpdate = true
                         self.statusMessage = lang.t(
-                            "Yeni sürüm mevcut: v\(remote) (Mevcut: v\(self.currentVersion))",
-                            "New version available: v\(remote) (Current: v\(self.currentVersion))"
+                            "Yeni sürüm mevcut: v\(remote) (Mevcut: v\(self.currentVersion)) — Tek tıkla otomatik güncellenir.",
+                            "New version available: v\(remote) (Current: v\(self.currentVersion)) — 1-click auto-update."
                         )
                     } else {
                         self.hasUpdate = false
@@ -3540,7 +3540,7 @@ final class NotchUpdateManager: ObservableObject {
                             let parts = line.split(separator: " ", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
                             if parts.count == 2 {
                                 let fname = parts[1].replacingOccurrences(of: "*", with: "")
-                                if fname.lowercased().hasSuffix(".dmg") {
+                                if fname.lowercased().hasSuffix(".zip") {
                                     foundHash = parts[0]
                                     foundName = fname
                                     break
@@ -3594,16 +3594,44 @@ final class NotchUpdateManager: ObservableObject {
                     return
                 }
             }
-            let downloads = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
-                ?? FileManager.default.temporaryDirectory
-            let dest = downloads.appendingPathComponent(self.assetName)
-            try? FileManager.default.removeItem(at: dest)
+            let stageDir = FileManager.default.temporaryDirectory.appendingPathComponent("notch-upd-\(UUID().uuidString)")
             do {
-                try FileManager.default.moveItem(at: tmpURL, to: dest)
+                try FileManager.default.createDirectory(at: stageDir, withIntermediateDirectories: true)
+                let ditto = Process()
+                ditto.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+                ditto.arguments = ["-x", "-k", tmpURL.path, stageDir.path]
+                try ditto.run()
+                ditto.waitUntilExit()
+                guard ditto.terminationStatus == 0,
+                      let items = try? FileManager.default.contentsOfDirectory(at: stageDir, includingPropertiesForKeys: nil),
+                      let newApp = items.first(where: { $0.pathExtension == "app" }) else {
+                    DispatchQueue.main.async {
+                        self.isDownloading = false
+                        self.errorMessage = lang.t("Güncelleme arşivi açılamadı.", "Could not extract update archive.")
+                    }
+                    return
+                }
+                let targetApp = Bundle.main.bundleURL.path
+                let pid = ProcessInfo.processInfo.processIdentifier
+                let scriptPath = stageDir.appendingPathComponent("apply_update.sh").path
+                let script = """
+                #!/bin/sh
+                while kill -0 \(pid) 2>/dev/null; do sleep 0.2; done
+                rm -rf "$1"
+                mv "$2" "$1"
+                open "$1"
+                rm -rf "$3"
+                """
+                try script.write(toFile: scriptPath, atomically: true, encoding: .utf8)
+                try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: scriptPath)
+                let runner = Process()
+                runner.executableURL = URL(fileURLWithPath: "/bin/sh")
+                runner.arguments = [scriptPath, targetApp, newApp.path, stageDir.path]
+                try runner.run()
                 DispatchQueue.main.async {
                     self.isDownloading = false
-                    self.statusMessage = lang.t("✓ v\(self.latestVersion) doğrulandı ve açılıyor…", "✓ v\(self.latestVersion) verified and opening…")
-                    NSWorkspace.shared.open(dest)
+                    self.statusMessage = lang.t("✓ v\(self.latestVersion) kuruluyor ve yeniden başlatılıyor…", "✓ Installing v\(self.latestVersion) and relaunching…")
+                    NSApp.terminate(nil)
                 }
             } catch {
                 DispatchQueue.main.async {

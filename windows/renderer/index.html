@@ -31,6 +31,8 @@
         <button class="tab-btn active" data-tab="displays" data-i18n="tabDisplays">Ekranlar</button>
         <button class="tab-btn" data-tab="eyeHealth" data-i18n="tabEyeHealth">Göz Sağlığı</button>
         <button class="tab-btn" data-tab="studio" data-i18n="tabStudio">Stüdyo</button>
+        <button class="tab-btn" data-tab="support" data-i18n="tabSupport">Çökme &amp; Destek</button>
+        <button class="tab-btn" data-tab="about" data-i18n="tabAbout">Hakkında</button>
         <button class="tab-btn" data-tab="settings" data-i18n="tabSettings">Ayarlar</button>
       </nav>
     </header>
@@ -91,6 +93,35 @@
             <button class="btn-primary" id="btnPomoToggle" data-i18n="start">Başlat</button>
             <button class="btn-ghost" id="btnPomoReset" data-i18n="reset">Sıfırla</button>
           </div>
+        </div>
+      </section>
+
+      <section class="tab-panel" id="panel-support">
+        <div class="glass-card">
+          <div class="toggle-between">
+            <div>
+              <h3 style="margin:0 0 4px;" data-i18n="updatesTitle">Uygulama Güncellemeleri</h3>
+              <p class="muted" id="supportUpdateStatus" style="margin:0;">GitHub Releases üzerinden SHA-256 doğrulamalı otomatik güncelleme.</p>
+            </div>
+            <button class="btn-primary" id="btnSupportCheckUpdates" data-i18n="checkUpdates">Güncellemeleri Kontrol Et</button>
+          </div>
+        </div>
+
+        <div class="glass-card">
+          <h3 data-i18n="feedbackTitle">Geri Bildirim &amp; Hata Raporu</h3>
+          <p class="muted" data-i18n="feedbackDesc">Hata veya önerini aşağıya yazıp tek tıkla GitHub üzerinden raporlayabilirsin.</p>
+          <input type="text" id="fbSubject" placeholder="Kısa başlık..." style="width:100%;margin-bottom:8px;padding:8px 10px;border-radius:8px;border:1px solid rgba(255,255,255,0.14);background:rgba(0,0,0,0.25);color:#fff;" />
+          <textarea id="fbMessage" rows="4" placeholder="Açıklama..." style="width:100%;margin-bottom:10px;padding:8px 10px;border-radius:8px;border:1px solid rgba(255,255,255,0.14);background:rgba(0,0,0,0.25);color:#fff;font-family:inherit;"></textarea>
+          <button class="btn-primary" id="btnSendFeedback" data-i18n="sendFeedback">GitHub'da Hata / Çökme Bildir</button>
+        </div>
+      </section>
+
+      <section class="tab-panel" id="panel-about">
+        <div class="glass-card" style="text-align:center;padding:28px 20px;">
+          <h2 style="margin:0 0 6px;">NotchDisplay</h2>
+          <p class="muted" id="aboutVersionLine">Sürüm v3.0.4 — Monitör Kontrolü &amp; Göz Sağlığı</p>
+          <p class="muted" id="aboutDescLine" style="max-width:480px;margin:10px auto 16px;">Donanım DDC/CI parlaklık &amp; kontrast kontrolü, Göz Sağlığı Beyaz Kısma, Adobe otomatik duraklatma ve otomatik güncelleme.</p>
+          <button class="btn-primary" id="btnAboutCheckUpdates" data-i18n="checkUpdates">Güncellemeleri Kontrol Et</button>
         </div>
       </section>
 

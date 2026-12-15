@@ -4,7 +4,12 @@ const I18N = {
     tabDisplays: 'Ekranlar',
     tabEyeHealth: 'Göz Sağlığı',
     tabStudio: 'Stüdyo',
+    tabSupport: 'Çökme & Destek',
+    tabAbout: 'Hakkında',
     tabSettings: 'Ayarlar',
+    feedbackTitle: 'Geri Bildirim & Hata Raporu',
+    feedbackDesc: 'Hata veya önerini aşağıya yazıp tek tıkla GitHub üzerinden raporlayabilirsin.',
+    sendFeedback: "GitHub'da Hata / Çökme Bildir",
     pomodoroTitle: 'Odak & Pomodoro Sayacı (25 / 5 dk)',
     pomodoroDesc: 'Uzun kurgu ve okuma seanslarında düzenli mola vererek göz yorgunluğunu azalt.',
     start: 'Başlat',
@@ -60,7 +65,12 @@ const I18N = {
     tabDisplays: 'Displays',
     tabEyeHealth: 'Eye Health',
     tabStudio: 'Studio',
+    tabSupport: 'Support',
+    tabAbout: 'About',
     tabSettings: 'Settings',
+    feedbackTitle: 'Feedback & Bug Report',
+    feedbackDesc: 'Write your bug or suggestion below and report on GitHub with one click.',
+    sendFeedback: 'Report on GitHub',
     pomodoroTitle: 'Focus & Pomodoro Timer (25 / 5 min)',
     pomodoroDesc: 'Take structured breaks during long editing and reading sessions to reduce eye strain.',
     start: 'Start',
@@ -494,6 +504,21 @@ async function init() {
     }
   };
   btnInstallNow?.addEventListener('click', () => window.notchDisplay.installReadyUpdate());
+  document.getElementById('btnSupportCheckUpdates')?.addEventListener('click', async () => {
+    const st = await window.notchDisplay.checkUpdates();
+    const el = document.getElementById('supportUpdateStatus');
+    if (el) {
+      el.textContent = st?.hasUpdate ? `${t('updateAvailable')}${st.latestVersion}` : (st?.ok ? t('upToDate') : t('updateError'));
+    }
+  });
+  document.getElementById('btnAboutCheckUpdates')?.addEventListener('click', () => window.notchDisplay.checkUpdates());
+  document.getElementById('btnSendFeedback')?.addEventListener('click', () => {
+    window.notchDisplay.submitFeedback({
+      type: 'Bug',
+      subject: document.getElementById('fbSubject')?.value?.trim() || '',
+      message: document.getElementById('fbMessage')?.value?.trim() || ''
+    });
+  });
   window.notchDisplay.onUpdateStateChanged?.(applyUpdateUI);
   window.notchDisplay.getUpdateState?.().then(applyUpdateUI);
 }
