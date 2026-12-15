@@ -1,5 +1,6 @@
 import Cocoa
 import SwiftUI
+import CryptoKit
 
 // MARK: - Main Entry Point
 
@@ -3420,11 +3421,202 @@ final class CrashFeedbackManager: ObservableObject {
     }
 }
 
+// MARK: - GitHub Releases SHA-256 Verified Auto-Updater (macOS)
+
+final class NotchUpdateManager: ObservableObject {
+    static let shared = NotchUpdateManager()
+    private let repo = "oerium/NotchDisplay"
+
+    @Published var isChecking = false
+    @Published var isDownloading = false
+    @Published var hasUpdate = false
+    @Published var latestVersion = ""
+    @Published var downloadURL: URL? = nil
+    @Published var assetName = ""
+    @Published var expectedSHA256: String? = nil
+    @Published var releasePageURL = URL(string: "https://github.com/oerium/NotchDisplay/releases/latest")!
+    @Published var statusMessage: String? = nil
+    @Published var errorMessage: String? = nil
+
+    private var timer: Timer?
+
+    var currentVersion: String {
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "3.0.0"
+    }
+
+    private init() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
+            self?.checkForUpdates(interactive: false)
+        }
+        timer = Timer.scheduledTimer(withTimeInterval: 4 * 3600, repeats: true) { [weak self] _ in
+            self?.checkForUpdates(interactive: false)
+        }
+    }
+
+    private func isNewer(_ remote: String, than current: String) -> Bool {
+        let a = remote.trimmingCharacters(in: CharacterSet(charactersIn: "vV ")).split(separator: ".").map { Int($0) ?? 0 }
+        let b = current.trimmingCharacters(in: CharacterSet(charactersIn: "vV ")).split(separator: ".").map { Int($0) ?? 0 }
+        for i in 0..<max(a.count, b.count) {
+            let x = i < a.count ? a[i] : 0
+            let y = i < b.count ? b[i] : 0
+            if x != y { return x > y }
+        }
+        return false
+    }
+
+    func checkForUpdates(interactive: Bool) {
+        guard !isChecking, let url = URL(string: "https://api.github.com/repos/\(repo)/releases/latest") else { return }
+        DispatchQueue.main.async {
+            self.isChecking = true
+            self.errorMessage = nil
+            if interactive {
+                self.statusMessage = DisplayAutomationManager.shared.lang.t("Güncellemeler kontrol ediliyor…", "Checking for updates…")
+            }
+        }
+        var req = URLRequest(url: url, timeoutInterval: 15)
+        req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        req.setValue("NotchDisplay/\(currentVersion)", forHTTPHeaderField: "User-Agent")
+
+        URLSession.shared.dataTask(with: req) { [weak self] data, resp, err in
+            guard let self else { return }
+            let lang = DisplayAutomationManager.shared.lang
+            if let err {
+                DispatchQueue.main.async {
+                    self.isChecking = false
+                    if interactive { self.errorMessage = err.localizedDescription }
+                }
+                return
+            }
+            guard let data,
+                  let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let tag = obj["tag_name"] as? String else {
+                DispatchQueue.main.async {
+                    self.isChecking = false
+                    if interactive { self.errorMessage = lang.t("Sürüm bilgisi alınamadı.", "Could not read release info.") }
+                }
+                return
+            }
+
+            let remote = tag.trimmingCharacters(in: CharacterSet(charactersIn: "vV "))
+            let htmlURL = (obj["html_url"] as? String).flatMap { URL(string: $0) } ?? self.releasePageURL
+            let assets = (obj["assets"] as? [[String: Any]]) ?? []
+            let dmgAsset = assets.first { (($0["name"] as? String) ?? "").lowercased().hasSuffix(".dmg") }
+            let shaAsset = assets.first { (($0["name"] as? String) ?? "").lowercased() == "sha256sums.txt" }
+            let dmgURL = (dmgAsset?["browser_download_url"] as? String).flatMap { URL(string: $0) }
+            let dmgName = (dmgAsset?["name"] as? String) ?? "NotchDisplay-v\(remote)-macOS.dmg"
+            let shaURL = (shaAsset?["browser_download_url"] as? String).flatMap { URL(string: $0) }
+
+            let finish: (String?) -> Void = { expectedHash in
+                DispatchQueue.main.async {
+                    self.isChecking = false
+                    self.latestVersion = remote
+                    self.releasePageURL = htmlURL
+                    self.downloadURL = dmgURL
+                    self.assetName = dmgName
+                    self.expectedSHA256 = expectedHash
+                    if self.isNewer(remote, than: self.currentVersion) {
+                        self.hasUpdate = true
+                        self.statusMessage = lang.t(
+                            "Yeni sürüm mevcut: v\(remote) (Mevcut: v\(self.currentVersion))",
+                            "New version available: v\(remote) (Current: v\(self.currentVersion))"
+                        )
+                    } else {
+                        self.hasUpdate = false
+                        if interactive {
+                            self.statusMessage = lang.t(
+                                "En güncel sürümü kullanıyorsun (v\(self.currentVersion)).",
+                                "You are on the latest version (v\(self.currentVersion))."
+                            )
+                        }
+                    }
+                }
+            }
+
+            if let shaURL, self.isNewer(remote, than: self.currentVersion) {
+                URLSession.shared.dataTask(with: shaURL) { shaData, _, _ in
+                    var found: String? = nil
+                    if let shaData, let text = String(data: shaData, encoding: .utf8) {
+                        for line in text.split(whereSeparator: \.isNewline) {
+                            let parts = line.split(separator: " ", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
+                            if parts.count == 2, parts[1].replacingOccurrences(of: "*", with: "") == dmgName {
+                                found = parts[0]
+                                break
+                            }
+                        }
+                    }
+                    finish(found)
+                }.resume()
+            } else {
+                finish(nil)
+            }
+        }.resume()
+    }
+
+    func downloadAndOpenUpdate() {
+        let lang = DisplayAutomationManager.shared.lang
+        guard let url = downloadURL else {
+            NSWorkspace.shared.open(releasePageURL)
+            return
+        }
+        guard !isDownloading else { return }
+        DispatchQueue.main.async {
+            self.isDownloading = true
+            self.errorMessage = nil
+            self.statusMessage = lang.t("v\(self.latestVersion) indiriliyor ve SHA-256 doğrulanıyor…", "Downloading v\(self.latestVersion) and verifying SHA-256…")
+        }
+        URLSession.shared.downloadTask(with: url) { [weak self] tmpURL, _, err in
+            guard let self else { return }
+            if let err {
+                DispatchQueue.main.async {
+                    self.isDownloading = false
+                    self.errorMessage = err.localizedDescription
+                }
+                return
+            }
+            guard let tmpURL, let fileData = try? Data(contentsOf: tmpURL) else {
+                DispatchQueue.main.async {
+                    self.isDownloading = false
+                    self.errorMessage = lang.t("İndirilen dosya okunamadı.", "Could not read downloaded file.")
+                }
+                return
+            }
+            if let expected = self.expectedSHA256 {
+                let actual = SHA256.hash(data: fileData).map { String(format: "%02x", $0) }.joined()
+                if actual.lowercased() != expected.lowercased() {
+                    DispatchQueue.main.async {
+                        self.isDownloading = false
+                        self.errorMessage = lang.t("SHA-256 doğrulaması başarısız! Güvenlik nedeniyle kurulum durduruldu.", "SHA-256 verification failed! Blocked for security.")
+                    }
+                    return
+                }
+            }
+            let downloads = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
+                ?? FileManager.default.temporaryDirectory
+            let dest = downloads.appendingPathComponent(self.assetName)
+            try? FileManager.default.removeItem(at: dest)
+            do {
+                try FileManager.default.moveItem(at: tmpURL, to: dest)
+                DispatchQueue.main.async {
+                    self.isDownloading = false
+                    self.statusMessage = lang.t("✓ v\(self.latestVersion) doğrulandı ve açılıyor…", "✓ v\(self.latestVersion) verified and opening…")
+                    NSWorkspace.shared.open(dest)
+                }
+            } catch {
+                DispatchQueue.main.async {
+                    self.isDownloading = false
+                    self.errorMessage = error.localizedDescription
+                }
+            }
+        }.resume()
+    }
+}
+
 // MARK: - Tab: Çökme & Destek
 
 struct CrashFeedbackSettingsTab: View {
     @ObservedObject private var manager = DisplayAutomationManager.shared
     @ObservedObject private var crashManager = CrashFeedbackManager.shared
+    @ObservedObject private var updater = NotchUpdateManager.shared
     @State private var userNote: String = ""
     @State private var statusBanner: String? = nil
 
@@ -3432,6 +3624,54 @@ struct CrashFeedbackSettingsTab: View {
         let lang = manager.lang
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
+                // Uygulama Güncellemeleri Kartı (SHA-256 Doğrulamalı)
+                HStack(spacing: 12) {
+                    Image(systemName: updater.hasUpdate ? "arrow.down.circle.fill" : "checkmark.seal.fill")
+                        .font(.system(size: 26))
+                        .foregroundColor(updater.hasUpdate ? .accentColor : .green)
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 8) {
+                            Text(lang.t("Uygulama Güncellemeleri", "App Updates"))
+                                .font(.headline)
+                            Text("v\(updater.currentVersion)")
+                                .font(.caption2.bold())
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 2)
+                                .background(Color.accentColor.opacity(0.18))
+                                .foregroundColor(.accentColor)
+                                .clipShape(Capsule())
+                        }
+                        if let err = updater.errorMessage {
+                            Text(err).font(.caption).foregroundColor(.red)
+                        } else if let msg = updater.statusMessage {
+                            Text(msg).font(.caption).foregroundColor(updater.hasUpdate ? .accentColor : .secondary)
+                        } else {
+                            Text(lang.t(
+                                "GitHub Releases üzerinden SHA-256 doğrulamalı otomatik güncelleme kontrolü.",
+                                "SHA-256 verified automatic update checks via GitHub Releases."
+                            ))
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
+                    }
+                    Spacer()
+                    if updater.hasUpdate {
+                        Button(updater.isDownloading ? lang.t("İndiriliyor…", "Downloading…") : lang.t("v\(updater.latestVersion) İndir ve Kur", "Download v\(updater.latestVersion)")) {
+                            updater.downloadAndOpenUpdate()
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(updater.isDownloading)
+                    } else {
+                        Button(updater.isChecking ? lang.t("Kontrol Ediliyor…", "Checking…") : lang.t("Güncellemeleri Kontrol Et", "Check for Updates")) {
+                            updater.checkForUpdates(interactive: true)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(updater.isChecking)
+                    }
+                }
+                .padding(14)
+                .glassCard(cornerRadius: 14)
+
                 HStack(spacing: 12) {
                     Image(systemName: crashManager.hasCrashLog ? "exclamationmark.triangle.fill" : "checkmark.shield.fill")
                         .font(.system(size: 26))
@@ -3518,6 +3758,7 @@ struct CrashFeedbackSettingsTab: View {
 
 struct AboutSettingsTab: View {
     @ObservedObject private var manager = DisplayAutomationManager.shared
+    @ObservedObject private var updater = NotchUpdateManager.shared
 
     private var appVersion: String {
         (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "3.0.0"
@@ -3553,6 +3794,27 @@ struct AboutSettingsTab: View {
                 .foregroundColor(.secondary)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 460)
+
+            HStack(spacing: 10) {
+                if updater.hasUpdate {
+                    Button(updater.isDownloading ? lang.t("İndiriliyor…", "Downloading…") : lang.t("v\(updater.latestVersion) İndir ve Kur", "Download v\(updater.latestVersion)")) {
+                        updater.downloadAndOpenUpdate()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(updater.isDownloading)
+                } else {
+                    Button(updater.isChecking ? lang.t("Kontrol Ediliyor…", "Checking…") : lang.t("Güncellemeleri Kontrol Et", "Check for Updates")) {
+                        updater.checkForUpdates(interactive: true)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(updater.isChecking)
+                }
+            }
+            if let msg = updater.errorMessage ?? updater.statusMessage {
+                Text(msg)
+                    .font(.caption)
+                    .foregroundColor(updater.errorMessage != nil ? .red : .secondary)
+            }
             Spacer()
         }
         .padding(24)

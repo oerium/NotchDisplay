@@ -4,8 +4,9 @@ set -e
 DIR="$(cd "$(dirname "$0")" && pwd)"
 APP_LOCAL="$DIR/NotchDisplay.app"
 APP_DEST="/Applications/NotchDisplay.app"
+VER="$(python3 -c "import json; print(json.load(open('$DIR/version.json'))['version'])")"
 
-echo "NotchDisplay v3.0.0 derleniyor..."
+echo "NotchDisplay v${VER} derleniyor..."
 mkdir -p "$APP_LOCAL/Contents/MacOS" "$APP_LOCAL/Contents/Resources"
 
 if [ ! -f "$DIR/assets/AppIcon.icns" ]; then
@@ -35,7 +36,7 @@ cat > "$APP_LOCAL/Contents/Info.plist" <<EOF
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>3.0.0</string>
+    <string>${VER}</string>
     <key>CFBundleVersion</key>
     <string>1</string>
     <key>LSMinimumSystemVersion</key>
