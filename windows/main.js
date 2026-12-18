@@ -773,19 +773,26 @@ function shouldSkipAutoInstallLoop(version) {
 }
 
 function buildWindowsUpdaterScript({ isPortable }) {
+  const logHelper = [
+    '$logFile = $env:OER_LOG_FILE',
+    'function Write-UpdLog($msg) { try { if ($logFile) { $ts = (Get-Date).ToString("yyyy-MM-dd HH:mm:ss"); Add-Content -LiteralPath $logFile -Value "[$ts] $msg" -Encoding UTF8 } } catch {} }'
+  ];
   if (isPortable) {
     return [
       '$ErrorActionPreference = "SilentlyContinue"',
+      ...logHelper,
       '$waitPid = [int]$env:OER_WAIT_PID',
       '$installer = $env:OER_INSTALLER',
       '$appExe = $env:OER_APP_EXE',
-      'for ($i = 0; $i -lt 50; $i++) { if (-not (Get-Process -Id $waitPid -ErrorAction SilentlyContinue)) { break }; Start-Sleep -Milliseconds 300 }',
-      'Start-Sleep -Milliseconds 600',
+      'Write-UpdLog "Portable guncelleme basladi: waitPid=$waitPid appExe=$appExe installer=$installer"',
+      'for ($i = 0; $i -lt 100; $i++) { if (-not (Get-Process -Id $waitPid -ErrorAction SilentlyContinue)) { break }; Start-Sleep -Milliseconds 300 }',
+      'Get-Process -Name "NotchDisplayHelper" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue',
+      'Start-Sleep -Milliseconds 1500',
       '$bak = "$appExe.nd-backup"',
       'Copy-Item -LiteralPath $appExe -Destination $bak -Force',
       '$ok = $false',
-      'for ($j = 0; $j -lt 20; $j++) { try { Copy-Item -LiteralPath $installer -Destination $appExe -Force -ErrorAction Stop; $ok = $true; break } catch { Start-Sleep -Milliseconds 500 } }',
-      'if (-not $ok -and (Test-Path -LiteralPath $bak)) { Copy-Item -LiteralPath $bak -Destination $appExe -Force }',
+      'for ($j = 0; $j -lt 25; $j++) { try { Copy-Item -LiteralPath $installer -Destination $appExe -Force -ErrorAction Stop; $ok = $true; break } catch { Start-Sleep -Milliseconds 500 } }',
+      'if (-not $ok) { Write-UpdLog "Portable kopyalama basarisiz; yedek geri yukleniyor"; if (Test-Path -LiteralPath $bak) { Copy-Item -LiteralPath $bak -Destination $appExe -Force } } else { Write-UpdLog "Portable guncelleme basarili" }',
       'Remove-Item -LiteralPath $bak -Force -ErrorAction SilentlyContinue',
       'if ($env:OER_RELAUNCH -eq "1" -and (Test-Path -LiteralPath $appExe)) { Start-Process -FilePath $appExe -ArgumentList "--background" }',
       'Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue'
@@ -793,26 +800,35 @@ function buildWindowsUpdaterScript({ isPortable }) {
   }
   return [
     '$ErrorActionPreference = "SilentlyContinue"',
+    ...logHelper,
     '$waitPid = [int]$env:OER_WAIT_PID',
     '$procName = $env:OER_PROC_NAME',
     '$installer = $env:OER_INSTALLER',
     '$appExe = $env:OER_APP_EXE',
     '$installDir = $env:OER_INSTALL_DIR',
-    'for ($i = 0; $i -lt 50; $i++) { if (-not (Get-Process -Id $waitPid -ErrorAction SilentlyContinue)) { break }; Start-Sleep -Milliseconds 300 }',
-    'Get-Process -Name $procName -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($installDir, [System.StringComparison]::OrdinalIgnoreCase) } | Stop-Process -Force -ErrorAction SilentlyContinue',
-    'Start-Sleep -Milliseconds 600',
-    '$nsArgLine = "--updated /S /D=" + $installDir',
-    'if ($env:OER_RELAUNCH -eq "1") { $nsArgLine = "--updated --force-run /S /D=" + $installDir }',
-    '$needsAdmin = $false',
-    'try { $probe = Join-Path $installDir ".oer-write-test"; [IO.File]::WriteAllText($probe, "ok"); Remove-Item -LiteralPath $probe -Force -ErrorAction SilentlyContinue } catch { $needsAdmin = $true }',
-    'if ($needsAdmin) {',
-    '  Start-Process -FilePath $installer -ArgumentList $nsArgLine -Verb RunAs -Wait',
-    '} else {',
-    '  $p = Start-Process -FilePath $installer -ArgumentList $nsArgLine -Wait -PassThru',
-    '  if ($null -eq $p -or $p.ExitCode -ne 0) { Start-Process -FilePath $installer -ArgumentList $nsArgLine -Verb RunAs -Wait }',
+    'Write-UpdLog "NSIS guncelleme basladi: waitPid=$waitPid installDir=$installDir installer=$installer"',
+    'for ($i = 0; $i -lt 100; $i++) { if (-not (Get-Process -Id $waitPid -ErrorAction SilentlyContinue)) { break }; Start-Sleep -Milliseconds 300 }',
+    'Get-Process -Name "NotchDisplayHelper" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue',
+    'Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($installDir, [System.StringComparison]::OrdinalIgnoreCase) } | Stop-Process -Force -ErrorAction SilentlyContinue',
+    'Start-Sleep -Milliseconds 1500',
+    '$p = Start-Process -FilePath $installer -ArgumentList "/S" -Wait -PassThru',
+    '$code = if ($null -ne $p) { $p.ExitCode } else { -1 }',
+    'Write-UpdLog "NSIS sessiz kurulum bitti: exitCode=$code"',
+    'if ($code -ne 0) {',
+    '  Write-UpdLog "Yonetici yetkisi ile yeniden deneniyor"',
+    '  $p2 = Start-Process -FilePath $installer -ArgumentList "/S" -Verb RunAs -Wait -PassThru',
+    '  $code2 = if ($null -ne $p2) { $p2.ExitCode } else { -1 }',
+    '  Write-UpdLog "NSIS RunAs bitti: exitCode=$code2"',
     '}',
     'Start-Sleep -Milliseconds 1200',
-    'if ($env:OER_RELAUNCH -eq "1" -and -not (Get-Process -Name $procName -ErrorAction SilentlyContinue)) { if (Test-Path -LiteralPath $appExe) { Start-Process -FilePath $appExe -ArgumentList "--background" } }',
+    '$candidates = @(',
+    '  (Join-Path $env:LOCALAPPDATA "Programs\\notchdisplay\\NotchDisplay.exe"),',
+    '  (Join-Path $env:LOCALAPPDATA "Programs\\NotchDisplay\\NotchDisplay.exe"),',
+    '  $appExe',
+    ') | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Sort-Object { (Get-Item -LiteralPath $_).LastWriteTimeUtc } -Descending',
+    '$targetExe = if ($candidates -and $candidates.Count -gt 0) { $candidates[0] } else { $appExe }',
+    'Write-UpdLog "Hedef exe: $targetExe (relaunch=$env:OER_RELAUNCH)"',
+    'if ($env:OER_RELAUNCH -eq "1" -and (Test-Path -LiteralPath $targetExe)) { Start-Process -FilePath $targetExe -ArgumentList "--background" }',
     'Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue'
   ].join('\r\n');
 }
@@ -847,7 +863,8 @@ async function applyWindowsUpdateAndExit(installerPath, { relaunch = true, exit 
         OER_INSTALLER: installerPath,
         OER_APP_EXE: exePath,
         OER_INSTALL_DIR: installDir,
-        OER_RELAUNCH: relaunch ? '1' : '0'
+        OER_RELAUNCH: relaunch ? '1' : '0',
+        OER_LOG_FILE: path.join(app.getPath('userData'), 'updates', 'updater.log')
       }
     });
     child.unref();

@@ -1,6 +1,6 @@
 {
   "name": "notchdisplay",
-  "version": "3.4.0",
+  "version": "3.4.1",
   "description": "NotchDisplay — Eye-comfort white dimming, clarity curve, hardware DDC/CI brightness & contrast control for Windows",
   "main": "main.js",
   "author": "Okan Erdağı (oerium)",
@@ -57,8 +57,9 @@
       ]
     },
     "nsis": {
-      "oneClick": false,
-      "allowToChangeInstallationDirectory": true,
+      "oneClick": true,
+      "perMachine": false,
+      "runAfterFinish": false,
       "artifactName": "NotchDisplay-Setup-v${version}.${ext}"
     },
     "portable": {
