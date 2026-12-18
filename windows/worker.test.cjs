@@ -24,7 +24,7 @@ async function exercise(mode) {
       ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script], {
         stdio: 'inherit',
         env: { ...process.env, OER_APP_EXE: exe, OER_INSTALLER: pkg, OER_PORTABLE:setup ? '0' : '1',
-          OER_FOLDERS:'notchdisplay', OER_BINARY:'NotchDisplay.exe',
+          OER_FOLDERS:'notchdisplay|NotchDisplay', OER_BINARY:'NotchDisplay.exe',
           OER_WAIT_PID:String(parent.pid), OER_RELAUNCH:'0', OER_VERSION:setup ? process.argv[3] : '1.2.3',
           OER_LOG_FILE:path.join(root,'updater.log'),
           OER_SHA:crypto.createHash('sha256').update(fs.readFileSync(pkg)).digest('hex') }
