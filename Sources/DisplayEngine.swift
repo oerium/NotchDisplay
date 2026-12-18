@@ -490,14 +490,16 @@ final class DisplayEngine {
         // MPDisplayMgr anlık görüntüsünü tek seferde al (WindowServer IPC yükünü en aza indir)
         let mpMap = MonitorPanelBridge.shared.snapshotMPDisplays()
 
-        let screensByID: [CGDirectDisplayID: NSScreen] = Dictionary(
-            uniqueKeysWithValues: NSScreen.screens.compactMap { screen in
-                guard let num = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber else {
-                    return nil
-                }
-                return (num.uint32Value, screen)
+        // H11: NSScreen (AppKit) yalnızca ana iş parçacığında okunur; arka plandan çağrılırsa ana akıştan anlık görüntü alınır
+        let readScreens: () -> [CGDirectDisplayID: (name: String, scale: CGFloat)] = {
+            var map: [CGDirectDisplayID: (name: String, scale: CGFloat)] = [:]
+            for screen in NSScreen.screens {
+                guard let num = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber else { continue }
+                map[num.uint32Value] = (screen.localizedName, screen.backingScaleFactor)
             }
-        )
+            return map
+        }
+        let screensByID = Thread.isMainThread ? readScreens() : DispatchQueue.main.sync(execute: readScreens)
 
         return ids.compactMap { id in
             let isBuiltIn = CGDisplayIsBuiltin(id) != 0
@@ -518,7 +520,7 @@ final class DisplayEngine {
             }
 
             let mpObj = mpMap[id]
-            let screenName = screensByID[id]?.localizedName
+            let screenName = screensByID[id]?.name
                 ?? MonitorPanelBridge.shared.displayName(mpDisplay: mpObj)
                 ?? (isBuiltIn ? "MacBook Dahili Ekran" : "Harici Monitör (\(vendor):\(model))")
 
@@ -529,7 +531,7 @@ final class DisplayEngine {
             let pixelH = cgMode?.pixelHeight ?? logicalH
             let hz = Int((cgMode?.refreshRate ?? 0).rounded())
             let isHiDPI = (logicalW > 0 && pixelW >= logicalW * 2)
-                || ((screensByID[id]?.backingScaleFactor ?? 1.0) >= 2.0)
+                || ((screensByID[id]?.scale ?? 1.0) >= 2.0)
 
             let hasRef = MonitorPanelBridge.shared.supportsReferenceModes(mpDisplay: mpObj)
             let refModes = hasRef ? MonitorPanelBridge.shared.availableReferenceModes(mpDisplay: mpObj) : []

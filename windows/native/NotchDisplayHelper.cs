@@ -607,6 +607,8 @@ namespace NotchDisplayHelper
                         {
                             Guid ctx = Guid.Empty;
                             ok = (ep.SetMasterVolumeLevelScalar((float)(pct / 100.0), ref ctx) == 0);
+                            // M6: Ses açıldığında sessiz kipten de çıkılır (kaydırıcı hareket edip ses gelmeme sorunu)
+                            if (ok && pct > 0) { Guid ctx2 = Guid.Empty; ep.SetMute(false, ref ctx2); }
                         }
                     }
                     catch { }

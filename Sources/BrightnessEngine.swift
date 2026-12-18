@@ -257,8 +257,26 @@ final class BrightnessEngine {
     private var ddcSupportedCache: [CGDirectDisplayID: Bool] = [:]
     private var ddcMaxBrightness: [CGDirectDisplayID: Int] = [:]
     private var ddcMaxContrast: [CGDirectDisplayID: Int] = [:]
+    /// H5: DDC "desteklenmiyor" sonucu kalıcı değildir; 60 sn sonra veya uyanma / monitör tak-çıkar sonrası yeniden denenir
+    private var ddcFailedAt: [CGDirectDisplayID: Date] = [:]
 
-    private init() {}
+    private init() {
+        let wake = NSWorkspace.shared.notificationCenter
+        wake.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: nil) { [weak self] _ in
+            self?.invalidateDDCCache()
+        }
+        NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: nil) { [weak self] _ in
+            self?.invalidateDDCCache()
+        }
+    }
+
+    func invalidateDDCCache() {
+        stateLock.lock()
+        ddcSupportedCache.removeAll()
+        ddcFailedAt.removeAll()
+        stateLock.unlock()
+        DDCController.shared.refreshServices()
+    }
 
     func refreshDisplays() {
         DDCController.shared.refreshServices()
@@ -281,7 +299,11 @@ final class BrightnessEngine {
         guard useDDC else { return .softwareGamma }
 
         stateLock.lock()
-        let cached = ddcSupportedCache[display.id]
+        var cached = ddcSupportedCache[display.id]
+        if cached == false, let failed = ddcFailedAt[display.id], Date().timeIntervalSince(failed) > 60 {
+            ddcSupportedCache[display.id] = nil
+            cached = nil
+        }
         stateLock.unlock()
         if let cached = cached {
             return cached ? .ddcHardware : .softwareGamma
@@ -298,6 +320,7 @@ final class BrightnessEngine {
 
         stateLock.lock()
         ddcSupportedCache[display.id] = false
+        ddcFailedAt[display.id] = Date()
         stateLock.unlock()
         return .softwareGamma
     }

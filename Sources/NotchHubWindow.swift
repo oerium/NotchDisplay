@@ -112,7 +112,9 @@ enum NotchCalendarScope: String, CaseIterable, Identifiable {
 final class MediaControllerBridge {
     static let shared = MediaControllerBridge()
 
-    private typealias GetInfoFn = @convention(c) (DispatchQueue, @escaping ([String: Any]) -> Void) -> Void
+    // C1: MRMediaRemoteGetNowPlayingInfo bir Objective-C bloğu bekler; Swift closure değil (ABI uyumu, EXC_BAD_ACCESS yok)
+    private typealias NowPlayingBlock = @convention(block) (CFDictionary?) -> Void
+    private typealias GetInfoFn = @convention(c) (DispatchQueue, NowPlayingBlock) -> Void
     private typealias SendCmdFn = @convention(c) (UInt32, AnyObject?) -> Bool
 
     private var getInfoFn: GetInfoFn?
@@ -149,7 +151,22 @@ final class MediaControllerBridge {
 
     func fetchNowPlaying(completion: @escaping (NowPlayingInfo) -> Void) {
         if let getInfo = getInfoFn {
-            getInfo(mediaQueue) { dict in
+            // Callback gelmezse (macOS 15.4+ kısıtı) 1,5 sn sonra yedek akış devreye girer; tek sefer çalışır
+            let lock = NSLock()
+            var done = false
+            let claim: () -> Bool = {
+                lock.lock(); defer { lock.unlock() }
+                if done { return false }
+                done = true
+                return true
+            }
+            mediaQueue.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+                guard claim() else { return }
+                self?.fetchUniversalFallback(completion: completion)
+            }
+            let block: NowPlayingBlock = { cfDict in
+                guard claim() else { return }
+                let dict = (cfDict as NSDictionary?) as? [String: Any] ?? [:]
                 let title = (dict["kMRMediaRemoteNowPlayingInfoTitle"] as? String) ?? ""
                 let artist = (dict["kMRMediaRemoteNowPlayingInfoArtist"] as? String) ?? ""
                 let album = (dict["kMRMediaRemoteNowPlayingInfoAlbum"] as? String) ?? ""
@@ -174,6 +191,7 @@ final class MediaControllerBridge {
                 }
                 self.fetchUniversalFallback(completion: completion)
             }
+            getInfo(mediaQueue, block)
         } else {
             mediaQueue.async {
                 self.fetchUniversalFallback(completion: completion)
@@ -456,19 +474,35 @@ final class MediaControllerBridge {
         return runStatus == noErr && isRunning != 0
     }
 
+    /// H4: NSAppleScript yalnızca ana iş parçacığında çalıştırılır; donmuş bir uygulama ana akışı en fazla 2 sn tutabilir.
+    private func onMainSync<T>(_ work: () -> T) -> T {
+        if Thread.isMainThread { return work() }
+        return DispatchQueue.main.sync(execute: work)
+    }
+
+    private func guarded(_ source: String) -> String {
+        "with timeout of 2 seconds\n\(source)\nend timeout"
+    }
+
     private func runAppleScript(_ source: String) -> String? {
-        guard let appleScript = NSAppleScript(source: source) else { return nil }
-        var err: NSDictionary?
-        let out = appleScript.executeAndReturnError(&err)
-        guard err == nil else { return nil }
-        return out.stringValue
+        let src = guarded(source)
+        return onMainSync {
+            guard let appleScript = NSAppleScript(source: src) else { return nil }
+            var err: NSDictionary?
+            let out = appleScript.executeAndReturnError(&err)
+            guard err == nil else { return nil }
+            return out.stringValue
+        }
     }
 
     private func executeAppleScript(_ source: String) -> Bool {
-        guard let appleScript = NSAppleScript(source: source) else { return false }
-        var err: NSDictionary?
-        _ = appleScript.executeAndReturnError(&err)
-        return err == nil
+        let src = guarded(source)
+        return onMainSync {
+            guard let appleScript = NSAppleScript(source: src) else { return false }
+            var err: NSDictionary?
+            _ = appleScript.executeAndReturnError(&err)
+            return err == nil
+        }
     }
 
     private var lastMediaCommandAt: Date = .distantPast
@@ -835,7 +869,8 @@ final class NotchHubState: ObservableObject {
     private func tick() {
         tickCount += 1
         refreshClockAndBattery()
-        if tickCount % 3 == 0 {
+        // H4: Çentik kapalıyken medya taraması (AppleScript / tarayıcı sekmeleri) hiç yapılmaz
+        if tickCount % 3 == 0 && DisplayAutomationManager.shared.config.menuPrefs.notchHubEnabled {
             refreshMedia()
         }
         if tickCount % 60 == 0 && calendarAuthorized {
@@ -1162,11 +1197,17 @@ final class NotchHubState: ObservableObject {
         }
     }
 
-    private func refreshClockAndBattery() {
+    // L2: Saat biçimleyici her saniye yeniden oluşturulmaz
+    private static let clockFormatter: DateFormatter = {
         let df = DateFormatter()
         df.locale = Locale(identifier: "tr_TR")
         df.dateFormat = "HH:mm"
-        clockText = df.string(from: Date())
+        return df
+    }()
+
+    private func refreshClockAndBattery() {
+        let nextClock = Self.clockFormatter.string(from: Date())
+        if nextClock != clockText { clockText = nextClock }
 
         if let blob = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
            let list = IOPSCopyPowerSourcesList(blob)?.takeRetainedValue() as? [CFTypeRef],
@@ -2864,6 +2905,10 @@ struct NotchHubView: View {
                         in: 0.0...1.0
                     )
                     .tint(.cyan)
+                    // M3: Gama koruması aktifken kaydırıcı etkin görünüp geri atmaz; kilitli gösterilir
+                    .disabled(manager.isSoftwareGammaBlocked(for: disp))
+                    .opacity(manager.isSoftwareGammaBlocked(for: disp) ? 0.45 : 1.0)
+                    .help(manager.isSoftwareGammaBlocked(for: disp) ? lang.t("Gama koruması aktif: parlaklık bu ekranda kilitli", "Gamma protection is on: brightness is locked on this display") : "")
                     Text("\(Int(((manager.brightnessValues[disp.id] ?? 0.75) * 100).rounded()))%")
                         .font(.system(size: 11, weight: .medium).monospacedDigit())
                         .foregroundColor(.white.opacity(0.8))
@@ -3234,10 +3279,21 @@ final class NotchHubController {
         }
     }
 
+    private var dragPasteboardBaseline: Int = NSPasteboard(name: .drag).changeCount
+
     private func startDragMonitor() {
         guard dragMonitor == nil else { return }
-        dragMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDragged]) { [weak self] _ in
-            guard let self = self, let screen = self.currentTargetScreen() else { return }
+        dragMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .leftMouseDragged]) { [weak self] event in
+            guard let self = self else { return }
+            if event.type == .leftMouseDown {
+                self.dragPasteboardBaseline = NSPasteboard(name: .drag).changeCount
+                return
+            }
+            guard let screen = self.currentTargetScreen() else { return }
+            // M5: Yalnızca gerçekten DOSYA sürükleniyorsa raf açılır (pencere başlığı sürüklemek açmaz)
+            let pb = NSPasteboard(name: .drag)
+            guard pb.changeCount != self.dragPasteboardBaseline,
+                  pb.types?.contains(.fileURL) == true else { return }
             let loc = NSEvent.mouseLocation
             let nearTop = loc.y >= screen.frame.maxY - 28
             let nearCenter = abs(loc.x - (screen.frame.midX + self.state.customXOffset)) <= 200

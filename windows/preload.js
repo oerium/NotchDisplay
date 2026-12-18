@@ -1,9 +1,11 @@
 'use strict';
 
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 contextBridge.exposeInMainWorld('notchDisplay', {
   getAppInfo: () => ipcRenderer.invoke('get-app-info'),
+  // C4: Electron 32+ File.path kaldırıldı; sürüklenen dosyanın gerçek yolu webUtils ile alınır
+  getPathForFile: (file) => { try { return webUtils.getPathForFile(file) || ''; } catch { return ''; } },
   getDisplays: () => ipcRenderer.invoke('get-displays'),
   getConfig: () => ipcRenderer.invoke('get-config'),
   saveConfig: (cfg) => ipcRenderer.invoke('save-config', cfg),
@@ -36,6 +38,10 @@ contextBridge.exposeInMainWorld('notchDisplay', {
   calendarAdd: (entry) => ipcRenderer.invoke('calendar-add', entry),
   calendarRemove: (id) => ipcRenderer.invoke('calendar-remove', id),
   testEyeRest: () => ipcRenderer.invoke('test-eye-rest'),
+  pomodoroGet: () => ipcRenderer.invoke('pomodoro-get'),
+  pomodoroToggle: () => ipcRenderer.invoke('pomodoro-toggle'),
+  pomodoroReset: () => ipcRenderer.invoke('pomodoro-reset'),
+  onPomodoroState: (cb) => ipcRenderer.on('pomodoro-state', (_e, payload) => cb(payload)),
   checkUpdates: () => ipcRenderer.invoke('check-updates'),
   getUpdateState: () => ipcRenderer.invoke('get-update-state'),
   installReadyUpdate: () => ipcRenderer.invoke('install-ready-update'),

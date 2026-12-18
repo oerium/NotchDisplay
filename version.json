@@ -1,7 +1,10 @@
 {
-  "version": "3.3.5",
+  "version": "3.4.0",
   "name": "NotchDisplay",
   "displayNameTR": "NotchDisplay",
   "repo": "oerium/NotchDisplay",
-  "platforms": ["macos", "windows"]
+  "platforms": [
+    "macos",
+    "windows"
+  ]
 }

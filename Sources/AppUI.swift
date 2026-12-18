@@ -85,7 +85,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         manager.syncDockIconVisibility()
         manager.applyAppearanceMode()
         setupMainMenu()
-        MediaKeyEngine.shared.start()
+        MediaKeyEngine.shared.startWithFirstRunPrompt()
+        // C2: Otomatik güncelleyici her açılışta arka planda başlar (Ayarlar açılmasa da)
+        NotchUpdateManager.shared.start()
 
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.autosaveName = "com.notchdisplay.statusitem"
@@ -154,6 +156,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        NotchUpdateManager.shared.applyStagedOnQuit()
         removeGlobalClickMonitor()
         manager.flushConfigNow()
         MediaKeyEngine.shared.stop()
@@ -3439,17 +3442,30 @@ final class NotchUpdateManager: ObservableObject {
     @Published var errorMessage: String? = nil
 
     private var timer: Timer?
+    private var idleTimer: Timer?
+    private var started = false
+    private(set) var isApplying = false
+    /// İndirilmiş, SHA-256 + Zip-Slip + kimlik + imza denetiminden geçmiş, kurulmayı bekleyen sürüm
+    private var staged: (app: URL, stageDir: URL, version: String)?
 
     var currentVersion: String {
         (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "3.0.0"
     }
 
-    private init() {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
+    private init() {}
+
+    /// C2: AppDelegate.applicationDidFinishLaunching içinden çağrılır; Ayarlar açılmasa da arka planda çalışır.
+    func start() {
+        guard !started else { return }
+        started = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 20) { [weak self] in
             self?.checkForUpdates(interactive: false)
         }
-        timer = Timer.scheduledTimer(withTimeInterval: 4 * 3600, repeats: true) { [weak self] _ in
+        timer = Timer.scheduledTimer(withTimeInterval: 3 * 3600, repeats: true) { [weak self] _ in
             self?.checkForUpdates(interactive: false)
+        }
+        idleTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
+            self?.applyIfUserIdle()
         }
     }
 
@@ -3464,194 +3480,252 @@ final class NotchUpdateManager: ObservableObject {
         return false
     }
 
+    private func ui(_ block: @escaping () -> Void) { DispatchQueue.main.async(execute: block) }
+
     func checkForUpdates(interactive: Bool) {
-        guard !isChecking, let latestURL = URL(string: "https://github.com/\(repo)/releases/latest") else { return }
-        DispatchQueue.main.async {
-            self.isChecking = true
-            self.errorMessage = nil
-            if interactive {
-                self.statusMessage = DisplayAutomationManager.shared.lang.t("Güncellemeler kontrol ediliyor…", "Checking for updates…")
-            }
+        let lang = DisplayAutomationManager.shared.lang
+        if staged != nil {
+            if interactive { applyStaged(relaunch: true) }
+            return
         }
-        // Use github.com/releases/latest redirect (zero api.github.com 60 req/hr rate limit!)
-        var req = URLRequest(url: latestURL, timeoutInterval: 15)
+        guard !isChecking, !isDownloading, let latestURL = URL(string: "https://github.com/\(repo)/releases/latest") else { return }
+        isChecking = true
+        errorMessage = nil
+        if interactive { statusMessage = lang.t("Güncellemeler kontrol ediliyor…", "Checking for updates…") }
+
+        var req = URLRequest(url: latestURL, timeoutInterval: 20)
         req.httpMethod = "HEAD"
         req.setValue("NotchDisplay/\(currentVersion)", forHTTPHeaderField: "User-Agent")
         req.cachePolicy = .reloadIgnoringLocalCacheData
 
         URLSession.shared.dataTask(with: req) { [weak self] _, resp, err in
             guard let self else { return }
-            let lang = DisplayAutomationManager.shared.lang
-            if let err {
-                DispatchQueue.main.async {
-                    self.isChecking = false
-                    if interactive { self.errorMessage = err.localizedDescription }
-                }
-                return
-            }
-            guard let finalURL = resp?.url,
-                  finalURL.path.contains("/releases/tag/"),
+            guard err == nil, let finalURL = resp?.url, finalURL.path.contains("/releases/tag/"),
                   let rawTag = finalURL.path.components(separatedBy: "/releases/tag/").last?.trimmingCharacters(in: CharacterSet(charactersIn: "/ ")),
                   !rawTag.isEmpty else {
-                DispatchQueue.main.async {
+                self.ui {
                     self.isChecking = false
                     if interactive { self.errorMessage = lang.t("Sürüm bilgisi alınamadı.", "Could not read release info.") }
                 }
                 return
             }
-
             let remote = rawTag.trimmingCharacters(in: CharacterSet(charactersIn: "vV "))
-            let finish: (String?, String?) -> Void = { zipFile, expectedHash in
-                let name = (zipFile ?? "NotchDisplay-v\(remote)-macOS.zip").replacingOccurrences(of: " ", with: ".")
-                let encoded = name.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? name
-                let zipURL = URL(string: "https://github.com/\(self.repo)/releases/download/\(rawTag)/\(encoded)")
-                DispatchQueue.main.async {
+            guard self.isNewer(remote, than: self.currentVersion) else {
+                self.ui {
                     self.isChecking = false
-                    self.latestVersion = remote
-                    self.releasePageURL = finalURL
-                    self.downloadURL = zipURL
-                    self.assetName = name
-                    self.expectedSHA256 = expectedHash
-                    if self.isNewer(remote, than: self.currentVersion) {
-                        self.hasUpdate = true
-                        self.statusMessage = lang.t(
-                            "Yeni sürüm mevcut: v\(remote) — otomatik kuruluyor…",
-                            "New version available: v\(remote) — auto-installing…"
-                        )
-                        // 0-click silent in-place update & relaunch automatically
-                        self.downloadAndOpenUpdate()
-                    } else {
-                        self.hasUpdate = false
-                        if interactive {
-                            self.statusMessage = lang.t(
-                                "En güncel sürümü kullanıyorsun (v\(self.currentVersion)).",
-                                "You are on the latest version (v\(self.currentVersion))."
-                            )
-                        }
+                    self.hasUpdate = false
+                    if interactive {
+                        self.statusMessage = lang.t("En güncel sürümü kullanıyorsun (v\(self.currentVersion)).", "You are on the latest version (v\(self.currentVersion)).")
                     }
                 }
+                return
             }
-
-            if self.isNewer(remote, than: self.currentVersion),
-               let shaURL = URL(string: "https://github.com/\(self.repo)/releases/download/\(rawTag)/SHA256SUMS.txt") {
-                URLSession.shared.dataTask(with: shaURL) { shaData, _, _ in
-                    var foundName: String? = nil
-                    var foundHash: String? = nil
-                    if let shaData, let text = String(data: shaData, encoding: .utf8) {
-                        for line in text.split(whereSeparator: \.isNewline) {
-                            let parts = line.split(separator: " ", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
-                            if parts.count == 2 {
-                                let fname = parts[1].replacingOccurrences(of: "*", with: "")
-                                if fname.lowercased().hasSuffix(".zip") {
-                                    foundHash = parts[0]
-                                    foundName = fname
-                                    break
-                                }
-                            }
-                        }
-                    }
-                    finish(foundName, foundHash)
-                }.resume()
-            } else {
-                finish(nil, nil)
+            self.ui {
+                self.latestVersion = remote
+                self.releasePageURL = finalURL
+                self.hasUpdate = true
             }
+            self.fetchSumsAndDownload(tag: rawTag, version: remote, interactive: interactive)
         }.resume()
     }
 
-    func downloadAndOpenUpdate() {
+    /// C3: SHA256SUMS.txt ZORUNLU; yoksa veya tek bir macOS .zip satırı yoksa hiçbir şey kurulmaz.
+    private func fetchSumsAndDownload(tag: String, version: String, interactive: Bool) {
         let lang = DisplayAutomationManager.shared.lang
-        guard let url = downloadURL else {
-            NSWorkspace.shared.open(releasePageURL)
+        let base = "https://github.com/\(repo)/releases/download/\(tag)/"
+        guard let shaURL = URL(string: base + "SHA256SUMS.txt") else { return }
+        URLSession.shared.dataTask(with: URLRequest(url: shaURL, timeoutInterval: 30)) { [weak self] data, resp, _ in
+            guard let self else { return }
+            var picked: (sha: String, name: String)? = nil
+            if let http = resp as? HTTPURLResponse, http.statusCode == 200, let data, let text = String(data: data, encoding: .utf8) {
+                var found: [(String, String)] = []
+                for line in text.split(whereSeparator: \.isNewline) {
+                    let t = line.trimmingCharacters(in: .whitespaces)
+                    guard let sp = t.firstIndex(of: " ") else { continue }
+                    let sha = String(t[..<sp]).lowercased()
+                    var name = String(t[sp...]).trimmingCharacters(in: .whitespaces)
+                    if name.hasPrefix("*") { name.removeFirst() }
+                    if sha.count == 64, sha.allSatisfy({ $0.isHexDigit }), name.lowercased().hasSuffix(".zip"), name.lowercased().contains("macos") {
+                        found.append((sha, name))
+                    }
+                }
+                if found.count == 1 { picked = (found[0].0, found[0].1) }
+            }
+            guard let picked else {
+                self.ui {
+                    self.isChecking = false
+                    self.errorMessage = lang.t("Güncelleme doğrulanamadı (SHA-256 listesi yok); güvenlik nedeniyle kurulmadı.", "Update could not be verified (no SHA-256 list); not installed for safety.")
+                }
+                return
+            }
+            let ghName = picked.name.replacingOccurrences(of: " ", with: ".")
+            guard let encoded = ghName.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
+                  let zipURL = URL(string: base + encoded) else { return }
+            self.ui {
+                self.isChecking = false
+                self.isDownloading = true
+                self.downloadURL = zipURL
+                self.assetName = ghName
+                self.expectedSHA256 = picked.sha
+                self.statusMessage = lang.t("v\(version) arka planda indiriliyor ve doğrulanıyor…", "Downloading and verifying v\(version) in the background…")
+            }
+            URLSession.shared.downloadTask(with: zipURL) { tmp, resp, err in
+                guard err == nil, let tmp, let http = resp as? HTTPURLResponse, http.statusCode == 200 else {
+                    self.ui {
+                        self.isDownloading = false
+                        self.errorMessage = lang.t("Güncelleme indirilemedi; daha sonra yeniden denenecek.", "Update download failed; will retry later.")
+                    }
+                    return
+                }
+                do {
+                    let result = try self.verifyAndExtract(zip: tmp, expectedSHA256: picked.sha, version: version)
+                    self.ui {
+                        self.staged = result
+                        self.isDownloading = false
+                        self.statusMessage = lang.t(
+                            "✓ v\(version) hazır — bilgisayar boştayken veya uygulama kapanırken otomatik kurulacak.",
+                            "✓ v\(version) is ready — it will install automatically when the Mac is idle or the app quits."
+                        )
+                        if interactive { self.applyStaged(relaunch: true) }
+                    }
+                } catch {
+                    CrashFeedbackManager.shared.recordError("Güncelleme doğrulaması", details: error.localizedDescription)
+                    self.ui {
+                        self.isDownloading = false
+                        self.errorMessage = lang.t("Güncelleme doğrulamadan geçemedi ve kurulmadı: ", "Update failed verification and was not installed: ") + error.localizedDescription
+                    }
+                }
+            }.resume()
+        }.resume()
+    }
+
+    private struct UpdateError: LocalizedError {
+        let errorDescription: String?
+        init(_ m: String) { errorDescription = m }
+    }
+
+    private func run(_ path: String, _ args: [String]) -> (status: Int32, out: String) {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: path)
+        p.arguments = args
+        let pipe = Pipe()
+        p.standardOutput = pipe
+        p.standardError = FileHandle.nullDevice
+        do { try p.run() } catch { return (-1, "") }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        p.waitUntilExit()
+        return (p.terminationStatus, String(data: data, encoding: .utf8) ?? "")
+    }
+
+    private func verifyAndExtract(zip tmp: URL, expectedSHA256: String, version: String) throws -> (app: URL, stageDir: URL, version: String) {
+        let fm = FileManager.default
+        let bundleURL = Bundle.main.bundleURL
+        // H1: hedefle aynı diskte geçici klasör (taşıma atomik, EXDEV yok)
+        let stageDir = try fm.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: bundleURL, create: true)
+            .appendingPathComponent("notch-update-\(UUID().uuidString)", isDirectory: true)
+        try fm.createDirectory(at: stageDir, withIntermediateDirectories: true)
+        let zipURL = stageDir.appendingPathComponent("update.zip")
+        try fm.moveItem(at: tmp, to: zipURL)
+        func fail(_ m: String) -> Error { try? fm.removeItem(at: stageDir); return UpdateError(m) }
+
+        // Akış halinde SHA-256 (büyük dosyada bellek şişmez)
+        let h = try FileHandle(forReadingFrom: zipURL)
+        var hasher = SHA256()
+        while true {
+            let chunk = h.readData(ofLength: 4 * 1024 * 1024)
+            if chunk.isEmpty { break }
+            hasher.update(data: chunk)
+        }
+        try? h.close()
+        let actual = hasher.finalize().map { String(format: "%02x", $0) }.joined()
+        guard actual == expectedSHA256.lowercased() else { throw fail("SHA-256") }
+
+        // Zip-Slip: girdiler tek bir .app altında ve göreli olmalı
+        let list = run("/usr/bin/zipinfo", ["-1", zipURL.path])
+        guard list.status == 0 else { throw fail("zipinfo") }
+        let entries = list.out.split(whereSeparator: \.isNewline).map(String.init).filter { !$0.hasPrefix("__MACOSX/") }
+        guard let top = entries.first?.split(separator: "/").first.map(String.init), top.hasSuffix(".app") else { throw fail(".app") }
+        for e in entries where e.hasPrefix("/") || e.split(separator: "/").contains("..") || !(e == top || e.hasPrefix(top + "/")) {
+            throw fail("Zip-Slip: \(e)")
+        }
+        let x = stageDir.appendingPathComponent("x", isDirectory: true)
+        try fm.createDirectory(at: x, withIntermediateDirectories: true)
+        guard run("/usr/bin/ditto", ["-x", "-k", zipURL.path, x.path]).status == 0 else { throw fail("ditto") }
+        let newApp = x.appendingPathComponent(top)
+        guard let nb = Bundle(url: newApp), nb.bundleIdentifier == Bundle.main.bundleIdentifier else { throw fail("Bundle ID") }
+        let nv = nb.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
+        guard nv == version, isNewer(nv, than: currentVersion) else { throw fail("version \(nv)") }
+        guard run("/usr/bin/codesign", ["--verify", "--deep", "--strict", newApp.path]).status == 0 else { throw fail("codesign") }
+        try? fm.removeItem(at: zipURL)
+        return (newApp, stageDir, version)
+    }
+
+    /// Kullanıcı 2 dakikadır klavye/fare kullanmıyorsa hazır güncelleme sessizce kurulur ve uygulama yeniden açılır.
+    private func applyIfUserIdle() {
+        guard staged != nil, !isApplying else { return }
+        let idle = min(
+            CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .mouseMoved),
+            CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown)
+        )
+        if idle >= 120 { applyStaged(relaunch: true) }
+    }
+
+    /// Uygulama kapanırken hazır güncelleme varsa yeniden açmadan kurulur.
+    func applyStagedOnQuit() {
+        guard staged != nil, !isApplying else { return }
+        applyStaged(relaunch: false, terminate: false)
+    }
+
+    /// Eski sürüm .bak olarak tutulur; yeni sürüm yerleşmezse geri alınır (H1).
+    func applyStaged(relaunch: Bool, terminate: Bool = true) {
+        let lang = DisplayAutomationManager.shared.lang
+        guard let staged, !isApplying else { return }
+        let target = Bundle.main.bundleURL
+        guard FileManager.default.isWritableFile(atPath: target.deletingLastPathComponent().path),
+              !target.path.hasPrefix("/Volumes/"), !target.path.contains("/AppTranslocation/") else {
+            errorMessage = lang.t("Uygulama yazılabilir bir klasörde değil (DMG veya İndirilenler). Lütfen Uygulamalar klasörüne taşıyın.",
+                                  "The app is not in a writable folder (DMG/Downloads). Please move it to Applications.")
             return
         }
-        guard !isDownloading else { return }
-        DispatchQueue.main.async {
-            self.isDownloading = true
-            self.errorMessage = nil
-            self.statusMessage = lang.t("v\(self.latestVersion) indiriliyor ve SHA-256 doğrulanıyor…", "Downloading v\(self.latestVersion) and verifying SHA-256…")
+        isApplying = true
+        let script = """
+        #!/bin/sh
+        PID="$1"; CUR="$2"; NEW="$3"; STAGE="$4"; RELAUNCH="$5"
+        i=0; while kill -0 "$PID" 2>/dev/null && [ $i -lt 300 ]; do sleep 0.2; i=$((i+1)); done
+        BAK="$STAGE/previous.app"
+        mv "$CUR" "$BAK" || exit 1
+        if mv "$NEW" "$CUR"; then
+          xattr -dr com.apple.quarantine "$CUR" 2>/dev/null || true
+          [ "$RELAUNCH" = "1" ] && open -g "$CUR"
+          rm -rf "$STAGE"
+        else
+          mv "$BAK" "$CUR"
+          [ "$RELAUNCH" = "1" ] && open -g "$CUR"
+        fi
+        """
+        let scriptURL = staged.stageDir.appendingPathComponent("apply_update.sh")
+        do {
+            try script.write(to: scriptURL, atomically: true, encoding: .utf8)
+            try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: scriptURL.path)
+            let runner = Process()
+            runner.executableURL = URL(fileURLWithPath: "/usr/bin/nohup")
+            runner.arguments = ["/bin/sh", scriptURL.path, String(ProcessInfo.processInfo.processIdentifier),
+                                target.path, staged.app.path, staged.stageDir.path, relaunch ? "1" : "0"]
+            runner.standardOutput = FileHandle.nullDevice
+            runner.standardError = FileHandle.nullDevice
+            try runner.run()
+            self.staged = nil
+            statusMessage = lang.t("✓ v\(staged.version) kuruluyor…", "✓ Installing v\(staged.version)…")
+            if terminate { NSApp.terminate(nil) }
+        } catch {
+            isApplying = false
+            errorMessage = error.localizedDescription
         }
-        URLSession.shared.downloadTask(with: url) { [weak self] tmpURL, resp, err in
-            guard let self else { return }
-            if let err {
-                DispatchQueue.main.async {
-                    self.isDownloading = false
-                    self.errorMessage = err.localizedDescription
-                }
-                return
-            }
-            if let http = resp as? HTTPURLResponse, http.statusCode >= 400 {
-                DispatchQueue.main.async {
-                    self.isDownloading = false
-                    self.errorMessage = "HTTP \(http.statusCode) (\(self.assetName))"
-                }
-                return
-            }
-            guard let tmpURL, let fileData = try? Data(contentsOf: tmpURL) else {
-                DispatchQueue.main.async {
-                    self.isDownloading = false
-                    self.errorMessage = lang.t("İndirilen dosya okunamadı.", "Could not read downloaded file.")
-                }
-                return
-            }
-            if let expected = self.expectedSHA256 {
-                let actual = SHA256.hash(data: fileData).map { String(format: "%02x", $0) }.joined()
-                if actual.lowercased() != expected.lowercased() {
-                    DispatchQueue.main.async {
-                        self.isDownloading = false
-                        self.errorMessage = lang.t("SHA-256 doğrulaması başarısız! Güvenlik nedeniyle kurulum durduruldu.", "SHA-256 verification failed! Blocked for security.")
-                    }
-                    return
-                }
-            }
-            let stageDir = FileManager.default.temporaryDirectory.appendingPathComponent("notch-upd-\(UUID().uuidString)")
-            do {
-                try FileManager.default.createDirectory(at: stageDir, withIntermediateDirectories: true)
-                let ditto = Process()
-                ditto.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
-                ditto.arguments = ["-x", "-k", tmpURL.path, stageDir.path]
-                try ditto.run()
-                ditto.waitUntilExit()
-                guard ditto.terminationStatus == 0,
-                      let items = try? FileManager.default.contentsOfDirectory(at: stageDir, includingPropertiesForKeys: nil),
-                      let newApp = items.first(where: { $0.pathExtension == "app" }) else {
-                    DispatchQueue.main.async {
-                        self.isDownloading = false
-                        self.errorMessage = lang.t("Güncelleme arşivi açılamadı.", "Could not extract update archive.")
-                    }
-                    return
-                }
-                let targetApp = Bundle.main.bundleURL.path
-                let pid = ProcessInfo.processInfo.processIdentifier
-                let scriptPath = stageDir.appendingPathComponent("apply_update.sh").path
-                let script = """
-                #!/bin/sh
-                while kill -0 \(pid) 2>/dev/null; do sleep 0.2; done
-                rm -rf "$1"
-                mv "$2" "$1"
-                xattr -dr com.apple.quarantine "$1" 2>/dev/null || true
-                open "$1"
-                rm -rf "$3"
-                """
-                try script.write(toFile: scriptPath, atomically: true, encoding: .utf8)
-                try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: scriptPath)
-                let runner = Process()
-                runner.executableURL = URL(fileURLWithPath: "/usr/bin/nohup")
-                runner.arguments = ["/bin/sh", scriptPath, targetApp, newApp.path, stageDir.path]
-                runner.standardOutput = FileHandle.nullDevice
-                runner.standardError = FileHandle.nullDevice
-                try runner.run()
-                DispatchQueue.main.async {
-                    self.isDownloading = false
-                    self.statusMessage = lang.t("✓ v\(self.latestVersion) kuruluyor ve yeniden başlatılıyor…", "✓ Installing v\(self.latestVersion) and relaunching…")
-                    NSApp.terminate(nil)
-                }
-            } catch {
-                DispatchQueue.main.async {
-                    self.isDownloading = false
-                    self.errorMessage = error.localizedDescription
-                }
-            }
-        }.resume()
+    }
+
+    /// Ayarlar'daki "İndir ve Kur" düğmesi: hazırsa hemen kurar, değilse indirip kurar.
+    func downloadAndOpenUpdate() {
+        if staged != nil { applyStaged(relaunch: true) } else { checkForUpdates(interactive: true) }
     }
 }
 
@@ -3661,6 +3735,7 @@ struct CrashFeedbackSettingsTab: View {
     @ObservedObject private var manager = DisplayAutomationManager.shared
     @ObservedObject private var crashManager = CrashFeedbackManager.shared
     @ObservedObject private var updater = NotchUpdateManager.shared
+    @State private var axTrusted: Bool = MediaKeyEngine.shared.isAccessibilityTrusted
     @State private var userNote: String = ""
     @State private var statusBanner: String? = nil
 
@@ -3715,6 +3790,35 @@ struct CrashFeedbackSettingsTab: View {
                 }
                 .padding(14)
                 .glassCard(cornerRadius: 14)
+
+                // H6: Erişilebilirlik izni durumu ve tek tık izin rehberi (medya/parlaklık tuşları için şart)
+                HStack(spacing: 12) {
+                    Image(systemName: axTrusted ? "keyboard.badge.ellipsis" : "exclamationmark.triangle.fill")
+                        .font(.system(size: 26))
+                        .foregroundColor(axTrusted ? .green : .orange)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(lang.t("Klavye Tuşları (Erişilebilirlik İzni)", "Keyboard Keys (Accessibility Permission)"))
+                            .font(.headline)
+                        Text(axTrusted
+                             ? lang.t("İzin verildi: parlaklık ve ses tuşları NotchDisplay ile çalışıyor.", "Granted: brightness and volume keys work with NotchDisplay.")
+                             : lang.t("İzin yok: parlaklık/ses tuşları çalışmaz. Sistem Ayarları > Gizlilik ve Güvenlik > Erişilebilirlik'ten NotchDisplay'i açın.", "Not granted: brightness/volume keys won't work. Enable NotchDisplay in System Settings > Privacy & Security > Accessibility."))
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                    Spacer()
+                    if !axTrusted {
+                        Button(lang.t("İzin Ver", "Grant Access")) {
+                            MediaKeyEngine.shared.requestAccessibilityPermission()
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
+                }
+                .padding(14)
+                .glassCard(cornerRadius: 14)
+                .onReceive(Timer.publish(every: 2, on: .main, in: .common).autoconnect()) { _ in
+                    let now = MediaKeyEngine.shared.isAccessibilityTrusted
+                    if now != axTrusted { axTrusted = now }
+                }
 
                 HStack(spacing: 12) {
                     Image(systemName: crashManager.hasCrashLog ? "exclamationmark.triangle.fill" : "checkmark.shield.fill")

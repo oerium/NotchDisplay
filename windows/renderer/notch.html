@@ -476,28 +476,17 @@
     document.getElementById('scEyeRest2').addEventListener('click', () => window.notchDisplay.testEyeRest());
     document.getElementById('scSettings2').addEventListener('click', () => window.notchDisplay.showMainWindow());
 
-    // In-Notch Pomodoro (25/5 min)
-    let nPomoSec = 25 * 60;
-    let nPomoTimer = null;
-    const renderNPomo = () => {
-      const m = String(Math.floor(nPomoSec / 60)).padStart(2, '0');
-      const s = String(nPomoSec % 60).padStart(2, '0');
-      document.getElementById('notchPomoTxt').textContent = `${m}:${s}`;
+    // M11: Ortak Pomodoro (ana süreçte; Ayarlar ile senkron, 25/5 döngü)
+    const renderNPomo = (st) => {
+      const sec = st ? st.remaining : 25 * 60;
+      const m = String(Math.floor(sec / 60)).padStart(2, '0');
+      const s2 = String(sec % 60).padStart(2, '0');
+      document.getElementById('notchPomoTxt').textContent = `${st && st.isBreak ? '☕ ' : ''}${m}:${s2}`;
     };
-    document.getElementById('btnNotchPomo').addEventListener('click', () => {
-      if (nPomoTimer) {
-        clearInterval(nPomoTimer); nPomoTimer = null;
-      } else {
-        nPomoTimer = setInterval(() => {
-          if (nPomoSec > 0) { nPomoSec -= 1; renderNPomo(); }
-          else { clearInterval(nPomoTimer); nPomoTimer = null; nPomoSec = 25 * 60; renderNPomo(); window.notchDisplay.testEyeRest(); }
-        }, 1000);
-      }
-    });
-    document.getElementById('btnNotchPomoReset').addEventListener('click', () => {
-      if (nPomoTimer) { clearInterval(nPomoTimer); nPomoTimer = null; }
-      nPomoSec = 25 * 60; renderNPomo();
-    });
+    window.notchDisplay.onPomodoroState(renderNPomo);
+    window.notchDisplay.pomodoroGet().then(renderNPomo).catch(() => {});
+    document.getElementById('btnNotchPomo').addEventListener('click', () => window.notchDisplay.pomodoroToggle());
+    document.getElementById('btnNotchPomoReset').addEventListener('click', () => window.notchDisplay.pomodoroReset());
 
     // In-Notch #HEX Screen Eyedropper
     document.getElementById('btnNotchHex').addEventListener('click', async () => {
@@ -541,7 +530,7 @@
     document.addEventListener('drop', async (e) => {
       e.preventDefault();
       dz.classList.remove('over');
-      const paths = Array.from(e.dataTransfer?.files || []).map((f) => f.path).filter(Boolean);
+      const paths = Array.from(e.dataTransfer?.files || []).map((f) => window.notchDisplay.getPathForFile(f) || f.path).filter(Boolean);
       if (paths.length) { await window.notchDisplay.shelfAdd(paths); renderShelf(); }
     });
 
@@ -571,11 +560,13 @@
 
     async function renderCalendar() {
       const now = new Date();
-      const months = ['Ocak','Şubat','Mart','Nisan','Mayıs','Haziran','Temmuz','Ağustos','Eylül','Ekim','Kasım','Aralık'];
+      const months = (state.language === 'en')
+        ? ['January','February','March','April','May','June','July','August','September','October','November','December']
+        : ['Ocak','Şubat','Mart','Nisan','Mayıs','Haziran','Temmuz','Ağustos','Eylül','Ekim','Kasım','Aralık'];
       document.getElementById('calMonthTitle').textContent = `${months[now.getMonth()]} ${now.getFullYear()}`;
       const firstDay = (new Date(now.getFullYear(), now.getMonth(), 1).getDay() + 6) % 7;
       const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
-      const heads = ['Pt','Sa','Ça','Pe','Cu','Ct','Pz'].map((h) => `<div class="cal-day head">${h}</div>`).join('');
+      const heads = (state.language === 'en' ? ['Mo','Tu','We','Th','Fr','Sa','Su'] : ['Pt','Sa','Ça','Pe','Cu','Ct','Pz']).map((h) => `<div class="cal-day head">${h}</div>`).join('');
       const blanks = Array(firstDay).fill('<div></div>').join('');
       const days = Array.from({ length: daysInMonth }, (_, i) => `<div class="cal-day ${i + 1 === now.getDate() ? 'today' : ''}">${i + 1}</div>`).join('');
       document.getElementById('calGrid').innerHTML = heads + blanks + days;
@@ -603,7 +594,70 @@
       if (d) { await window.notchDisplay.calendarRemove(d); renderCalendar(); }
     });
 
+
+    // H10: Çentik penceresi İngilizce modda da tamamen İngilizce görünür
+    const ND_TR_EN = {
+      'Ayarlar': 'Settings', 'Aç': 'Open', 'Beyaz Kısma': 'White Dimming', 'Bugüne not ekle...': 'Add a note for today...',
+      'Canlı Mod': 'Live Mode', 'Ekran Alıntısı': 'Screenshot', 'Ekran Ayarı': 'Display Settings',
+      'Ekran Renk Seçici (#HEX)': 'Screen Color Picker (#HEX)', 'Ekranı Kilitle': 'Lock Screen', 'Hesap Mak.': 'Calculator',
+      'Hızlı Kontrol': 'Quick Control', 'Klasör': 'Folder', 'Konfor': 'Comfort', 'Konum Değiştir': 'Move',
+      'Not Defteri': 'Notepad', 'Oynat / Duraklat': 'Play / Pause', 'Sabitle / Pin': 'Pin', 'Ses Ayarı': 'Sound Settings',
+      'Sessize Al': 'Mute', 'Sonraki': 'Next', 'Önceki': 'Previous', 'Sıfırla': 'Reset',
+      'Spotify, YouTube veya tarayıcıdan oynatın': 'Play from Spotify, YouTube or a browser',
+      'Şu an oynatılan medya yok': 'Nothing is playing', '⚡ Kestirmeler': '⚡ Shortcuts', '✕ Kapat': '✕ Close',
+      '🎨 Tasarım': '🎨 Design', '🎮 Oyun': '🎮 Gaming', '🎵 Medya': '🎵 Media', '👁 Göz Sağlığı': '👁 Eye Care',
+      '📅 Takvim': '📅 Calendar', '📥 Dosya Rafı': '📥 File Shelf', '📷 Fotoğraf': '📷 Photo',
+      '📥 Dosyaları buraya sürükleyip bırakın — başka pencereye taşırken burada tutulur': '📥 Drop files here — they wait here while you move them to another window',
+      'Çıkar': 'Remove', 'Sil': 'Delete', 'Göster': 'Show', 'Medya': 'Media', 'Çalıyor': 'Playing', 'Duraklatıldı': 'Paused',
+      'Raf boş': 'Shelf is empty', 'Not yok': 'No notes', 'Mola': 'Break', 'Odak': 'Focus', 'Başlat': 'Start', 'Durdur': 'Stop'
+    };
+    const ND_ORIG = new WeakMap();
+    function ndTranslateTree(root, lang) {
+      const tw = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      let n;
+      while ((n = tw.nextNode())) {
+        if (n.parentElement && n.parentElement.closest('input, textarea, .shelf-name, [data-no-i18n]')) continue;
+        if (lang === 'en') {
+          const t = n.nodeValue.trim();
+          if (t && Object.prototype.hasOwnProperty.call(ND_TR_EN, t)) {
+            if (!ND_ORIG.has(n)) ND_ORIG.set(n, n.nodeValue);
+            n.nodeValue = n.nodeValue.replace(t, ND_TR_EN[t]);
+          }
+        } else if (ND_ORIG.has(n)) {
+          n.nodeValue = ND_ORIG.get(n);
+          ND_ORIG.delete(n);
+        }
+      }
+      root.querySelectorAll && root.querySelectorAll('[title], [placeholder]').forEach((el) => {
+        for (const a of ['title', 'placeholder']) {
+          const v = el.getAttribute(a);
+          if (!v) continue;
+          const key = `data-tr-${a}`;
+          if (lang === 'en' && ND_TR_EN[v]) { el.setAttribute(key, v); el.setAttribute(a, ND_TR_EN[v]); }
+          else if (lang !== 'en' && el.hasAttribute(key)) { el.setAttribute(a, el.getAttribute(key)); el.removeAttribute(key); }
+        }
+      });
+    }
+    let ndLang = 'tr';
+    let ndObserver = null;
+    function applyNotchLang(lang) {
+      ndLang = lang === 'en' ? 'en' : 'tr';
+      document.documentElement.lang = ndLang;
+      ndTranslateTree(document.body, ndLang);
+      if (!ndObserver) {
+        ndObserver = new MutationObserver((muts) => {
+          if (ndLang !== 'en') return;
+          for (const m of muts) for (const a of m.addedNodes) {
+            if (a.nodeType === 1) ndTranslateTree(a, 'en');
+            else if (a.nodeType === 3 && a.parentElement) ndTranslateTree(a.parentElement, 'en');
+          }
+        });
+        ndObserver.observe(document.body, { childList: true, subtree: true });
+      }
+    }
+
     window.notchDisplay.onNotchState((st) => {
+      const wasPinned = !!state.pinned;
       state = { ...state, ...st };
       pill.style.setProperty('--cw', `${st.collapsedWidth || 240}px`);
       pill.style.setProperty('--ch', `${st.collapsedHeight || 30}px`);
@@ -612,6 +666,7 @@
       pill.classList.remove('style-ambientGlow', 'style-spinningVinyl', 'style-cinematicWings', 'style-minimal');
       pill.classList.add(`style-${st.visualStyle || 'cinematicWings'}`);
       document.getElementById('btnLangToggle').textContent = (st.language || 'tr').toUpperCase();
+      if ((st.language || 'tr') !== ndLang) { applyNotchLang(st.language || 'tr'); renderCalendar(); }
       document.getElementById('btnPinToggle').classList.toggle('active', !!st.pinned);
       const dot = document.getElementById('dot');
       dot.className = st.paused ? 'dot paused' : (st.eyeHealthActive ? 'dot' : 'dot off');
@@ -622,6 +677,8 @@
       });
 
       if (st.pinned) expand();
+      // H7: Sabitleme kaldırılınca içerik de daraltılır (küçülen pencerede kırpık 540×274 içerik kalmaz)
+      else if (wasPinned && isExpanded && !pill.matches(':hover')) collapse(true);
     });
   </script>
 </body>

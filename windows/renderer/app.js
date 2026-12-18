@@ -16,7 +16,7 @@ const I18N = {
     tabGeneral: 'Genel', tabEyeHealth: 'Göz Sağlığı', tabRules: 'Kurallar', tabNotch: 'Menü & Çentik',
     tabDisplays: 'Ekranlar', tabSupport: 'Çökme & Destek', tabAbout: 'Hakkında',
     secAppearance: 'Görünüm ve Renk Teması', appearanceMode: 'Görünüm Modu', modeSystem: 'Sistem', modeLight: 'Açık', modeDark: 'Koyu', accentColor: 'Vurgu Rengi',
-    generalSettings: 'Genel Ayarlar', languageLabel: 'Arayüz Dili / Language', launchAtLogin: 'Windows başlangıcında arka planda otomatik çalıştır',
+    generalSettings: 'Genel Ayarlar', languageLabel: 'Arayüz Dili / Language', launchAtLogin: 'Windows başlangıcında arka planda otomatik çalıştır', autoUpdate: 'Güncellemeleri arka planda otomatik indir ve kur',
     pomodoroTitle: 'Odak & Pomodoro Sayacı (25 / 5 dk)', pomodoroDesc: 'Uzun kurgu ve okuma seanslarında düzenli mola ver.',
     start: 'Başlat', pause: 'Duraklat', reset: 'Sıfırla',
     eyeHealthTitle: 'Göz Sağlığı İçin Uygun Mod',
@@ -81,7 +81,7 @@ const I18N = {
     tabGeneral: 'General', tabEyeHealth: 'Eye Comfort', tabRules: 'Rules', tabNotch: 'Menu & Notch',
     tabDisplays: 'Displays', tabSupport: 'Support', tabAbout: 'About',
     secAppearance: 'Appearance & Color Theme', appearanceMode: 'Appearance Mode', modeSystem: 'System', modeLight: 'Light', modeDark: 'Dark', accentColor: 'Accent Color',
-    generalSettings: 'General Settings', languageLabel: 'Language / Arayüz Dili', launchAtLogin: 'Launch automatically in background at Windows login',
+    generalSettings: 'General Settings', languageLabel: 'Language / Arayüz Dili', launchAtLogin: 'Launch automatically in background at Windows login', autoUpdate: 'Download and install updates automatically in the background',
     pomodoroTitle: 'Focus & Pomodoro Timer (25 / 5 min)', pomodoroDesc: 'Take structured breaks during long editing and reading sessions.',
     start: 'Start', pause: 'Pause', reset: 'Reset',
     eyeHealthTitle: 'Eye Health Comfort Mode',
@@ -276,9 +276,10 @@ function renderEyeHealthMonitors() {
           <label class="toggle-row"><input type="checkbox" data-p-en="${esc(d.deviceName)}" ${p.enabled ? 'checked' : ''} /><span>${esc(t('active'))}</span></label>
         </div>
         <div class="slider-row"><span>${esc(t('whiteDim'))}</span><input type="range" min="0" max="100" value="${Math.round((p.strength ?? 0.72) * 100)}" data-p-key="strength" /><span class="val-mono">${Math.round((p.strength ?? 0.72) * 100)}%</span></div>
-        <div class="slider-row"><span>${esc(t('overallDim'))}</span><input type="range" min="0" max="65" value="${Math.round((p.overallDim ?? 0.22) * 100)}" data-p-key="overallDim" /><span class="val-mono">${Math.round((p.overallDim ?? 0.22) * 100)}%</span></div>
+        <div class="slider-row"><span>${esc(t('overallDim'))}</span><input type="range" min="0" max="50" value="${Math.round(Math.min(0.5, p.overallDim ?? 0.22) * 100)}" data-p-key="overallDim" /><span class="val-mono">${Math.round((p.overallDim ?? 0.22) * 100)}%</span></div>
         <div class="slider-row"><span>${esc(t('clarity'))}</span><input type="range" min="0" max="100" value="${Math.round((p.clarity ?? 0.65) * 100)}" data-p-key="clarity" /><span class="val-mono">${Math.round((p.clarity ?? 0.65) * 100)}%</span></div>
-        <div class="slider-row"><span>${esc(t('warmth'))}</span><input type="range" min="0" max="100" value="${Math.round((p.warmth ?? 0.22) * 100)}" data-p-key="warmth" /><span class="val-mono">${Math.round((p.warmth ?? 0.22) * 100)}%</span></div>
+        <div class="slider-row"><span>${esc(t('warmth'))}</span><input type="range" min="-100" max="100" value="${Math.round((p.warmth ?? 0.22) * 100)}" data-p-key="warmth" /><span class="val-mono">${Math.round((p.warmth ?? 0.22) * 100)}%</span></div>
+        <div class="slider-row"><span>${esc(t('threshold'))}</span><input type="range" min="30" max="95" value="${Math.round((p.threshold ?? 0.56) * 100)}" data-p-key="threshold" /><span class="val-mono">${Math.round((p.threshold ?? 0.56) * 100)}%</span></div>
       </div>
     `;
   }).join('');
@@ -297,6 +298,8 @@ function syncFormControls() {
   });
   document.getElementById('selLanguage').value = config.language || 'tr';
   document.getElementById('chkLaunchAtLogin').checked = config.launchAtLogin !== false;
+  const chkAU = document.getElementById('chkAutoUpdate');
+  if (chkAU) chkAU.checked = config.autoUpdateEnabled !== false;
   document.getElementById('chkPauseCreative').checked = config.pauseInCreativeApps !== false;
   document.getElementById('chkEyeRest').checked = !!config.eyeRestReminderEnabled;
   document.getElementById('chkNotchHub').checked = config.notchHubEnabled !== false;
@@ -394,6 +397,10 @@ async function init() {
   });
   document.getElementById('chkLaunchAtLogin').addEventListener('change', async (e) => {
     config = await window.notchDisplay.saveConfig({ launchAtLogin: e.target.checked });
+  });
+  // H2: Otomatik güncelleme aç/kapa
+  document.getElementById('chkAutoUpdate')?.addEventListener('change', async (e) => {
+    config = await window.notchDisplay.saveConfig({ autoUpdateEnabled: e.target.checked });
   });
   document.getElementById('chkPauseCreative').addEventListener('change', async (e) => {
     config = await window.notchDisplay.saveConfig({ pauseInCreativeApps: e.target.checked });
@@ -606,30 +613,18 @@ async function init() {
     window.notchDisplay.submitFeedback({ type: 'Bug', subject: 'NotchDisplay Windows', message: document.getElementById('fbMessage').value.trim() });
   });
 
-  // Pomodoro
-  let pomoSec = 25 * 60;
-  let pomoInt = null;
-  const renderPomo = () => {
-    const m = String(Math.floor(pomoSec / 60)).padStart(2, '0');
-    const s = String(pomoSec % 60).padStart(2, '0');
-    document.getElementById('pomodoroDisplay').textContent = `${m}:${s}`;
+  // M11: Ortak Pomodoro (çentikle senkron, 25 dk odak / 5 dk mola)
+  const renderPomo = (st) => {
+    const sec = st ? st.remaining : 25 * 60;
+    const m = String(Math.floor(sec / 60)).padStart(2, '0');
+    const s = String(sec % 60).padStart(2, '0');
+    document.getElementById('pomodoroDisplay').textContent = `${st && st.isBreak ? '☕ ' : ''}${m}:${s}`;
+    document.getElementById('btnPomoToggle').textContent = st && st.running ? t('pause') : t('start');
   };
-  document.getElementById('btnPomoToggle').addEventListener('click', () => {
-    if (pomoInt) {
-      clearInterval(pomoInt); pomoInt = null;
-      document.getElementById('btnPomoToggle').textContent = t('start');
-    } else {
-      document.getElementById('btnPomoToggle').textContent = t('pause');
-      pomoInt = setInterval(() => {
-        if (pomoSec > 0) { pomoSec -= 1; renderPomo(); }
-        else { clearInterval(pomoInt); pomoInt = null; pomoSec = 25 * 60; renderPomo(); window.notchDisplay.testEyeRest(); }
-      }, 1000);
-    }
-  });
-  document.getElementById('btnPomoReset').addEventListener('click', () => {
-    if (pomoInt) { clearInterval(pomoInt); pomoInt = null; }
-    pomoSec = 25 * 60; renderPomo(); document.getElementById('btnPomoToggle').textContent = t('start');
-  });
+  window.notchDisplay.onPomodoroState(renderPomo);
+  window.notchDisplay.pomodoroGet().then(renderPomo).catch(() => {});
+  document.getElementById('btnPomoToggle').addEventListener('click', () => window.notchDisplay.pomodoroToggle());
+  document.getElementById('btnPomoReset').addEventListener('click', () => window.notchDisplay.pomodoroReset());
 
   // Banners & IPC listeners
   const updBanner = document.getElementById('updateBanner');

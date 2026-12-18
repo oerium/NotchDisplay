@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, Tray, Menu, ipcMain, Notification, shell, nativeImage, screen, dialog, clipboard } = require('electron');
+const { app, BrowserWindow, Tray, Menu, ipcMain, Notification, shell, nativeImage, screen, dialog, clipboard, powerMonitor } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -112,6 +112,14 @@ function runHelper(args, timeoutMs = 4500) {
   });
 }
 
+// M1: Taşınabilir sürümde geçici açılma klasörü değil gerçek .exe yolu kaydedilir (kırık açılış kaydı olmaz)
+function applyLoginItem() {
+  const portable = process.env.PORTABLE_EXECUTABLE_FILE || '';
+  const opts = { openAtLogin: Boolean(config.launchAtLogin), name: 'NotchDisplay', args: ['--background'] };
+  if (portable) opts.path = portable;
+  try { app.setLoginItemSettings(opts); } catch {}
+}
+
 function getConfigPath() {
   return path.join(app.getPath('userData'), 'config.json');
 }
@@ -164,7 +172,8 @@ function loadConfig() {
     const parsed = JSON.parse(raw);
     const def = defaultConfig();
     config = { ...def, ...parsed, menuPrefs: { ...def.menuPrefs, ...(parsed.menuPrefs || {}) }, notchTabs: { ...def.notchTabs, ...(parsed.notchTabs || {}) } };
-    if (!Array.isArray(config.rules) || !config.rules.length) {
+    // M7: Kullanıcının sildiği kurallar (boş liste) varsayılanlarla ezilmez
+    if (!Array.isArray(config.rules)) {
       config.rules = DEFAULT_RULES;
     }
     if (!config.profiles || typeof config.profiles !== 'object') {
@@ -254,7 +263,7 @@ async function applyAllGamma() {
     if (!prof || !prof.enabled) {
       await runHelper(['reset-gamma', d.deviceName]);
     } else {
-      await runHelper([
+      const r = await runHelper([
         'set-gamma',
         d.deviceName,
         String(prof.strength ?? 0.72),
@@ -263,9 +272,32 @@ async function applyAllGamma() {
         String(prof.threshold ?? 0.56),
         String(prof.warmth ?? 0.22)
       ]);
+      noteGammaResult(d, r);
     }
   }
   broadcastNotchState();
+}
+
+// M8: SetDeviceGammaRamp başarısızsa (HDR / Otomatik Renk Yönetimi açık) kullanıcı bir kez uyarılır
+const gammaWarned = new Set();
+function noteGammaResult(d, r) {
+  const failed = !r || r.error || r.ok === false;
+  if (!failed) { gammaWarned.delete(d.deviceName); return; }
+  logEvent(`Gama uygulanamadı: ${d.deviceName} (${(r && r.error) || 'ok=false'})`);
+  if (gammaWarned.has(d.deviceName)) return;
+  gammaWarned.add(d.deviceName);
+  const isTR = config.language !== 'en';
+  try {
+    if (Notification.isSupported()) {
+      new Notification({
+        title: isTR ? 'Göz Sağlığı kısması uygulanamadı' : 'Eye-care dimming could not be applied',
+        body: isTR
+          ? `${d.name || d.deviceName}: Windows HDR veya Otomatik Renk Yönetimi açıkken gama ayarı engellenir. Ayarlar > Ekran'dan HDR'yi kapatıp yeniden deneyin.`
+          : `${d.name || d.deviceName}: Windows blocks gamma changes while HDR or Auto Color Management is on. Turn off HDR in Settings > Display and try again.`,
+        silent: true
+      }).show();
+    }
+  } catch {}
 }
 
 async function resetAllGamma() {
@@ -469,7 +501,7 @@ function createWindow(startHidden = false) {
     skipTaskbar: !config.showTaskbarIcon,
     minWidth: 760,
     minHeight: 540,
-    title: 'NotchDisplay — Ayarlar',
+    title: config.language === 'en' ? 'NotchDisplay — Settings' : 'NotchDisplay — Ayarlar',
     icon: getAssetPath('AppIcon.ico'),
     backgroundColor: '#18191d',
     autoHideMenuBar: true,
@@ -575,11 +607,21 @@ function togglePopoverWindow() {
     popoverWindow.on('closed', () => { popoverWindow = null; });
   }
 
-  const work = screen.getPrimaryDisplay().workArea;
+  // M9: Açılır pencere tepsi simgesinin (veya imlecin) bulunduğu ekranda, görev çubuğu kenarına göre açılır
+  let anchor = screen.getCursorScreenPoint();
+  try {
+    const tb = tray && !tray.isDestroyed() ? tray.getBounds() : null;
+    if (tb && tb.width > 0) anchor = { x: tb.x + Math.round(tb.width / 2), y: tb.y + Math.round(tb.height / 2) };
+  } catch {}
+  const disp = screen.getDisplayNearestPoint(anchor);
+  const work = disp.workArea;
+  const bounds = disp.bounds;
   const w = 368;
   const h = Math.min(580, work.height - 24);
-  const x = Math.round(work.x + work.width - w - 12);
-  const y = Math.round(work.y + work.height - h - 12);
+  const taskbarTop = work.y > bounds.y;
+  const taskbarLeft = work.x > bounds.x;
+  const x = taskbarLeft ? Math.round(work.x + 12) : Math.round(Math.min(work.x + work.width - w - 12, Math.max(work.x + 12, anchor.x - w / 2)));
+  const y = taskbarTop ? Math.round(work.y + 12) : Math.round(work.y + work.height - h - 12);
   popoverWindow.setBounds({ x, y, width: w, height: h }, false);
   popoverWindow.show();
   popoverWindow.focus();
@@ -589,22 +631,23 @@ function createTray() {
   const iconPath = getAssetPath('tray-icon.png');
   const icon = fs.existsSync(iconPath) ? nativeImage.createFromPath(iconPath) : nativeImage.createEmpty();
   tray = new Tray(icon);
-  tray.setToolTip('NotchDisplay — Hızlı Kontrol');
   tray.on('click', () => togglePopoverWindow());
+  refreshTrayMenu();
+}
+
+// H10: Tepsi menüsü ve pencere başlığı dil değişiminde yenilenir
+function refreshTrayMenu() {
+  if (!tray || tray.isDestroyed()) return;
+  const en = config.language === 'en';
+  tray.setToolTip(en ? 'NotchDisplay — Quick Control' : 'NotchDisplay — Hızlı Kontrol');
   const menu = Menu.buildFromTemplate([
-    { label: 'Hızlı Kontrol Paneli', click: () => togglePopoverWindow() },
-    { label: 'NotchDisplay — Ayarlar', click: () => { mainWindow?.show(); mainWindow?.focus(); } },
+    { label: en ? 'Quick Control Panel' : 'Hızlı Kontrol Paneli', click: () => togglePopoverWindow() },
+    { label: en ? 'NotchDisplay — Settings' : 'NotchDisplay — Ayarlar', click: () => { mainWindow?.show(); mainWindow?.focus(); } },
     { type: 'separator' },
-    {
-      label: 'Çıkış / Quit',
-      click: async () => {
-        isQuitting = true;
-        await resetAllGamma();
-        app.quit();
-      }
-    }
+    { label: en ? 'Quit' : 'Çıkış', click: () => { isQuitting = true; app.quit(); } }
   ]);
   tray.setContextMenu(menu);
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.setTitle(en ? 'NotchDisplay — Settings' : 'NotchDisplay — Ayarlar');
 }
 
 // ---------- Rate-Limit-Free SHA-256 Verified In-Place Auto-Updater ----------
@@ -719,14 +762,14 @@ function readUpdateAttempt() {
 
 function recordUpdateAttempt(version) {
   const prev = readUpdateAttempt();
-  const recent = prev.version === version && (Date.now() - (prev.timestamp || 0)) < 10 * 60 * 1000;
+  const recent = prev.version === version && (Date.now() - (prev.timestamp || 0)) < 6 * 60 * 60 * 1000;
   const next = { version, attempts: recent ? (prev.attempts || 0) + 1 : 1, timestamp: Date.now() };
   try { fs.writeFileSync(getUpdateAttemptFile(), JSON.stringify(next), 'utf8'); } catch {}
 }
 
 function shouldSkipAutoInstallLoop(version) {
   const prev = readUpdateAttempt();
-  return prev.version === version && (prev.attempts || 0) >= 2 && (Date.now() - (prev.timestamp || 0)) < 10 * 60 * 1000;
+  return prev.version === version && (prev.attempts || 0) >= 3 && (Date.now() - (prev.timestamp || 0)) < 6 * 60 * 60 * 1000;
 }
 
 function buildWindowsUpdaterScript({ isPortable }) {
@@ -738,8 +781,13 @@ function buildWindowsUpdaterScript({ isPortable }) {
       '$appExe = $env:OER_APP_EXE',
       'for ($i = 0; $i -lt 50; $i++) { if (-not (Get-Process -Id $waitPid -ErrorAction SilentlyContinue)) { break }; Start-Sleep -Milliseconds 300 }',
       'Start-Sleep -Milliseconds 600',
-      'for ($j = 0; $j -lt 12; $j++) { try { Copy-Item -LiteralPath $installer -Destination $appExe -Force -ErrorAction Stop; break } catch { Start-Sleep -Milliseconds 500 } }',
-      'if (Test-Path -LiteralPath $appExe) { Start-Process -FilePath $appExe }',
+      '$bak = "$appExe.nd-backup"',
+      'Copy-Item -LiteralPath $appExe -Destination $bak -Force',
+      '$ok = $false',
+      'for ($j = 0; $j -lt 20; $j++) { try { Copy-Item -LiteralPath $installer -Destination $appExe -Force -ErrorAction Stop; $ok = $true; break } catch { Start-Sleep -Milliseconds 500 } }',
+      'if (-not $ok -and (Test-Path -LiteralPath $bak)) { Copy-Item -LiteralPath $bak -Destination $appExe -Force }',
+      'Remove-Item -LiteralPath $bak -Force -ErrorAction SilentlyContinue',
+      'if ($env:OER_RELAUNCH -eq "1" -and (Test-Path -LiteralPath $appExe)) { Start-Process -FilePath $appExe -ArgumentList "--background" }',
       'Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue'
     ].join('\r\n');
   }
@@ -751,9 +799,10 @@ function buildWindowsUpdaterScript({ isPortable }) {
     '$appExe = $env:OER_APP_EXE',
     '$installDir = $env:OER_INSTALL_DIR',
     'for ($i = 0; $i -lt 50; $i++) { if (-not (Get-Process -Id $waitPid -ErrorAction SilentlyContinue)) { break }; Start-Sleep -Milliseconds 300 }',
-    'Get-Process -Name $procName -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue',
+    'Get-Process -Name $procName -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($installDir, [System.StringComparison]::OrdinalIgnoreCase) } | Stop-Process -Force -ErrorAction SilentlyContinue',
     'Start-Sleep -Milliseconds 600',
-    '$nsArgLine = "--updated --force-run /S /D=" + $installDir',
+    '$nsArgLine = "--updated /S /D=" + $installDir',
+    'if ($env:OER_RELAUNCH -eq "1") { $nsArgLine = "--updated --force-run /S /D=" + $installDir }',
     '$needsAdmin = $false',
     'try { $probe = Join-Path $installDir ".oer-write-test"; [IO.File]::WriteAllText($probe, "ok"); Remove-Item -LiteralPath $probe -Force -ErrorAction SilentlyContinue } catch { $needsAdmin = $true }',
     'if ($needsAdmin) {',
@@ -763,12 +812,12 @@ function buildWindowsUpdaterScript({ isPortable }) {
     '  if ($null -eq $p -or $p.ExitCode -ne 0) { Start-Process -FilePath $installer -ArgumentList $nsArgLine -Verb RunAs -Wait }',
     '}',
     'Start-Sleep -Milliseconds 1200',
-    'if (-not (Get-Process -Name $procName -ErrorAction SilentlyContinue)) { if (Test-Path -LiteralPath $appExe) { Start-Process -FilePath $appExe } }',
+    'if ($env:OER_RELAUNCH -eq "1" -and -not (Get-Process -Name $procName -ErrorAction SilentlyContinue)) { if (Test-Path -LiteralPath $appExe) { Start-Process -FilePath $appExe -ArgumentList "--background" } }',
     'Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue'
   ].join('\r\n');
 }
 
-async function applyWindowsUpdateAndExit(installerPath) {
+async function applyWindowsUpdateAndExit(installerPath, { relaunch = true, exit = true } = {}) {
   if (updateState.status === 'installing') return;
   updateState = { ...updateState, status: 'installing' };
   broadcastUpdateState();
@@ -781,7 +830,9 @@ async function applyWindowsUpdateAndExit(installerPath) {
   const isPortable = Boolean(portableTarget);
 
   try {
-    const scriptPath = path.join(os.tmpdir(), `notchdisplay-update-${Date.now()}.ps1`);
+    // Kullanıcıya özel klasör + tahmin edilemeyen ad (paylaşılan %TEMP% yok)
+    const scriptDir = fs.mkdtempSync(path.join(app.getPath('userData'), 'upd-'));
+    const scriptPath = path.join(scriptDir, `${crypto.randomBytes(16).toString('hex')}.ps1`);
     fs.writeFileSync(scriptPath, buildWindowsUpdaterScript({ isPortable }), 'utf8');
     const child = spawn('powershell.exe', [
       '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', scriptPath
@@ -795,13 +846,18 @@ async function applyWindowsUpdateAndExit(installerPath) {
         OER_PROC_NAME: procName,
         OER_INSTALLER: installerPath,
         OER_APP_EXE: exePath,
-        OER_INSTALL_DIR: installDir
+        OER_INSTALL_DIR: installDir,
+        OER_RELAUNCH: relaunch ? '1' : '0'
       }
     });
     child.unref();
-  } catch {
-    shell.openPath(installerPath);
+    logEvent(`Güncelleme uygulanıyor: v${updateState.latestVersion} (yeniden açma: ${relaunch})`);
+  } catch (err) {
+    logEvent(`Güncelleme betiği başlatılamadı: ${err.message}`);
+    updateState = { ...updateState, status: 'ready' };
+    return;
   }
+  if (!exit) return;
   isQuitting = true;
   if (pollTimer) clearInterval(pollTimer);
   if (screenTrackTimer) clearInterval(screenTrackTimer);
@@ -813,6 +869,19 @@ async function applyWindowsUpdateAndExit(installerPath) {
     try { w.destroy(); } catch {}
   }
   setTimeout(() => app.exit(0), 150);
+}
+
+/** Hazır güncelleme: kullanıcı ≥2 dk boştaysa ve kreatif uygulama açık değilse sessizce kur (arka plan). */
+let idleApplyTimer = null;
+function scheduleIdleUpdateApply() {
+  if (idleApplyTimer) return;
+  idleApplyTimer = setInterval(() => {
+    if (updateState.status !== 'ready' || !updateState.installerPath || !fs.existsSync(updateState.installerPath)) return;
+    if (isPausedForCreative || shouldSkipAutoInstallLoop(updateState.latestVersion)) return;
+    let idleSec = 0;
+    try { idleSec = powerMonitor.getSystemIdleTime(); } catch {}
+    if (idleSec >= 120) applyWindowsUpdateAndExit(updateState.installerPath, { relaunch: true });
+  }, 30000);
 }
 
 async function checkGitHubUpdates(autoDownload = true, interactive = false) {
@@ -838,16 +907,23 @@ async function checkGitHubUpdates(autoDownload = true, interactive = false) {
     }
     const assetRegex = isPortable ? /portable.*\.exe$/i : /setup.*\.exe$/i;
     let setupName = isPortable ? `NotchDisplay-Portable-v${remote}.exe` : `NotchDisplay-Setup-v${remote}.exe`;
+    // C3: Fail-closed — SHA256SUMS.txt alınamazsa veya TEK eşleşen paket yoksa hiçbir şey kurulmaz
     let expectedSha = '';
-    try {
+    {
       const { res: sr } = await fetchHttpsFollow(`https://github.com/${GITHUB_REPO}/releases/download/${rawTag}/SHA256SUMS.txt`);
+      if (sr.statusCode !== 200) { sr.resume(); throw new Error(`SHA256SUMS HTTP ${sr.statusCode}`); }
       let st = '';
-      for await (const c of sr) st += c;
+      for await (const c of sr) { st += c; if (st.length > 256 * 1024) throw new Error('SHA256SUMS too large'); }
+      const matches = [];
       for (const line of st.split(/\r?\n/)) {
         const m = line.trim().match(/^([a-f0-9]{64})\s+\*?(.+)$/i);
-        if (m && assetRegex.test(m[2].trim())) { expectedSha = m[1]; setupName = m[2].trim(); break; }
+        if (m && assetRegex.test(m[2].trim())) matches.push({ sha: m[1].toLowerCase(), name: m[2].trim() });
       }
-    } catch {}
+      if (matches.length !== 1) throw new Error('No verifiable Windows package in SHA256SUMS');
+      expectedSha = matches[0].sha;
+      setupName = matches[0].name;
+    }
+    if (!/^[a-f0-9]{64}$/.test(expectedSha)) throw new Error('Missing SHA-256');
     const ghName = setupName.replace(/\s+/g, '.');
     const setupUrl = `https://github.com/${GITHUB_REPO}/releases/download/${rawTag}/${encodeURIComponent(ghName)}`;
     if (autoDownload) {
@@ -857,44 +933,36 @@ async function checkGitHubUpdates(autoDownload = true, interactive = false) {
       updateState = { status: 'ready', latestVersion: remote, installerPath: dest, url: releaseUrl, progress: 100 };
       broadcastUpdateState();
       const isTR = config.language !== 'en';
-      const skipLoop = shouldSkipAutoInstallLoop(remote);
-      if (!isPausedForCreative && (interactive || !skipLoop)) {
+      if (interactive) {
+        // Kullanıcı "Güncelle" dedi: hemen kur ve yeniden aç
+        setTimeout(() => applyWindowsUpdateAndExit(dest, { relaunch: true }), 800);
+      } else {
+        // Arka plan: kullanıcı boştayken veya uygulama kapanırken sessizce kurulacak
+        scheduleIdleUpdateApply();
         if (lastNotifiedUpdateVersion !== remote) {
           lastNotifiedUpdateVersion = remote;
+          logEvent(`Güncelleme hazır: v${remote}`);
           try {
             if (Notification.isSupported()) {
               new Notification({
-                title: isTR ? `NotchDisplay v${remote} Kuruluyor` : `Installing NotchDisplay v${remote}`,
-                body: isTR ? 'Güncelleme doğrulandı; uygulama kapatılıp yeni sürümle açılacak.' : 'Update verified; closing and relaunching now.'
+                title: isTR ? `NotchDisplay v${remote} hazır` : `NotchDisplay v${remote} ready`,
+                body: isTR ? 'Güncelleme doğrulandı; bilgisayar boştayken veya uygulama kapanırken otomatik kurulacak.' : 'Update verified; it will install automatically when your PC is idle or the app quits.',
+                silent: true
               }).show();
             }
           } catch {}
         }
-        setTimeout(() => {
-          if (!isPausedForCreative && updateState.installerPath && fs.existsSync(updateState.installerPath)) {
-            applyWindowsUpdateAndExit(updateState.installerPath);
-          }
-        }, 1200);
-      } else if (lastNotifiedUpdateVersion !== remote) {
-        lastNotifiedUpdateVersion = remote;
-        try {
-          if (Notification.isSupported()) {
-            new Notification({
-              title: isTR ? `NotchDisplay v${remote} Hazır` : `NotchDisplay v${remote} Ready`,
-              body: isTR ? 'Güncelleme arka planda indirildi. Tek tıkla otomatik güncellenir.' : 'Update downloaded & verified. Click to auto-update.'
-            }).show();
-          }
-        } catch {}
       }
       return { ok: true, currentVersion: app.getVersion(), latestVersion: remote, hasUpdate: true, ready: true, url: releaseUrl };
     }
     updateState = { status: 'ready', latestVersion: remote, installerPath: '', url: releaseUrl, progress: 0 };
     broadcastUpdateState();
     return { ok: true, currentVersion: app.getVersion(), latestVersion: remote, hasUpdate: true, url: releaseUrl };
-  } catch {
+  } catch (err) {
+    logEvent(`Güncelleme kontrolü başarısız: ${err.message}`);
     updateState = { ...updateState, status: 'idle' };
     broadcastUpdateState();
-    return { ok: false, currentVersion: app.getVersion() };
+    return { ok: false, currentVersion: app.getVersion(), error: err.message };
   }
 }
 
@@ -911,7 +979,48 @@ function buildDiagnosticSummary(userNote = '') {
   ].filter(Boolean).join('\n');
 }
 
+// M11: Tek Pomodoro (25 dk odak / 5 dk mola döngüsü) — Ayarlar ve Çentik aynı zamanlayıcıyı gösterir
+let pomo = { running: false, isBreak: false, remaining: 25 * 60 };
+let pomoTimer = null;
+function broadcastPomo() {
+  for (const w of BrowserWindow.getAllWindows()) {
+    try { if (!w.isDestroyed()) w.webContents.send('pomodoro-state', pomo); } catch {}
+  }
+}
+function pomoTick() {
+  if (pomo.remaining > 0) {
+    pomo = { ...pomo, remaining: pomo.remaining - 1 };
+  } else {
+    const isBreak = !pomo.isBreak;
+    pomo = { ...pomo, isBreak, remaining: isBreak ? 5 * 60 : 25 * 60 };
+    const en = config.language === 'en';
+    try {
+      if (Notification.isSupported()) {
+        new Notification({
+          title: isBreak ? (en ? 'Break time (5 min)' : 'Mola zamanı (5 dk)') : (en ? 'Focus starts (25 min)' : 'Odak başlıyor (25 dk)'),
+          body: en ? 'Look 20 feet away for 20 seconds.' : 'Gözlerini 20 saniye uzağa odakla.',
+          silent: false
+        }).show();
+      }
+    } catch {}
+  }
+  broadcastPomo();
+}
+
 function registerIpcHandlers() {
+  ipcMain.handle('pomodoro-get', () => pomo);
+  ipcMain.handle('pomodoro-toggle', () => {
+    if (pomo.running) { clearInterval(pomoTimer); pomoTimer = null; pomo = { ...pomo, running: false }; }
+    else { pomo = { ...pomo, running: true }; pomoTimer = setInterval(pomoTick, 1000); }
+    broadcastPomo();
+    return pomo;
+  });
+  ipcMain.handle('pomodoro-reset', () => {
+    if (pomoTimer) { clearInterval(pomoTimer); pomoTimer = null; }
+    pomo = { running: false, isBreak: false, remaining: 25 * 60 };
+    broadcastPomo();
+    return pomo;
+  });
   ipcMain.handle('get-app-info', () => ({
     version: app.getVersion(),
     platform: process.platform,
@@ -937,13 +1046,17 @@ function registerIpcHandlers() {
     persistConfig();
 
     if (next && Object.prototype.hasOwnProperty.call(next, 'launchAtLogin') && next.launchAtLogin !== prev.launchAtLogin) {
-      app.setLoginItemSettings({ openAtLogin: Boolean(config.launchAtLogin), name: 'NotchDisplay', args: ['--background'] });
+      applyLoginItem();
     }
     if (next && Object.prototype.hasOwnProperty.call(next, 'showTaskbarIcon') && mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.setSkipTaskbar(!config.showTaskbarIcon);
     }
     if (next && Object.prototype.hasOwnProperty.call(next, 'eyeRestReminderEnabled')) {
       updateEyeRestTimer();
+    }
+    if (next && Object.prototype.hasOwnProperty.call(next, 'language')) {
+      refreshTrayMenu();
+      broadcastNotchState();
     }
 
     syncNotchWindow();
@@ -1020,7 +1133,7 @@ function registerIpcHandlers() {
   });
 
   ipcMain.handle('toggle-popover', () => { togglePopoverWindow(); return { ok: true }; });
-  ipcMain.handle('quit-app', async () => { isQuitting = true; await resetAllGamma(); app.quit(); return { ok: true }; });
+  ipcMain.handle('quit-app', async () => { isQuitting = true; app.quit(); return { ok: true }; });
 
   // Native Win32 COM audio control via NotchDisplayHelper.exe (zero PowerShell/Add-Type stalls)
   ipcMain.handle('get-audio-info', async () => {
@@ -1216,7 +1329,7 @@ if (gotSingleInstanceLock) {
       persistConfig();
     }
     cleanupLegacyStartupEntries();
-    app.setLoginItemSettings({ openAtLogin: Boolean(config.launchAtLogin), name: 'NotchDisplay', args: ['--background'] });
+    applyLoginItem();
 
     // 1. Initialize instant display list & register ALL IPC handlers BEFORE creating any window
     displaysCache = normalizeDisplays([]);
@@ -1248,16 +1361,31 @@ if (gotSingleInstanceLock) {
     updateEyeRestTimer();
     updateNotchScreenTracker();
     startRuleAndCreativePolling();
-    setTimeout(() => checkGitHubUpdates(true), 5000);
-    updateCheckTimer = setInterval(() => checkGitHubUpdates(true), 2 * 60 * 60 * 1000);
+    // H2: Otomatik güncelleme ayarı gerçekten dikkate alınır
+    const autoCheck = () => { if (config.autoUpdateEnabled !== false) checkGitHubUpdates(true); };
+    setTimeout(autoCheck, 20000);
+    updateCheckTimer = setInterval(autoCheck, 3 * 60 * 60 * 1000);
   });
 }
 
-app.on('before-quit', async () => {
+// H3: Electron async before-quit'i beklemez; ilk çıkışta durdurulur, gama sıfırlanır, sonra gerçekten kapanılır
+let quitCleanupDone = false;
+app.on('before-quit', (e) => {
   isQuitting = true;
+  if (quitCleanupDone) return;
+  e.preventDefault();
   if (pollTimer) clearInterval(pollTimer);
   if (screenTrackTimer) clearInterval(screenTrackTimer);
   if (eyeRestTimer) clearInterval(eyeRestTimer);
   if (updateCheckTimer) clearInterval(updateCheckTimer);
-  await resetAllGamma();
+  const finish = async () => {
+    try { await Promise.race([resetAllGamma(), new Promise((r) => setTimeout(r, 4000))]); } catch {}
+    // Hazır güncelleme varsa kapanırken sessizce kurulur (yeniden açılmaz)
+    if (updateState.status === 'ready' && updateState.installerPath && fs.existsSync(updateState.installerPath)) {
+      await applyWindowsUpdateAndExit(updateState.installerPath, { relaunch: false, exit: false });
+    }
+    quitCleanupDone = true;
+    app.quit();
+  };
+  finish();
 });

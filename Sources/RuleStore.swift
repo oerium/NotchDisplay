@@ -564,6 +564,14 @@ final class DisplayAutomationManager: ObservableObject {
     private init() {
         loadConfig()
         launchAtLogin = FileManager.default.fileExists(atPath: launchAgentURL.path)
+        // M1: Uygulama taşındı/güncellendiyse açılış kaydındaki yol yenilenir
+        if launchAtLogin,
+           let data = try? Data(contentsOf: launchAgentURL),
+           let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
+           let args = plist["ProgramArguments"] as? [String],
+           args.first != Bundle.main.executablePath {
+            setLaunchAtLogin(true)
+        }
         if !config.didApplyBackgroundDefaultsV3 {
             config.menuPrefs.showDockIcon = false
             config.didApplyBackgroundDefaultsV3 = true
@@ -637,6 +645,8 @@ final class DisplayAutomationManager: ObservableObject {
         applyAppearanceMode()
         NotchHubController.shared.syncVisibility()
         BrightnessEngine.shared.resetGamma()
+        updateEyeRestTimer() // M4: sıfırlamada aktif 20-20-20 zamanlayıcısı da durdurulur
+        lastAppliedExternalKeys = [] // M4: başlangıçta takılı monitörler için ayrılma kuralları yeniden değerlendirilir
         refreshHardwareState()
         appendLog(t("Tüm ayarlar varsayılana sıfırlandı.", "All settings were reset to defaults."))
     }
@@ -660,6 +670,13 @@ final class DisplayAutomationManager: ObservableObject {
         try? fm.removeItem(at: legacyPlist)
 
         if enabled {
+            // M1: DMG, App Translocation veya İndirilenler içinden çalışırken kırık açılış kaydı yazılmaz
+            let bundlePath = Bundle.main.bundlePath
+            if bundlePath.hasPrefix("/Volumes/") || bundlePath.contains("/AppTranslocation/") || bundlePath.contains("/Downloads/") {
+                launchAtLogin = false
+                appendLog(t("Otomatik başlatma için önce uygulamayı Uygulamalar klasörüne taşıyın.", "Move the app to Applications before enabling launch at login."))
+                return
+            }
             let dir = launchAgentURL.deletingLastPathComponent()
             try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
             let executablePath = Bundle.main.executablePath ?? "/Applications/NotchDisplay.app/Contents/MacOS/NotchDisplay"
@@ -895,6 +912,8 @@ final class DisplayAutomationManager: ObservableObject {
     }
 
     func updateWhiteDimmingProfile(_ profile: WhiteDimmingProfile, for display: DisplayInfo) {
+        // M2: Kaydırıcı hem Binding.set hem onChanged ile aynı değeri iki kez gönderir; ikincisi yok sayılır
+        if config.whiteDimmingProfilesByKey[display.uniqueKey] == profile { return }
         config.whiteDimmingProfilesByKey[display.uniqueKey] = profile
         saveConfig()
         BrightnessEngine.shared.setWhiteDimming(profile.resolvedParams(), for: display.id)
@@ -1292,5 +1311,6 @@ final class DisplayAutomationManager: ObservableObject {
         if logs.count > 40 {
             logs.removeLast(logs.count - 40)
         }
+        CrashFeedbackManager.shared.logEvent(message) // M10: app.log artık gerçekten doluyor
     }
 }

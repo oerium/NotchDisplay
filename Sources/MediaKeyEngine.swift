@@ -11,6 +11,29 @@ final class MediaKeyEngine {
 
     private init() {}
 
+    var isAccessibilityTrusted: Bool { AXIsProcessTrusted() }
+
+    /// H6: İzin ister ve Sistem Ayarları > Gizlilik > Erişilebilirlik bölümünü açar.
+    func requestAccessibilityPermission() {
+        let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+        _ = AXIsProcessTrustedWithOptions(opts)
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    /// H6: İlk açılışta (yalnızca bir kez) izin yoksa kullanıcıdan istenir; sessizce ölü kalmaz.
+    func startWithFirstRunPrompt() {
+        let key = "NotchDisplay.didPromptAccessibility"
+        let prompted = UserDefaults.standard.bool(forKey: key)
+        if !AXIsProcessTrusted() && !prompted {
+            UserDefaults.standard.set(true, forKey: key)
+            start(promptIfNeeded: true)
+        } else {
+            start(promptIfNeeded: false)
+        }
+    }
+
     func start(promptIfNeeded: Bool = false) {
         observeAccessibilityChanges()
 
@@ -110,8 +133,14 @@ final class MediaKeyEngine {
 
     private func handleEvent(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
         if type == .tapDisabledByUserInput {
-            DispatchQueue.main.async { [weak self] in
-                self?.stopTapOnly()
+            // H6: Güvenli giriş (parola alanı vb.) bitince dinleyici yeniden etkinleştirilir
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+                guard let self else { return }
+                if AXIsProcessTrusted(), let tap = self.eventTap {
+                    CGEvent.tapEnable(tap: tap, enable: true)
+                } else {
+                    self.stopTapOnly()
+                }
             }
             return Unmanaged.passUnretained(event)
         }
@@ -129,6 +158,9 @@ final class MediaKeyEngine {
 
         // Apple Silicon / bazı klavyelerde F1/F2 keyDown 145/144 — normal yazma tuşlarında sıfır ek yük
         if type == .keyDown {
+            if !event.flags.intersection([.maskAlternate, .maskShift, .maskControl, .maskCommand]).isEmpty {
+                return Unmanaged.passUnretained(event)
+            }
             let vk = event.getIntegerValueField(.keyboardEventKeycode)
             if vk == 144 {
                 DispatchQueue.main.async { self.dispatchMediaKey(2) }
@@ -143,6 +175,12 @@ final class MediaKeyEngine {
         guard type.rawValue == 14,
               let nsEvent = NSEvent(cgEvent: event),
               nsEvent.subtype.rawValue == 8 else {
+            return Unmanaged.passUnretained(event)
+        }
+
+        // H6: Option/Shift/Control/Command ile basılan sistem kısayolları (ör. Option+Parlaklık = Ekran ayarları) yutulmaz
+        let mods = nsEvent.modifierFlags.intersection([.option, .shift, .control, .command])
+        if !mods.isEmpty {
             return Unmanaged.passUnretained(event)
         }
 
