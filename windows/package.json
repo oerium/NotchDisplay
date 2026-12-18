@@ -21,6 +21,8 @@
     },
     "files": [
       "main.js",
+      "apply-update.ps1",
+      "update-worker.cjs",
       "preload.js",
       "renderer/**/*",
       "package.json"

@@ -1,6 +1,8 @@
 'use strict';
 
 const { app, BrowserWindow, Tray, Menu, ipcMain, Notification, shell, nativeImage, screen, dialog, clipboard, powerMonitor } = require('electron');
+const updateWorker = require('./update-worker.cjs');
+
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -772,102 +774,16 @@ function shouldSkipAutoInstallLoop(version) {
   return prev.version === version && (prev.attempts || 0) >= 3 && (Date.now() - (prev.timestamp || 0)) < 6 * 60 * 60 * 1000;
 }
 
-function buildWindowsUpdaterScript({ isPortable }) {
-  const logHelper = [
-    '$logFile = $env:OER_LOG_FILE',
-    'function Write-UpdLog($msg) { try { if ($logFile) { $ts = (Get-Date).ToString("yyyy-MM-dd HH:mm:ss"); Add-Content -LiteralPath $logFile -Value "[$ts] $msg" -Encoding UTF8 } } catch {} }'
-  ];
-  if (isPortable) {
-    return [
-      '$ErrorActionPreference = "SilentlyContinue"',
-      ...logHelper,
-      '$waitPid = [int]$env:OER_WAIT_PID',
-      '$installer = $env:OER_INSTALLER',
-      '$appExe = $env:OER_APP_EXE',
-      'Write-UpdLog "Portable guncelleme basladi: waitPid=$waitPid appExe=$appExe installer=$installer"',
-      'for ($i = 0; $i -lt 100; $i++) { if (-not (Get-Process -Id $waitPid -ErrorAction SilentlyContinue)) { break }; Start-Sleep -Milliseconds 300 }',
-      'Get-Process -Name "NotchDisplayHelper" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue',
-      'Start-Sleep -Milliseconds 1500',
-      '$bak = "$appExe.nd-backup"',
-      'Copy-Item -LiteralPath $appExe -Destination $bak -Force',
-      '$ok = $false',
-      'for ($j = 0; $j -lt 25; $j++) { try { Copy-Item -LiteralPath $installer -Destination $appExe -Force -ErrorAction Stop; $ok = $true; break } catch { Start-Sleep -Milliseconds 500 } }',
-      'if (-not $ok) { Write-UpdLog "Portable kopyalama basarisiz; yedek geri yukleniyor"; if (Test-Path -LiteralPath $bak) { Copy-Item -LiteralPath $bak -Destination $appExe -Force } } else { Write-UpdLog "Portable guncelleme basarili" }',
-      'Remove-Item -LiteralPath $bak -Force -ErrorAction SilentlyContinue',
-      'if ($env:OER_RELAUNCH -eq "1" -and (Test-Path -LiteralPath $appExe)) { Start-Process -FilePath $appExe -ArgumentList "--background" }',
-      'Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue'
-    ].join('\r\n');
-  }
-  return [
-    '$ErrorActionPreference = "SilentlyContinue"',
-    ...logHelper,
-    '$waitPid = [int]$env:OER_WAIT_PID',
-    '$procName = $env:OER_PROC_NAME',
-    '$installer = $env:OER_INSTALLER',
-    '$appExe = $env:OER_APP_EXE',
-    '$installDir = $env:OER_INSTALL_DIR',
-    'Write-UpdLog "NSIS guncelleme basladi: waitPid=$waitPid installDir=$installDir installer=$installer"',
-    'for ($i = 0; $i -lt 100; $i++) { if (-not (Get-Process -Id $waitPid -ErrorAction SilentlyContinue)) { break }; Start-Sleep -Milliseconds 300 }',
-    'Get-Process -Name "NotchDisplayHelper" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue',
-    'Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($installDir, [System.StringComparison]::OrdinalIgnoreCase) } | Stop-Process -Force -ErrorAction SilentlyContinue',
-    'Start-Sleep -Milliseconds 1500',
-    '$p = Start-Process -FilePath $installer -ArgumentList "/S" -Wait -PassThru',
-    '$code = if ($null -ne $p) { $p.ExitCode } else { -1 }',
-    'Write-UpdLog "NSIS sessiz kurulum bitti: exitCode=$code"',
-    'if ($code -ne 0) {',
-    '  Write-UpdLog "Yonetici yetkisi ile yeniden deneniyor"',
-    '  $p2 = Start-Process -FilePath $installer -ArgumentList "/S" -Verb RunAs -Wait -PassThru',
-    '  $code2 = if ($null -ne $p2) { $p2.ExitCode } else { -1 }',
-    '  Write-UpdLog "NSIS RunAs bitti: exitCode=$code2"',
-    '}',
-    'Start-Sleep -Milliseconds 1200',
-    '$candidates = @(',
-    '  (Join-Path $env:LOCALAPPDATA "Programs\\notchdisplay\\NotchDisplay.exe"),',
-    '  (Join-Path $env:LOCALAPPDATA "Programs\\NotchDisplay\\NotchDisplay.exe"),',
-    '  $appExe',
-    ') | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Sort-Object { (Get-Item -LiteralPath $_).LastWriteTimeUtc } -Descending',
-    '$targetExe = if ($candidates -and $candidates.Count -gt 0) { $candidates[0] } else { $appExe }',
-    'Write-UpdLog "Hedef exe: $targetExe (relaunch=$env:OER_RELAUNCH)"',
-    'if ($env:OER_RELAUNCH -eq "1" -and (Test-Path -LiteralPath $targetExe)) { Start-Process -FilePath $targetExe -ArgumentList "--background" }',
-    'Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue'
-  ].join('\r\n');
-}
-
 async function applyWindowsUpdateAndExit(installerPath, { relaunch = true, exit = true } = {}) {
   if (updateState.status === 'installing') return;
   updateState = { ...updateState, status: 'installing' };
   broadcastUpdateState();
   recordUpdateAttempt(updateState.latestVersion || '');
 
-  const portableTarget = process.env.PORTABLE_EXECUTABLE_FILE || '';
-  const exePath = portableTarget || process.execPath;
-  const installDir = path.dirname(exePath);
-  const procName = path.basename(exePath, '.exe');
-  const isPortable = Boolean(portableTarget);
-
   try {
-    // Kullanıcıya özel klasör + tahmin edilemeyen ad (paylaşılan %TEMP% yok)
-    const scriptDir = fs.mkdtempSync(path.join(app.getPath('userData'), 'upd-'));
-    const scriptPath = path.join(scriptDir, `${crypto.randomBytes(16).toString('hex')}.ps1`);
-    fs.writeFileSync(scriptPath, buildWindowsUpdaterScript({ isPortable }), 'utf8');
-    const child = spawn('powershell.exe', [
-      '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', scriptPath
-    ], {
-      detached: true,
-      stdio: 'ignore',
-      windowsHide: true,
-      env: {
-        ...process.env,
-        OER_WAIT_PID: String(process.pid),
-        OER_PROC_NAME: procName,
-        OER_INSTALLER: installerPath,
-        OER_APP_EXE: exePath,
-        OER_INSTALL_DIR: installDir,
-        OER_RELAUNCH: relaunch ? '1' : '0',
-        OER_LOG_FILE: path.join(app.getPath('userData'), 'updates', 'updater.log')
-      }
-    });
-    child.unref();
+    await updateWorker.prepare(app.getPath('userData'), {
+      file: installerPath, sha: updateState.sha, version: updateState.latestVersion, relaunch
+    }, 'notchdisplay', 'NotchDisplay.exe', '--background');
     logEvent(`Güncelleme uygulanıyor: v${updateState.latestVersion} (yeniden açma: ${relaunch})`);
   } catch (err) {
     logEvent(`Güncelleme betiği başlatılamadı: ${err.message}`);
@@ -880,7 +796,7 @@ async function applyWindowsUpdateAndExit(installerPath, { relaunch = true, exit 
   if (screenTrackTimer) clearInterval(screenTrackTimer);
   if (eyeRestTimer) clearInterval(eyeRestTimer);
   if (updateCheckTimer) clearInterval(updateCheckTimer);
-  await resetAllGamma();
+  await Promise.race([resetAllGamma(), new Promise(resolve => setTimeout(resolve, 4000))]).catch(() => {});
   if (tray) { try { tray.destroy(); } catch {} tray = null; }
   for (const w of BrowserWindow.getAllWindows()) {
     try { w.destroy(); } catch {}
@@ -894,7 +810,7 @@ function scheduleIdleUpdateApply() {
   if (idleApplyTimer) return;
   idleApplyTimer = setInterval(() => {
     if (updateState.status !== 'ready' || !updateState.installerPath || !fs.existsSync(updateState.installerPath)) return;
-    if (isPausedForCreative || shouldSkipAutoInstallLoop(updateState.latestVersion)) return;
+    if (config.autoUpdateEnabled === false || isPausedForCreative || shouldSkipAutoInstallLoop(updateState.latestVersion)) return;
     let idleSec = 0;
     try { idleSec = powerMonitor.getSystemIdleTime(); } catch {}
     if (idleSec >= 120) applyWindowsUpdateAndExit(updateState.installerPath, { relaunch: true });
@@ -915,6 +831,7 @@ async function checkGitHubUpdates(autoDownload = true, interactive = false) {
     if (!tagMatch) throw new Error('No release tag');
     const rawTag = decodeURIComponent(tagMatch[1]);
     const remote = rawTag.replace(/^[vV]/, '').trim();
+    if (!/^\d+\.\d+\.\d+$/.test(remote)) throw new Error('Invalid version');
     const hasUpdate = Boolean(remote && isNewerVersion(remote, app.getVersion()));
     const releaseUrl = finalUrl;
     if (!hasUpdate) {
@@ -934,7 +851,7 @@ async function checkGitHubUpdates(autoDownload = true, interactive = false) {
       const matches = [];
       for (const line of st.split(/\r?\n/)) {
         const m = line.trim().match(/^([a-f0-9]{64})\s+\*?(.+)$/i);
-        if (m && assetRegex.test(m[2].trim())) matches.push({ sha: m[1].toLowerCase(), name: m[2].trim() });
+        if (m && m[2].trim() === setupName && assetRegex.test(m[2].trim())) matches.push({ sha: m[1].toLowerCase(), name: m[2].trim() });
       }
       if (matches.length !== 1) throw new Error('No verifiable Windows package in SHA256SUMS');
       expectedSha = matches[0].sha;
@@ -947,7 +864,7 @@ async function checkGitHubUpdates(autoDownload = true, interactive = false) {
       updateState = { status: 'downloading', latestVersion: remote, installerPath: '', url: releaseUrl, progress: 0 };
       broadcastUpdateState();
       const dest = await downloadAndVerifyUpdate(setupUrl, ghName, expectedSha);
-      updateState = { status: 'ready', latestVersion: remote, installerPath: dest, url: releaseUrl, progress: 100 };
+      updateState = { status: 'ready', latestVersion: remote, installerPath: dest, sha: expectedSha, url: releaseUrl, progress: 100 };
       broadcastUpdateState();
       const isTR = config.language !== 'en';
       if (interactive) {
@@ -1287,7 +1204,7 @@ function registerIpcHandlers() {
   ipcMain.handle('check-updates', () => checkGitHubUpdates(true, true));
   ipcMain.handle('get-update-state', () => updateState);
   ipcMain.handle('install-ready-update', async () => {
-    if (updateState.installerPath && fs.existsSync(updateState.installerPath)) {
+    if (updateState.status === 'ready' && updateState.installerPath && fs.existsSync(updateState.installerPath)) {
       await applyWindowsUpdateAndExit(updateState.installerPath);
       return { ok: true };
     }
@@ -1335,6 +1252,7 @@ if (gotSingleInstanceLock) {
   });
 
   app.whenReady().then(async () => {
+    updateWorker.confirmStartup(app, app.getPath('userData'));
     if (process.platform === 'win32') {
       app.setAppUserModelId('com.notchdisplay.app');
     }
@@ -1398,7 +1316,7 @@ app.on('before-quit', (e) => {
   const finish = async () => {
     try { await Promise.race([resetAllGamma(), new Promise((r) => setTimeout(r, 4000))]); } catch {}
     // Hazır güncelleme varsa kapanırken sessizce kurulur (yeniden açılmaz)
-    if (updateState.status === 'ready' && updateState.installerPath && fs.existsSync(updateState.installerPath)) {
+    if (config.autoUpdateEnabled !== false && !shouldSkipAutoInstallLoop(updateState.latestVersion) && updateState.status === 'ready' && updateState.installerPath && fs.existsSync(updateState.installerPath)) {
       await applyWindowsUpdateAndExit(updateState.installerPath, { relaunch: false, exit: false });
     }
     quitCleanupDone = true;
