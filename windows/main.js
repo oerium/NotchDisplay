@@ -11,7 +11,7 @@ const crypto = require('crypto');
 const { execFile, spawn } = require('child_process');
 
 const GITHUB_REPO = 'oerium/NotchDisplay';
-const CREATIVE_PROCESSES = new Set(['afterfx', 'adobe premiere pro', 'photoshop', 'resolve']);
+const CREATIVE_PROCESSES = new Set(['afterfx', 'adobe premiere pro', 'photoshop', 'resolve', 'capcut', 'lightroom', 'lightroom classic', 'illustrator', 'figma', 'blender']);
 
 const PRESETS = {
   eyeHealth:    { strength: 0.72, overallDim: 0.22, clarity: 0.65, threshold: 0.56, warmth: 0.22 },
