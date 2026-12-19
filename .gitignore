@@ -22,3 +22,5 @@ Thumbs.db
 
 # Yerel derleme çıktıları
 dist-macos/
+
+/windows/Updater.exe

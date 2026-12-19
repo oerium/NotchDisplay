@@ -783,10 +783,10 @@ async function applyWindowsUpdateAndExit(installerPath, { relaunch = true, exit 
   try {
     await updateWorker.prepare(app.getPath('userData'), {
       file: installerPath, sha: updateState.sha, version: updateState.latestVersion, relaunch
-    }, 'notchdisplay', 'NotchDisplay.exe', '--background');
+    }, 'NotchDisplay.exe', '--background');
     logEvent(`Güncelleme uygulanıyor: v${updateState.latestVersion} (yeniden açma: ${relaunch})`);
   } catch (err) {
-    logEvent(`Güncelleme betiği başlatılamadı: ${err.message}`);
+    logEvent(`Updater.exe başlatılamadı: ${err.message}`);
     updateState = { ...updateState, status: 'ready' };
     return;
   }

@@ -1,12 +1,13 @@
 {
   "name": "notchdisplay",
-  "version": "3.4.5",
+  "version": "3.4.6",
   "description": "NotchDisplay — Eye-comfort white dimming, clarity curve, hardware DDC/CI brightness & contrast control for Windows",
   "main": "main.js",
   "author": "Okan Erdağı (oerium)",
   "license": "MIT",
   "scripts": {
     "start": "electron .",
+    "prebuild:win": "node build-updater.cjs",
     "build:win": "electron-builder --win nsis portable --x64"
   },
   "devDependencies": {
@@ -21,13 +22,13 @@
     },
     "files": [
       "main.js",
-      "apply-update.ps1",
       "update-worker.cjs",
       "preload.js",
       "renderer/**/*",
       "package.json"
     ],
     "extraResources": [
+      {"from": "Updater.exe", "to": "Updater.exe"},
       {
         "from": "native/NotchDisplayHelper.exe",
         "to": "native/NotchDisplayHelper.exe"
