@@ -407,6 +407,14 @@ struct AppConfig: Codable {
     var pauseWhiteDimmingInCreativeApps: Bool = true
     /// 20-20-20 göz dinlendirme hatırlatıcısı (her 20 dakikada bir ekranda nazik HUD uyarısı)
     var eyeRestReminderEnabled: Bool = false
+    /// Kurgu Modu: Orijinal renkleri korumak için beyaz yumuşatma, Night Shift ve mola uyarılarını tek tuşla duraklatır
+    var editingModeEnabled: Bool = false
+    /// Pil & Sıcaklık Uyarısı (düşük pil ve macOS termal baskı bildirimi)
+    var batteryThermalAlertsEnabled: Bool = true
+    /// Düşük pil uyarı eşiği (%10–%35)
+    var lowBatteryThreshold: Int = 20
+    /// Render / Yoğun İşlem göstergesi (gerçek ilerleme varsa %, yoksa dürüst işlem durumu)
+    var renderIndicatorEnabled: Bool = true
     /// Uygulama dili (TR / EN)
     var language: AppLanguage = .tr
     /// Renk teması (8 vurgu rengi)
@@ -422,6 +430,7 @@ struct AppConfig: Codable {
              audioOutputUIDOnDisconnect, menuPrefs, rules,
              whiteDimmingProfilesByKey, pauseWhiteDimmingInAppSwitcher,
              excludeAdobeVideoApps, eyeRestReminderEnabled,
+             editingModeEnabled, batteryThermalAlertsEnabled, lowBatteryThreshold, renderIndicatorEnabled,
              language, accentTheme, appearanceMode, didApplyBackgroundDefaultsV3,
              whiteDimmingEnabledByKey, whiteDimmingStrengthByKey
     }
@@ -441,6 +450,10 @@ struct AppConfig: Codable {
         pauseWhiteDimmingInAppSwitcher = false
         pauseWhiteDimmingInCreativeApps = try c.decodeIfPresent(Bool.self, forKey: .excludeAdobeVideoApps) ?? true
         eyeRestReminderEnabled = try c.decodeIfPresent(Bool.self, forKey: .eyeRestReminderEnabled) ?? false
+        editingModeEnabled = try c.decodeIfPresent(Bool.self, forKey: .editingModeEnabled) ?? false
+        batteryThermalAlertsEnabled = try c.decodeIfPresent(Bool.self, forKey: .batteryThermalAlertsEnabled) ?? true
+        lowBatteryThreshold = max(10, min(35, try c.decodeIfPresent(Int.self, forKey: .lowBatteryThreshold) ?? 20))
+        renderIndicatorEnabled = try c.decodeIfPresent(Bool.self, forKey: .renderIndicatorEnabled) ?? true
         language = try c.decodeIfPresent(AppLanguage.self, forKey: .language) ?? .tr
         accentTheme = try c.decodeIfPresent(AppAccentTheme.self, forKey: .accentTheme) ?? .cyan
         appearanceMode = try c.decodeIfPresent(AppAppearanceMode.self, forKey: .appearanceMode) ?? .system
@@ -479,6 +492,10 @@ struct AppConfig: Codable {
         try c.encode(pauseWhiteDimmingInAppSwitcher, forKey: .pauseWhiteDimmingInAppSwitcher)
         try c.encode(pauseWhiteDimmingInCreativeApps, forKey: .excludeAdobeVideoApps)
         try c.encode(eyeRestReminderEnabled, forKey: .eyeRestReminderEnabled)
+        try c.encode(editingModeEnabled, forKey: .editingModeEnabled)
+        try c.encode(batteryThermalAlertsEnabled, forKey: .batteryThermalAlertsEnabled)
+        try c.encode(lowBatteryThreshold, forKey: .lowBatteryThreshold)
+        try c.encode(renderIndicatorEnabled, forKey: .renderIndicatorEnabled)
         try c.encode(language, forKey: .language)
         try c.encode(accentTheme, forKey: .accentTheme)
         try c.encode(appearanceMode, forKey: .appearanceMode)
@@ -533,8 +550,11 @@ final class DisplayAutomationManager: ObservableObject {
     @Published var launchAtLogin: Bool = false
     @Published var isWhiteDimmingTemporarilyPaused: Bool = false
     @Published var pausedAppName: String? = nil
+    @Published var whiteDimmingStatuses: [CGDirectDisplayID: WhiteDimmingApplyStatus] = [:]
+    @Published var undoableWhiteDimmingKeys: Set<String> = []
 
     private var debounceWorkItem: DispatchWorkItem?
+    private var previousWhiteDimmingByKey: [String: WhiteDimmingProfile] = [:]
     private var lastAppliedExternalKeys: Set<String> = []
     private var isCallbackRegistered = false
     private var isAppSwitcherActive: Bool = false
@@ -717,6 +737,12 @@ final class DisplayAutomationManager: ObservableObject {
             name: NSWorkspace.didActivateApplicationNotification,
             object: nil
         )
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self,
+            selector: #selector(handleSystemDidWake),
+            name: NSWorkspace.didWakeNotification,
+            object: nil
+        )
         evaluateFrontmostApp(NSWorkspace.shared.frontmostApplication)
         updateEyeRestTimer()
     }
@@ -736,7 +762,7 @@ final class DisplayAutomationManager: ObservableObject {
     func updateEyeRestTimer() {
         eyeRestTimer?.invalidate()
         eyeRestTimer = nil
-        guard config.eyeRestReminderEnabled else { return }
+        guard config.eyeRestReminderEnabled && !config.editingModeEnabled else { return }
         eyeRestTimer = Timer.scheduledTimer(withTimeInterval: 20 * 60, repeats: true) { _ in
             OSDHUDController.shared.showEyeRestReminder()
         }
@@ -744,6 +770,14 @@ final class DisplayAutomationManager: ObservableObject {
 
     @objc private func handleScreenParamsChanged() {
         scheduleReevaluation(reason: "Ekran yapılandırması güncellendi")
+    }
+
+    @objc private func handleSystemDidWake() {
+        // Uyku dönüşünde WindowServer gama tablolarını sıfırlayabildiği için kayıtlı ayarları 0.8 sn sonra geri yükle
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
+            guard let self = self else { return }
+            self.applySavedWhiteDimming(for: self.displays)
+        }
     }
 
     @objc private func handleWorkspaceAppActivated(_ notification: Notification) {
@@ -755,10 +789,36 @@ final class DisplayAutomationManager: ObservableObject {
         let bid = (app?.bundleIdentifier ?? "").lowercased()
         let name = (app?.localizedName ?? "").lowercased()
         let exec = (app?.executableURL?.lastPathComponent ?? "").lowercased()
-        let isAE = bid.contains("aftereffects") || name.contains("after effects") || exec.contains("after effects")
-        let isPR = bid.contains("premierepro") || name.contains("premiere pro") || exec.contains("premiere")
-        let isCreative = isAE || isPR
-        pausedAppName = isAE ? "After Effects" : (isPR ? "Premiere Pro" : nil)
+
+        let detectedName: String?
+        if bid.contains("aftereffects") || name.contains("after effects") || exec.contains("after effects") {
+            detectedName = "After Effects"
+        } else if bid.contains("premierepro") || name.contains("premiere pro") || exec.contains("premiere") {
+            detectedName = "Premiere Pro"
+        } else if bid.contains("photoshop") || name.contains("photoshop") || exec.contains("photoshop") {
+            detectedName = "Photoshop"
+        } else if bid.contains("blackmagic-design.davinciresolve") || name.contains("davinci resolve") || exec == "resolve" {
+            detectedName = "DaVinci Resolve"
+        } else if bid.contains("finalcut") || name.contains("final cut pro") {
+            detectedName = "Final Cut Pro"
+        } else if bid.contains("com.apple.motionapp") || name == "motion" {
+            detectedName = "Motion"
+        } else if bid.contains("lightroom") || name.contains("lightroom") {
+            detectedName = "Lightroom"
+        } else if bid.contains("illustrator") || name.contains("illustrator") {
+            detectedName = "Illustrator"
+        } else if bid.contains("capcut") || name.contains("capcut") {
+            detectedName = "CapCut"
+        } else if bid.contains("blender") || name.contains("blender") {
+            detectedName = "Blender"
+        } else if bid.contains("figma") || name.contains("figma") {
+            detectedName = "Figma"
+        } else {
+            detectedName = nil
+        }
+
+        let isCreative = (detectedName != nil)
+        pausedAppName = config.editingModeEnabled ? t("Kurgu Modu", "Studio Mode") : detectedName
         if isCreative != isCreativeAppActive {
             isCreativeAppActive = isCreative
             updateWhiteDimmingSuspension()
@@ -769,12 +829,47 @@ final class DisplayAutomationManager: ObservableObject {
         isAppSwitcherActive = active
     }
 
+    func toggleEditingMode(_ enabled: Bool? = nil) {
+        let next = enabled ?? !config.editingModeEnabled
+        guard config.editingModeEnabled != next else { return }
+        config.editingModeEnabled = next
+        if next && NightShiftBridge.shared.isAvailable {
+            if NightShiftBridge.shared.setEnabled(false) {
+                nightShiftDisabledByApp = true
+            }
+        }
+        saveConfig()
+        updateEyeRestTimer()
+        evaluateFrontmostApp(NSWorkspace.shared.frontmostApplication)
+        updateWhiteDimmingSuspension()
+        appendLog(next
+            ? t("Kurgu Modu açıldı — orijinal renkler korunuyor, beyaz yumuşatma ve mola bildirimleri duraklatıldı.", "Studio Mode enabled — original colors preserved, white softening and eye-rest alerts paused.")
+            : t("Kurgu Modu kapatıldı — kayıtlı ekran konforu ayarları geri yüklendi.", "Studio Mode disabled — saved display comfort settings restored.")
+        )
+    }
+
     func updateWhiteDimmingSuspension() {
-        let shouldSuspend = config.pauseWhiteDimmingInCreativeApps && isCreativeAppActive
+        let shouldSuspend = config.editingModeEnabled || (config.pauseWhiteDimmingInCreativeApps && isCreativeAppActive)
         if isWhiteDimmingTemporarilyPaused != shouldSuspend {
             isWhiteDimmingTemporarilyPaused = shouldSuspend
         }
-        BrightnessEngine.shared.setWhiteDimmingSuspended(shouldSuspend, displayIDs: displays.map { $0.id })
+        if config.editingModeEnabled {
+            pausedAppName = t("Kurgu Modu", "Studio Mode")
+        }
+        BrightnessEngine.shared.setWhiteDimmingSuspended(shouldSuspend, displayIDs: displays.map { $0.id }, smooth: true)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) { [weak self] in
+            self?.syncWhiteDimmingStatuses()
+        }
+    }
+
+    func syncWhiteDimmingStatuses() {
+        var next: [CGDirectDisplayID: WhiteDimmingApplyStatus] = [:]
+        for disp in displays {
+            next[disp.id] = BrightnessEngine.shared.whiteDimmingStatus(for: disp.id)
+        }
+        if whiteDimmingStatuses != next {
+            whiteDimmingStatuses = next
+        }
     }
 
     func refreshHardwareState() {
@@ -911,21 +1006,41 @@ final class DisplayAutomationManager: ObservableObject {
         config.whiteDimmingProfilesByKey[display.uniqueKey] ?? WhiteDimmingProfile()
     }
 
-    func updateWhiteDimmingProfile(_ profile: WhiteDimmingProfile, for display: DisplayInfo) {
+    func canUndoWhiteDimming(for display: DisplayInfo) -> Bool {
+        undoableWhiteDimmingKeys.contains(display.uniqueKey)
+    }
+
+    func updateWhiteDimmingProfile(_ profile: WhiteDimmingProfile, for display: DisplayInfo, recordUndo: Bool = true) {
         // M2: Kaydırıcı hem Binding.set hem onChanged ile aynı değeri iki kez gönderir; ikincisi yok sayılır
-        if config.whiteDimmingProfilesByKey[display.uniqueKey] == profile { return }
+        let current = whiteDimmingProfile(for: display)
+        if current == profile { return }
+        if recordUndo {
+            previousWhiteDimmingByKey[display.uniqueKey] = current
+            undoableWhiteDimmingKeys.insert(display.uniqueKey)
+        }
         config.whiteDimmingProfilesByKey[display.uniqueKey] = profile
         saveConfig()
-        BrightnessEngine.shared.setWhiteDimming(profile.resolvedParams(), for: display.id)
+        let st = BrightnessEngine.shared.setWhiteDimming(profile.resolvedParams(), for: display.id)
+        whiteDimmingStatuses[display.id] = st
         updateWhiteDimmingSuspension()
+    }
+
+    func undoWhiteDimming(for display: DisplayInfo) {
+        guard let prev = previousWhiteDimmingByKey.removeValue(forKey: display.uniqueKey) else { return }
+        undoableWhiteDimmingKeys.remove(display.uniqueKey)
+        config.whiteDimmingProfilesByKey[display.uniqueKey] = prev
+        saveConfig()
+        let st = BrightnessEngine.shared.setWhiteDimming(prev.resolvedParams(), for: display.id)
+        whiteDimmingStatuses[display.id] = st
+        updateWhiteDimmingSuspension()
+        appendLog(t("\(display.name): Beyaz yumuşatma önceki ayarına geri alındı.", "\(display.name): White softening reverted to previous setting."))
     }
 
     func applySavedWhiteDimming(for currentDisplays: [DisplayInfo]) {
         for disp in currentDisplays {
             let profile = whiteDimmingProfile(for: disp)
-            if profile.enabled {
-                BrightnessEngine.shared.setWhiteDimming(profile.resolvedParams(), for: disp.id)
-            }
+            let st = BrightnessEngine.shared.setWhiteDimming(profile.resolvedParams(), for: disp.id)
+            whiteDimmingStatuses[disp.id] = st
         }
         updateWhiteDimmingSuspension()
     }

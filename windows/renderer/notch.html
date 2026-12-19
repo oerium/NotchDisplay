@@ -317,9 +317,10 @@
           <button class="mode-btn" data-preset="codeReading">💻 Kod &amp; Okuma<span class="mode-sub">Konfor</span></button>
         </div>
         <div style="display:flex;gap:6px;justify-content:space-between;align-items:center;margin-top:4px;flex-wrap:wrap;">
-          <div style="display:flex;gap:5px;">
-            <button class="btn-sm" id="btnOffDim">✕ Kapat</button>
-            <button class="btn-sm" id="btnEyeRest">⏱ 20-20-20</button>
+          <div style="display:flex;gap:5px;flex-wrap:wrap;">
+            <button class="btn-sm" id="btnStudioMode" aria-label="Kurgu Modu">🎬 Kurgu Modu</button>
+            <button class="btn-sm" id="btnOffDim" aria-label="Beyaz yumuşatmayı kapat">✕ Kapat</button>
+            <button class="btn-sm" id="btnEyeRest" aria-label="20-20-20 Göz Dinlendirme">⏱ 20-20-20</button>
           </div>
           <div style="display:flex;gap:5px;align-items:center;">
             <button class="btn-sm" id="btnNotchPomo" title="Pomodoro 25/5">🍅 <span id="notchPomoTxt">25:00</span></button>
@@ -327,6 +328,7 @@
             <button class="btn-sm hex-chip" id="btnNotchHex" title="Ekran Renk Seçici (#HEX)"><span class="hex-swatch" id="hexSwatch" style="background:#38bdf8;"></span><span id="hexLabel">HEX</span></button>
           </div>
         </div>
+        <div id="notchStudioBar" style="display:none;gap:6px;align-items:center;margin-top:4px;font-size:10.5px;flex-wrap:wrap;"></div>
       </div>
 
       <!-- 5. Dedicated Quick Shortcuts Tab -->
@@ -471,6 +473,7 @@
     document.querySelectorAll('[data-sc]').forEach((b) => {
       b.addEventListener('click', () => window.notchDisplay.runShortcut(b.getAttribute('data-sc')));
     });
+    document.getElementById('btnStudioMode')?.addEventListener('click', () => window.notchDisplay.toggleEditingMode());
     document.getElementById('btnOffDim').addEventListener('click', () => window.notchDisplay.disableDimmingAll());
     document.getElementById('btnEyeRest').addEventListener('click', () => window.notchDisplay.testEyeRest());
     document.getElementById('scEyeRest2').addEventListener('click', () => window.notchDisplay.testEyeRest());
@@ -670,6 +673,34 @@
       document.getElementById('btnPinToggle').classList.toggle('active', !!st.pinned);
       const dot = document.getElementById('dot');
       dot.className = st.paused ? 'dot paused' : (st.eyeHealthActive ? 'dot' : 'dot off');
+
+      const btnStudio = document.getElementById('btnStudioMode');
+      if (btnStudio) {
+        const em = !!st.editingMode;
+        btnStudio.style.background = em ? '#f59e0b' : 'rgba(245,158,11,0.22)';
+        btnStudio.style.color = em ? '#0b0c10' : '#fff';
+      }
+      const sbar = document.getElementById('notchStudioBar');
+      if (sbar && st.studioState) {
+        const ss = st.studioState;
+        const isEN = (st.language === 'en');
+        const chips = [];
+        if (st.editingMode) chips.push(`<span style="background:rgba(245,158,11,0.2);color:#fbbf24;padding:2px 7px;border-radius:99px;">🎬 ${isEN ? 'Studio · Original Color' : 'Kurgu · Orijinal Renk'}</span>`);
+        if (ss.renderActive) {
+          const m = String(Math.floor((ss.renderElapsedSeconds || 0) / 60)).padStart(2, '0');
+          const s = String((ss.renderElapsedSeconds || 0) % 60).padStart(2, '0');
+          const lbl = typeof ss.renderProgressPercent === 'number' ? `${esc(ss.renderAppName)} ${ss.renderProgressPercent}%` : `${esc(ss.renderAppName)} · ${m}:${s}`;
+          chips.push(`<span style="background:rgba(56,189,248,0.2);color:#38bdf8;padding:2px 7px;border-radius:99px;">⚙ ${lbl}</span>`);
+        }
+        if (ss.lowBatteryWarning && typeof ss.batteryPercent === 'number') {
+          chips.push(`<span style="background:rgba(239,68,68,0.22);color:#f87171;padding:2px 7px;border-radius:99px;">🔋 ${isEN ? 'Bat' : 'Pil'} ${ss.batteryPercent}%</span>`);
+        }
+        if (ss.thermalAvailable && (ss.thermalWarning === 'serious' || ss.thermalWarning === 'critical') && typeof ss.thermalCelsius === 'number') {
+          chips.push(`<span style="background:rgba(249,115,22,0.22);color:#fb923c;padding:2px 7px;border-radius:99px;">🌡 ACPI ${ss.thermalCelsius.toFixed(0)}°C</span>`);
+        }
+        sbar.innerHTML = chips.join('');
+        sbar.style.display = chips.length ? 'flex' : 'none';
+      }
 
       const tabs = st.tabs || { media: true, calendar: true, shelf: true, display: true, shortcuts: true };
       document.querySelectorAll('.htab').forEach((b) => {

@@ -2,8 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
+using System.Management;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace NotchDisplayHelper
 {
@@ -88,6 +90,20 @@ namespace NotchDisplayHelper
 
         [DllImport("user32.dll")]
         static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct SYSTEM_POWER_STATUS
+        {
+            public byte ACLineStatus;
+            public byte BatteryFlag;
+            public byte BatteryLifePercent;
+            public byte SystemStatusFlag;
+            public int BatteryLifeTime;
+            public int BatteryFullLifeTime;
+        }
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern bool GetSystemPowerStatus(out SYSTEM_POWER_STATUS lpSystemPowerStatus);
 
         [Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
         interface IAudioEndpointVolume
@@ -635,6 +651,104 @@ namespace NotchDisplayHelper
                     Console.WriteLine("{\"ok\":true}");
                     return 0;
                 }
+                else if (cmd == "system-health")
+                {
+                    SYSTEM_POWER_STATUS ps;
+                    bool hasBattery = false;
+                    int batteryPercent = -1;
+                    bool isCharging = false;
+                    if (GetSystemPowerStatus(out ps))
+                    {
+                        hasBattery = (ps.BatteryFlag & 128) == 0 && ps.BatteryLifePercent <= 100;
+                        if (hasBattery)
+                        {
+                            batteryPercent = ps.BatteryLifePercent;
+                            isCharging = (ps.ACLineStatus == 1) || ((ps.BatteryFlag & 8) != 0);
+                        }
+                    }
+                    double thermalC = 0.0;
+                    string thermalSrc = "";
+                    bool thermalOk = TryReadAcpiThermalZone(out thermalC, out thermalSrc);
+                    string pctJson = (hasBattery && batteryPercent >= 0) ? batteryPercent.ToString(CultureInfo.InvariantCulture) : "null";
+                    string thmJson = thermalOk ? Math.Round(thermalC, 1).ToString("0.0", CultureInfo.InvariantCulture) : "null";
+                    Console.WriteLine(string.Format(CultureInfo.InvariantCulture,
+                        "{{\"hasBattery\":{0},\"batteryPercent\":{1},\"isCharging\":{2},\"thermalAvailable\":{3},\"thermalCelsius\":{4},\"thermalSource\":\"{5}\"}}",
+                        hasBattery ? "true" : "false", pctJson, isCharging ? "true" : "false",
+                        thermalOk ? "true" : "false", thmJson, EscapeJson(thermalSrc)));
+                    return 0;
+                }
+                else if (cmd == "render-status")
+                {
+                    var dedicated = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+                    {
+                        { "aerender", "After Effects Render" },
+                        { "adobe media encoder", "Media Encoder" },
+                        { "ffmpeg", "FFmpeg" },
+                        { "handbrakecli", "HandBrake" }
+                    };
+                    var interactive = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+                    {
+                        { "afterfx", "After Effects" },
+                        { "adobe premiere pro", "Premiere Pro" },
+                        { "resolve", "DaVinci Resolve" },
+                        { "blender", "Blender" },
+                        { "capcut", "CapCut" }
+                    };
+                    var pctRegex = new Regex(@"\b(100|[1-9]?[0-9])\s*%", RegexOptions.Compiled);
+                    string foundApp = "";
+                    string foundProc = "";
+                    int foundPct = -1;
+                    bool isDedicated = false;
+                    bool active = false;
+
+                    foreach (var p in Process.GetProcesses())
+                    {
+                        try
+                        {
+                            string pn = p.ProcessName ?? "";
+                            if (dedicated.ContainsKey(pn))
+                            {
+                                active = true;
+                                isDedicated = true;
+                                foundApp = dedicated[pn];
+                                foundProc = pn;
+                                string title = "";
+                                try { title = p.MainWindowTitle ?? ""; } catch { }
+                                var m = pctRegex.Match(title);
+                                if (m.Success)
+                                {
+                                    int v;
+                                    if (int.TryParse(m.Groups[1].Value, out v) && v >= 0 && v <= 100) foundPct = v;
+                                }
+                                break;
+                            }
+                            if (!active && interactive.ContainsKey(pn))
+                            {
+                                string title = "";
+                                try { title = p.MainWindowTitle ?? ""; } catch { }
+                                var m = pctRegex.Match(title);
+                                if (m.Success)
+                                {
+                                    int v;
+                                    if (int.TryParse(m.Groups[1].Value, out v) && v >= 0 && v <= 100)
+                                    {
+                                        active = true;
+                                        foundApp = interactive[pn];
+                                        foundProc = pn;
+                                        foundPct = v;
+                                    }
+                                }
+                            }
+                        }
+                        catch { }
+                        finally { try { p.Dispose(); } catch { } }
+                    }
+                    string pctJson = foundPct >= 0 ? foundPct.ToString(CultureInfo.InvariantCulture) : "null";
+                    Console.WriteLine(string.Format(CultureInfo.InvariantCulture,
+                        "{{\"active\":{0},\"appName\":\"{1}\",\"processName\":\"{2}\",\"progressPercent\":{3},\"dedicated\":{4}}}",
+                        active ? "true" : "false", EscapeJson(foundApp), EscapeJson(foundProc), pctJson, isDedicated ? "true" : "false"));
+                    return 0;
+                }
             }
             catch (Exception ex)
             {
@@ -642,6 +756,73 @@ namespace NotchDisplayHelper
                 return 1;
             }
             return 1;
+        }
+
+        static bool TryReadAcpiThermalZone(out double maxCelsius, out string sourceLabel)
+        {
+            maxCelsius = 0.0;
+            sourceLabel = "";
+            bool found = false;
+
+            // 1. Standart kullanıcı yetkisiyle erişilebilen ACPI Termal Bölge sayaçları (Kelvin)
+            try
+            {
+                using (var searcher = new ManagementObjectSearcher(@"root\CIMV2", "SELECT Temperature FROM Win32_PerfFormattedData_Counters_ThermalZoneInformation"))
+                {
+                    foreach (ManagementObject obj in searcher.Get())
+                    {
+                        using (obj)
+                        {
+                            object raw = obj["Temperature"];
+                            if (raw == null) continue;
+                            double kelvin = Convert.ToDouble(raw, CultureInfo.InvariantCulture);
+                            double c = kelvin - 273.15;
+                            if (c >= 15.0 && c <= 125.0)
+                            {
+                                if (!found || c > maxCelsius) maxCelsius = c;
+                                found = true;
+                            }
+                        }
+                    }
+                }
+                if (found)
+                {
+                    sourceLabel = "ACPI Thermal Zone";
+                    return true;
+                }
+            }
+            catch { }
+
+            // 2. Yedek: root\WMI MSAcpi_ThermalZoneTemperature (0.1 Kelvin)
+            try
+            {
+                using (var searcher = new ManagementObjectSearcher(@"root\WMI", "SELECT CurrentTemperature FROM MSAcpi_ThermalZoneTemperature"))
+                {
+                    foreach (ManagementObject obj in searcher.Get())
+                    {
+                        using (obj)
+                        {
+                            object raw = obj["CurrentTemperature"];
+                            if (raw == null) continue;
+                            double tenthKelvin = Convert.ToDouble(raw, CultureInfo.InvariantCulture);
+                            double c = (tenthKelvin / 10.0) - 273.15;
+                            if (c >= 15.0 && c <= 125.0)
+                            {
+                                if (!found || c > maxCelsius) maxCelsius = c;
+                                found = true;
+                            }
+                        }
+                    }
+                }
+                if (found)
+                {
+                    sourceLabel = "ACPI Thermal Zone";
+                    return true;
+                }
+            }
+            catch { }
+
+            return false;
         }
 
         static double Clamp(double v, double lo, double hi)

@@ -24,8 +24,13 @@ const I18N = {
     applyEyeHealth: 'Göz Sağlığı Modu', applyNight: 'Gece / Okuma', applyCrisp: 'Canlı Beyaz', applyPaper: 'Yumuşak Kağıt',
     applyStudio: 'Stüdyo', applyGaming: 'Oyun', applyCode: 'Kod & Okuma', disableAll: 'Kapat',
     smartRulesTitle: 'Akıllı İstisnalar & Göz Dinlendirme',
-    pauseCreativeLabel: "After Effects, Premiere Pro ve Photoshop aktifken Beyaz Kısma'yı otomatik duraklat",
+    pauseCreativeLabel: 'After Effects, Premiere Pro, Photoshop, Resolve ve tasarım uygulamalarında orijinal renkleri koru',
     eyeRestLabel: "20-20-20 Göz Dinlendirme Hatırlatıcısı (her 20 dk'da 20 sn uzağa bak)", test: 'Test Et',
+    studioToolsTitle: 'Stüdyo & Kurgu Araçları',
+    editingModeLabel: 'Kurgu Modu (Orijinal renkleri koru — beyaz yumuşatma ve mola uyarılarını tek tuşla duraklat)',
+    batteryThermalLabel: 'Pil & Sıcaklık Uyarısı (düşük pil ve donanım ısınma bildirimi)',
+    lowBatteryThresholdLabel: 'Eşik:',
+    renderIndicatorLabel: 'Render / Yoğun İşlem Göstergesi (gerçek ilerleme varsa %, yoksa dürüst işlem durumu)',
     rulesTitle: 'Uygulamaya Özel Otomatik Kurallar',
     rulesDesc: 'Belirli bir uygulama ön plana geçtiğinde Beyaz Kısma otomatik duraklatılır veya seçtiğin mod uygulanır.',
     ruleDisable: "Beyaz Kısma'yı Duraklat", addRule: '+ Ekle',
@@ -89,8 +94,13 @@ const I18N = {
     applyEyeHealth: 'Eye Health', applyNight: 'Night / Reading', applyCrisp: 'Crisp White', applyPaper: 'Soft Paper',
     applyStudio: 'Studio', applyGaming: 'Gaming', applyCode: 'Code & Reading', disableAll: 'Disable',
     smartRulesTitle: 'Smart Exclusions & Eye Rest',
-    pauseCreativeLabel: 'Auto-pause White Dimming when After Effects, Premiere Pro or Photoshop is active',
+    pauseCreativeLabel: 'Preserve original colors in After Effects, Premiere Pro, Photoshop, Resolve & creative apps',
     eyeRestLabel: '20-20-20 Eye Rest Reminder (look 6m away for 20s every 20 min)', test: 'Test',
+    studioToolsTitle: 'Studio & Editing Tools',
+    editingModeLabel: 'Studio Mode (Preserve original colors — pause white softening & eye-rest alerts in one click)',
+    batteryThermalLabel: 'Battery & Thermal Alerts (low battery and hardware thermal notifications)',
+    lowBatteryThresholdLabel: 'Threshold:',
+    renderIndicatorLabel: 'Render / Heavy Task Indicator (real % if available, otherwise honest process status)',
     rulesTitle: 'App-Specific Automation Rules',
     rulesDesc: 'Automatically pause White Dimming or apply a preset when a specific app becomes active.',
     ruleDisable: 'Pause White Dimming', addRule: '+ Add',
@@ -146,6 +156,9 @@ const I18N = {
 
 let displays = [];
 let config = { language: 'tr', appearanceMode: 'system', accentTheme: 'ocean', rules: [], profiles: {} };
+let gammaStatusMap = {};
+let studioStateCache = {};
+let undoableDevices = new Set();
 let appVersion = '3.3.5';
 const prefersDark = window.matchMedia('(prefers-color-scheme: dark)');
 
@@ -267,22 +280,75 @@ function renderDisplays() {
 function renderEyeHealthMonitors() {
   const wrap = document.getElementById('eyeHealthMonitors');
   if (!displays.length) { wrap.innerHTML = ''; return; }
+  const isTR = config.language !== 'en';
   wrap.innerHTML = displays.map((d) => {
     const p = config.profiles[d.deviceName] || { enabled: false, strength: 0.72, overallDim: 0.22, clarity: 0.65, threshold: 0.56, warmth: 0.22 };
+    const st = gammaStatusMap[d.deviceName] || (p.enabled ? 'applied' : 'off');
+    const hdrWarn = (p.enabled && st === 'blocked_hdr')
+      ? `<div style="margin:6px 0;padding:6px 9px;border-radius:8px;background:rgba(245,158,11,0.16);color:#f59e0b;font-size:11.5px;">⚠ ${isTR ? 'Windows HDR veya Otomatik Renk Yönetimi bu ekranda gama değişimini engelliyor; ayar şu an uygulanamıyor.' : 'Windows HDR or Auto Color Management blocks gamma changes on this display; setting is not currently applied.'}</div>`
+      : '';
+    const pausedNote = (p.enabled && st === 'suspended')
+      ? `<span style="font-size:11px;color:#f59e0b;margin-right:6px;">(${isTR ? 'Duraklatıldı' : 'Paused'})</span>`
+      : '';
+    const undoBtn = undoableDevices.has(d.deviceName)
+      ? `<button type="button" class="btn-ghost sm" data-p-undo="${esc(d.deviceName)}" aria-label="${isTR ? 'Önceki ayara geri dön' : 'Undo last change'}">↺ ${isTR ? 'Geri Al' : 'Undo'}</button>`
+      : '';
+    const strPct = Math.round((p.strength ?? 0.72) * 100);
     return `
       <div class="glass-card" data-prof-dev="${esc(d.deviceName)}">
         <div class="toggle-between">
           <strong>${esc(d.name || d.deviceName)}</strong>
-          <label class="toggle-row"><input type="checkbox" data-p-en="${esc(d.deviceName)}" ${p.enabled ? 'checked' : ''} /><span>${esc(t('active'))}</span></label>
+          <div style="display:flex;align-items:center;gap:8px;">
+            ${pausedNote}
+            ${undoBtn}
+            <label class="toggle-row"><input type="checkbox" data-p-en="${esc(d.deviceName)}" ${p.enabled ? 'checked' : ''} aria-label="${esc(d.name || d.deviceName)} ${esc(t('active'))}" /><span>${esc(t('active'))}</span></label>
+          </div>
         </div>
-        <div class="slider-row"><span>${esc(t('whiteDim'))}</span><input type="range" min="0" max="100" value="${Math.round((p.strength ?? 0.72) * 100)}" data-p-key="strength" /><span class="val-mono">${Math.round((p.strength ?? 0.72) * 100)}%</span></div>
-        <div class="slider-row"><span>${esc(t('overallDim'))}</span><input type="range" min="0" max="50" value="${Math.round(Math.min(0.5, p.overallDim ?? 0.22) * 100)}" data-p-key="overallDim" /><span class="val-mono">${Math.round((p.overallDim ?? 0.22) * 100)}%</span></div>
-        <div class="slider-row"><span>${esc(t('clarity'))}</span><input type="range" min="0" max="100" value="${Math.round((p.clarity ?? 0.65) * 100)}" data-p-key="clarity" /><span class="val-mono">${Math.round((p.clarity ?? 0.65) * 100)}%</span></div>
-        <div class="slider-row"><span>${esc(t('warmth'))}</span><input type="range" min="-100" max="100" value="${Math.round((p.warmth ?? 0.22) * 100)}" data-p-key="warmth" /><span class="val-mono">${Math.round((p.warmth ?? 0.22) * 100)}%</span></div>
-        <div class="slider-row"><span>${esc(t('threshold'))}</span><input type="range" min="30" max="95" value="${Math.round((p.threshold ?? 0.56) * 100)}" data-p-key="threshold" /><span class="val-mono">${Math.round((p.threshold ?? 0.56) * 100)}%</span></div>
+        ${hdrWarn}
+        <div class="slider-row">
+          <span>${esc(t('whiteDim'))}</span>
+          <div style="display:flex;align-items:center;gap:5px;flex:1;">
+            <button type="button" class="btn-ghost sm" data-p-step="-5" aria-label="${isTR ? 'Beyaz yumuşatmayı %5 azalt' : 'Decrease white softening by 5%'}" style="padding:2px 7px;">−</button>
+            <input type="range" min="0" max="100" value="${strPct}" data-p-key="strength" aria-label="${esc(t('whiteDim'))}" style="flex:1;" />
+            <button type="button" class="btn-ghost sm" data-p-step="5" aria-label="${isTR ? 'Beyaz yumuşatmayı %5 artır' : 'Increase white softening by 5%'}" style="padding:2px 7px;">+</button>
+          </div>
+          <span class="val-mono">${strPct}%</span>
+        </div>
+        <div class="slider-row"><span>${esc(t('overallDim'))}</span><input type="range" min="0" max="50" value="${Math.round(Math.min(0.5, p.overallDim ?? 0.22) * 100)}" data-p-key="overallDim" aria-label="${esc(t('overallDim'))}" /><span class="val-mono">${Math.round((p.overallDim ?? 0.22) * 100)}%</span></div>
+        <div class="slider-row"><span>${esc(t('clarity'))}</span><input type="range" min="0" max="100" value="${Math.round((p.clarity ?? 0.65) * 100)}" data-p-key="clarity" aria-label="${esc(t('clarity'))}" /><span class="val-mono">${Math.round((p.clarity ?? 0.65) * 100)}%</span></div>
+        <div class="slider-row"><span>${esc(t('warmth'))}</span><input type="range" min="-100" max="100" value="${Math.round((p.warmth ?? 0.22) * 100)}" data-p-key="warmth" aria-label="${esc(t('warmth'))}" /><span class="val-mono">${Math.round((p.warmth ?? 0.22) * 100)}%</span></div>
+        <div class="slider-row"><span>${esc(t('threshold'))}</span><input type="range" min="30" max="95" value="${Math.round((p.threshold ?? 0.56) * 100)}" data-p-key="threshold" aria-label="${esc(t('threshold'))}" /><span class="val-mono">${Math.round((p.threshold ?? 0.56) * 100)}%</span></div>
       </div>
     `;
   }).join('');
+}
+
+function renderStudioStatus() {
+  const isTR = config.language !== 'en';
+  const batEl = document.getElementById('studioBatteryStatus');
+  const renEl = document.getElementById('studioRenderStatus');
+  if (batEl) {
+    const st = studioStateCache || {};
+    let batTxt = st.hasBattery && typeof st.batteryPercent === 'number'
+      ? (isTR ? `Pil: %${st.batteryPercent}${st.isCharging ? ' (Şarjda)' : ''}` : `Battery: ${st.batteryPercent}%${st.isCharging ? ' (Charging)' : ''}`)
+      : (isTR ? 'Masaüstü güç (pil yok)' : 'Desktop power (no battery)');
+    let thmTxt = st.thermalAvailable && typeof st.thermalCelsius === 'number'
+      ? (isTR ? ` · ACPI Termal Bölge: ${st.thermalCelsius.toFixed(1)}°C` : ` · ACPI Thermal Zone: ${st.thermalCelsius.toFixed(1)}°C`)
+      : (isTR ? ' · Sıcaklık: Ölçülemiyor' : ' · Thermal: Unavailable');
+    batEl.textContent = batTxt + thmTxt;
+  }
+  if (renEl) {
+    const st = studioStateCache || {};
+    if (st.renderActive) {
+      const m = String(Math.floor((st.renderElapsedSeconds || 0) / 60)).padStart(2, '0');
+      const s = String((st.renderElapsedSeconds || 0) % 60).padStart(2, '0');
+      renEl.textContent = typeof st.renderProgressPercent === 'number'
+        ? (isTR ? `${st.renderAppName} · İlerleme %${st.renderProgressPercent} (${m}:${s})` : `${st.renderAppName} · Progress ${st.renderProgressPercent}% (${m}:${s})`)
+        : (isTR ? `${st.renderAppName} · İşlem aktif (${m}:${s})` : `${st.renderAppName} · Process active (${m}:${s})`);
+    } else {
+      renEl.textContent = isTR ? 'Aktif render/dışa aktarım algılanmadı' : 'No active render/export detected';
+    }
+  }
 }
 
 function syncFormControls() {
@@ -302,6 +368,15 @@ function syncFormControls() {
   if (chkAU) chkAU.checked = config.autoUpdateEnabled !== false;
   document.getElementById('chkPauseCreative').checked = config.pauseInCreativeApps !== false;
   document.getElementById('chkEyeRest').checked = !!config.eyeRestReminderEnabled;
+  const chkEM = document.getElementById('chkEditingMode');
+  if (chkEM) chkEM.checked = !!config.editingModeEnabled;
+  const chkBT = document.getElementById('chkBatteryThermal');
+  if (chkBT) chkBT.checked = config.batteryThermalAlertsEnabled !== false;
+  const numThr = document.getElementById('numLowBatteryThreshold');
+  if (numThr) numThr.value = String(config.lowBatteryThreshold ?? 20);
+  const chkRI = document.getElementById('chkRenderIndicator');
+  if (chkRI) chkRI.checked = config.renderIndicatorEnabled !== false;
+  renderStudioStatus();
   document.getElementById('chkNotchHub').checked = config.notchHubEnabled !== false;
   document.getElementById('chkNotchAutoExpand').checked = config.notchAutoExpand !== false;
   document.getElementById('chkNotchPinned').checked = !!config.notchPinned;
@@ -511,19 +586,66 @@ async function init() {
     if (!card) return;
     const dev = card.getAttribute('data-prof-dev');
     const cur = { enabled: true, strength: 0.72, overallDim: 0.22, clarity: 0.65, threshold: 0.56, warmth: 0.22, ...(config.profiles[dev] || {}) };
+    undoableDevices.add(dev);
     if (e.target.hasAttribute('data-p-en')) {
       cur.enabled = e.target.checked;
       config.profiles[dev] = cur;
-      window.notchDisplay.applyProfile(dev, cur);
+      window.notchDisplay.applyProfile(dev, cur).then(() => renderEyeHealthMonitors());
       return;
     } else if (e.target.hasAttribute('data-p-key')) {
       const k = e.target.getAttribute('data-p-key');
       cur[k] = Number(e.target.value) / 100;
-      const valEl = e.target.nextElementSibling;
+      const row = e.target.closest('.slider-row');
+      const valEl = row ? row.querySelector('.val-mono') : e.target.nextElementSibling;
       if (valEl) valEl.textContent = `${e.target.value}%`;
     }
     config.profiles[dev] = cur;
     debouncedApplyProfile(dev, cur);
+  });
+
+  document.getElementById('eyeHealthMonitors').addEventListener('click', async (e) => {
+    const undoBtn = e.target.closest('button[data-p-undo]');
+    if (undoBtn) {
+      const dev = undoBtn.getAttribute('data-p-undo');
+      const res = await window.notchDisplay.undoProfile(dev);
+      if (res && res.ok) {
+        undoableDevices.delete(dev);
+        if (res.config) config = res.config;
+        if (res.gammaStatus) gammaStatusMap = res.gammaStatus;
+        renderEyeHealthMonitors();
+      }
+      return;
+    }
+    const stepBtn = e.target.closest('button[data-p-step]');
+    if (stepBtn) {
+      const card = stepBtn.closest('[data-prof-dev]');
+      if (!card) return;
+      const dev = card.getAttribute('data-prof-dev');
+      const delta = Number(stepBtn.getAttribute('data-p-step')) / 100;
+      const cur = { enabled: true, strength: 0.72, overallDim: 0.22, clarity: 0.65, threshold: 0.56, warmth: 0.22, ...(config.profiles[dev] || {}) };
+      cur.strength = Math.max(0, Math.min(1, Math.round(((cur.strength ?? 0.72) + delta) * 100) / 100));
+      undoableDevices.add(dev);
+      config.profiles[dev] = cur;
+      await window.notchDisplay.applyProfile(dev, cur);
+      renderEyeHealthMonitors();
+    }
+  });
+
+  document.getElementById('chkEditingMode')?.addEventListener('change', async (e) => {
+    const res = await window.notchDisplay.toggleEditingMode(e.target.checked);
+    if (res && res.config) config = res.config;
+    renderStudioStatus();
+  });
+  document.getElementById('chkBatteryThermal')?.addEventListener('change', async (e) => {
+    config = await window.notchDisplay.saveConfig({ batteryThermalAlertsEnabled: e.target.checked });
+  });
+  document.getElementById('numLowBatteryThreshold')?.addEventListener('change', async (e) => {
+    const val = Math.max(10, Math.min(35, Number(e.target.value) || 20));
+    e.target.value = String(val);
+    config = await window.notchDisplay.saveConfig({ lowBatteryThreshold: val });
+  });
+  document.getElementById('chkRenderIndicator')?.addEventListener('change', async (e) => {
+    config = await window.notchDisplay.saveConfig({ renderIndicatorEnabled: e.target.checked });
   });
 
   document.getElementById('refProfilesGrid')?.addEventListener('click', async (e) => {
@@ -672,6 +794,24 @@ async function init() {
         syncFormControls();
       }
     });
+  }
+  if (window.notchDisplay.onStudioState) {
+    window.notchDisplay.onStudioState((st) => {
+      studioStateCache = st || {};
+      renderStudioStatus();
+    });
+  }
+  if (window.notchDisplay.onGammaStatus) {
+    window.notchDisplay.onGammaStatus((map) => {
+      gammaStatusMap = map || {};
+      renderEyeHealthMonitors();
+    });
+  }
+  if (window.notchDisplay.getStudioState) {
+    window.notchDisplay.getStudioState().then((st) => { studioStateCache = st || {}; renderStudioStatus(); }).catch(() => {});
+  }
+  if (window.notchDisplay.getGammaStatus) {
+    window.notchDisplay.getGammaStatus().then((map) => { gammaStatusMap = map || {}; renderEyeHealthMonitors(); }).catch(() => {});
   }
 }
 

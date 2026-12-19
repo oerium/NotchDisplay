@@ -1386,6 +1386,7 @@ struct GlassDisplayCard: View {
     let display: DisplayInfo
     @ObservedObject var manager: DisplayAutomationManager
     @State private var showColorPickerPopover = false
+    @State private var showFineWhiteControls = false
 
     private var mode: BrightnessControlMode {
         manager.controlModes[display.id] ?? (display.isBuiltIn ? .appleNative : .softwareGamma)
@@ -1694,10 +1695,12 @@ struct GlassDisplayCard: View {
             // Ekran bazlı Beyaz Kısma (Yüksek Eşikli Highlight Roll-Off + Modlar)
             VStack(alignment: .leading, spacing: 6) {
                 let profile = manager.whiteDimmingProfile(for: display)
+                let wdStatus = manager.whiteDimmingStatuses[display.id] ?? .off
+                let isEffectivelyPaused = profile.enabled && manager.isWhiteDimmingTemporarilyPaused
                 HStack(spacing: 6) {
                     Image(systemName: "sun.haze")
                         .font(.system(size: 12, weight: .medium))
-                        .foregroundColor(profile.enabled ? .accentColor : .secondary)
+                        .foregroundColor(profile.enabled ? (isEffectivelyPaused ? .orange : .accentColor) : .secondary)
                         .frame(width: 20, height: 18)
 
                     Text(lang.t("Beyaz Kısma", "White Dimming"))
@@ -1705,6 +1708,22 @@ struct GlassDisplayCard: View {
                         .foregroundColor(.primary.opacity(0.86))
 
                     Spacer()
+
+                    if manager.canUndoWhiteDimming(for: display) {
+                        Button {
+                            manager.undoWhiteDimming(for: display)
+                        } label: {
+                            Image(systemName: "arrow.uturn.backward")
+                                .font(.system(size: 9.5, weight: .semibold))
+                                .foregroundColor(.primary.opacity(0.82))
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 3)
+                                .background(Capsule().fill(Color.primary.opacity(0.08)))
+                        }
+                        .buttonStyle(.plain)
+                        .help(lang.t("Önceki beyaz yumuşatma ayarına tek tuşla geri dön", "Revert to the previous white softening setting"))
+                        .accessibilityLabel(lang.t("Beyaz yumuşatmayı geri al", "Undo white softening"))
+                    }
 
                     if profile.enabled {
                         Menu {
@@ -1739,6 +1758,7 @@ struct GlassDisplayCard: View {
                         }
                         .menuStyle(.borderlessButton)
                         .fixedSize()
+                        .accessibilityLabel(lang.t("Beyaz yumuşatma ön ayarı", "White softening preset"))
                     }
 
                     Button {
@@ -1748,9 +1768,11 @@ struct GlassDisplayCard: View {
                     } label: {
                         HStack(spacing: 4) {
                             Circle()
-                                .fill(profile.enabled ? Color.accentColor : Color.secondary.opacity(0.4))
+                                .fill(profile.enabled ? (wdStatus.warningMessage(lang) != nil ? Color.orange : (isEffectivelyPaused ? Color.orange : Color.accentColor)) : Color.secondary.opacity(0.4))
                                 .frame(width: 5.5, height: 5.5)
-                            Text(profile.enabled ? lang.t("Açık", "On") : lang.t("Kapalı", "Off"))
+                            Text(profile.enabled
+                                 ? (isEffectivelyPaused ? lang.t("Duraklatıldı", "Paused") : lang.t("Açık", "On"))
+                                 : lang.t("Kapalı", "Off"))
                                 .font(.system(size: 10, weight: .medium))
                                 .foregroundColor(profile.enabled ? .primary : .secondary)
                         }
@@ -1761,35 +1783,94 @@ struct GlassDisplayCard: View {
                     }
                     .buttonStyle(.plain)
                     .help(lang.t("Koyu alanlara ve metin netliğine dokunmadan sadece parlak beyazları yumuşatır", "Softens bright whites without affecting dark areas or text clarity"))
+                    .accessibilityLabel(lang.t("Beyaz yumuşatmayı aç veya kapat", "Toggle white softening"))
+                }
+
+                if let warn = wdStatus.warningMessage(lang), profile.enabled {
+                    HStack(spacing: 5) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.system(size: 9.5))
+                            .foregroundColor(.orange)
+                        Text(warn)
+                            .font(.system(size: 9.5))
+                            .foregroundColor(.orange)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 4)
+                    .background(RoundedRectangle(cornerRadius: 7).fill(Color.orange.opacity(0.12)))
                 }
 
                 if profile.enabled {
-                    GlassSlimSlider(
-                        value: Binding(
-                            get: { profile.strength },
-                            set: {
-                                var updated = profile
-                                updated.strength = $0
-                                manager.updateWhiteDimmingProfile(updated, for: display)
-                            }
-                        ),
-                        iconName: "drop.halffull",
-                        showPercentage: true,
-                        tintColor: .white.opacity(0.9)
-                    ) { newStrength in
-                        var updated = profile
-                        updated.strength = newStrength
-                        manager.updateWhiteDimmingProfile(updated, for: display)
-                    }
-                    .help(lang.t("Beyaz kısma şiddeti", "White dimming strength"))
+                    HStack(spacing: 5) {
+                        Button {
+                            var updated = profile
+                            updated.strength = max(0.0, ((profile.strength - 0.05) * 100).rounded() / 100)
+                            manager.updateWhiteDimmingProfile(updated, for: display)
+                        } label: {
+                            Image(systemName: "minus")
+                                .font(.system(size: 9, weight: .bold))
+                                .frame(width: 18, height: 18)
+                                .background(Circle().fill(Color.primary.opacity(0.08)))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(lang.t("Beyaz yumuşatmayı %5 azalt", "Decrease white softening by 5%"))
 
-                    if profile.preset == .custom {
+                        GlassSlimSlider(
+                            value: Binding(
+                                get: { profile.strength },
+                                set: {
+                                    var updated = profile
+                                    updated.strength = $0
+                                    manager.updateWhiteDimmingProfile(updated, for: display)
+                                }
+                            ),
+                            iconName: "drop.halffull",
+                            showPercentage: true,
+                            tintColor: .white.opacity(0.9)
+                        ) { newStrength in
+                            var updated = profile
+                            updated.strength = newStrength
+                            manager.updateWhiteDimmingProfile(updated, for: display)
+                        }
+                        .help(lang.t("Beyaz kısma şiddeti (yalnızca parlak beyazları yumuşatır)", "White softening strength (selectively softens bright whites)"))
+                        .accessibilityLabel(lang.t("Beyaz yumuşatma şiddeti", "White softening strength"))
+
+                        Button {
+                            var updated = profile
+                            updated.strength = min(1.0, ((profile.strength + 0.05) * 100).rounded() / 100)
+                            manager.updateWhiteDimmingProfile(updated, for: display)
+                        } label: {
+                            Image(systemName: "plus")
+                                .font(.system(size: 9, weight: .bold))
+                                .frame(width: 18, height: 18)
+                                .background(Circle().fill(Color.primary.opacity(0.08)))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(lang.t("Beyaz yumuşatmayı %5 artır", "Increase white softening by 5%"))
+
+                        Button {
+                            showFineWhiteControls.toggle()
+                        } label: {
+                            Image(systemName: (showFineWhiteControls || profile.preset == .custom) ? "slider.horizontal.3" : "slider.horizontal.3")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundColor((showFineWhiteControls || profile.preset == .custom) ? .accentColor : .secondary)
+                                .frame(width: 20, height: 18)
+                                .background(RoundedRectangle(cornerRadius: 5).fill(Color.primary.opacity((showFineWhiteControls || profile.preset == .custom) ? 0.14 : 0.06)))
+                        }
+                        .buttonStyle(.plain)
+                        .help(lang.t("Genel karartma, netlik, eşik ve sıcaklık ince ayarlarını göster/gizle", "Show or hide overall dimming, clarity, threshold, and warmth controls"))
+                        .accessibilityLabel(lang.t("İnce beyaz yumuşatma ayarları", "Fine white softening controls"))
+                    }
+
+                    if showFineWhiteControls || profile.preset == .custom {
                         let normDim = max(0, min(1, profile.overallDim / 0.50))
                         GlassSlimSlider(
                             value: Binding(
                                 get: { normDim },
                                 set: {
                                     var updated = profile
+                                    updated.preset = .custom
                                     updated.overallDim = $0 * 0.50
                                     manager.updateWhiteDimmingProfile(updated, for: display)
                                 }
@@ -1800,16 +1881,19 @@ struct GlassDisplayCard: View {
                             tintColor: .indigo.opacity(0.85)
                         ) { newNorm in
                             var updated = profile
+                            updated.preset = .custom
                             updated.overallDim = newNorm * 0.50
                             manager.updateWhiteDimmingProfile(updated, for: display)
                         }
-                        .help(lang.t("Genel Parlaklık Düşüşü: Ekranın genel parlaklığını ek %50'ye kadar azaltır", "Overall Dimming: Reduces overall display luminance by up to an extra 50%"))
+                        .help(lang.t("Genel Karartma (beyaz yumuşatmadan bağımsız): Ekranın genel parlaklığını ek %50'ye kadar azaltır", "Overall Dimming (separate from white roll-off): Reduces overall luminance by up to 50%"))
+                        .accessibilityLabel(lang.t("Genel karartma", "Overall dimming"))
 
                         GlassSlimSlider(
                             value: Binding(
                                 get: { profile.clarity },
                                 set: {
                                     var updated = profile
+                                    updated.preset = .custom
                                     updated.clarity = $0
                                     manager.updateWhiteDimmingProfile(updated, for: display)
                                 }
@@ -1820,10 +1904,12 @@ struct GlassDisplayCard: View {
                             tintColor: .green.opacity(0.85)
                         ) { newClarity in
                             var updated = profile
+                            updated.preset = .custom
                             updated.clarity = newClarity
                             manager.updateWhiteDimmingProfile(updated, for: display)
                         }
-                        .help(lang.t("Netlik: Koyu metin ve kenar keskinliğini artırır", "Clarity: Boosts dark text and edge crispness"))
+                        .help(lang.t("Netlik: Koyu metin, açık gri ayrıntı ve gölge ayrımını korur", "Clarity: Preserves dark text, light-gray detail, and shadow separation"))
+                        .accessibilityLabel(lang.t("Metin ve ayrıntı netliği", "Text and detail clarity"))
 
                         let minT = 0.45
                         let maxT = 0.90
@@ -1833,6 +1919,7 @@ struct GlassDisplayCard: View {
                                 get: { normT },
                                 set: {
                                     var updated = profile
+                                    updated.preset = .custom
                                     updated.threshold = minT + $0 * (maxT - minT)
                                     manager.updateWhiteDimmingProfile(updated, for: display)
                                 }
@@ -1843,10 +1930,12 @@ struct GlassDisplayCard: View {
                             tintColor: .cyan.opacity(0.85)
                         ) { newNorm in
                             var updated = profile
+                            updated.preset = .custom
                             updated.threshold = minT + newNorm * (maxT - minT)
                             manager.updateWhiteDimmingProfile(updated, for: display)
                         }
                         .help(lang.t("Eşik: Hangi parlaklık seviyesinden itibaren beyaz kısılacağını belirler", "Threshold: Sets the luminance level where white roll-off begins"))
+                        .accessibilityLabel(lang.t("Beyaz yumuşatma eşiği", "White roll-off threshold"))
 
                         let normW = max(0, min(1, (profile.warmth + 1.0) / 2.0))
                         let warmthText = profile.warmth > 0.12 ? lang.t("Sıcak", "Warm") : (profile.warmth < -0.12 ? lang.t("Serin", "Cool") : lang.t("Nötr", "Neutral"))
@@ -1855,6 +1944,7 @@ struct GlassDisplayCard: View {
                                 get: { normW },
                                 set: {
                                     var updated = profile
+                                    updated.preset = .custom
                                     let raw = ($0 * 2.0) - 1.0
                                     updated.warmth = abs(raw) < 0.08 ? 0.0 : raw
                                     manager.updateWhiteDimmingProfile(updated, for: display)
@@ -1866,11 +1956,13 @@ struct GlassDisplayCard: View {
                             tintColor: profile.warmth > 0.12 ? .orange.opacity(0.85) : (profile.warmth < -0.12 ? .blue.opacity(0.85) : .white.opacity(0.85))
                         ) { newNorm in
                             var updated = profile
+                            updated.preset = .custom
                             let raw = (newNorm * 2.0) - 1.0
                             updated.warmth = abs(raw) < 0.08 ? 0.0 : raw
                             manager.updateWhiteDimmingProfile(updated, for: display)
                         }
-                        .help(lang.t("Beyaz Tonu: Yalnızca parlak beyazları serin, nötr veya sıcak kağıt tonuna dengeler", "White Tone: Shifts bright highlights toward cool, neutral, or warm paper tone"))
+                        .help(lang.t("Sıcaklık (beyaz yumuşatmadan bağımsız): Yalnızca parlak tonları serin, nötr veya sıcak kağıt tonuna dengeler", "Warmth (separate from white roll-off): Shifts bright tones toward cool, neutral, or warm paper tone"))
+                        .accessibilityLabel(lang.t("Beyaz sıcaklık tonu", "White warmth tone"))
                     }
                 }
             }
@@ -2290,7 +2382,7 @@ struct EyeHealthSettingsTab: View {
                         .font(.headline)
 
                     VStack(alignment: .leading, spacing: 10) {
-                        Toggle(lang.t("After Effects ve Premiere Pro aktifken bu kuralı otomatik duraklat", "Automatically pause while After Effects or Premiere Pro is active"), isOn: Binding(
+                        Toggle(lang.t("Kurgu ve tasarım uygulamalarında orijinal renkleri koru (Premiere, AE, Photoshop, Resolve, FCP, Blender, Figma)", "Preserve original colors in creative apps (Premiere, AE, Photoshop, Resolve, FCP, Blender, Figma)"), isOn: Binding(
                             get: { manager.config.pauseWhiteDimmingInCreativeApps },
                             set: {
                                 manager.config.pauseWhiteDimmingInCreativeApps = $0
@@ -2319,8 +2411,98 @@ struct EyeHealthSettingsTab: View {
                     .padding(12)
                     .glassCard(cornerRadius: 12)
                 }
+
+                // Stüdyo & Kurgu Araçları (Kurgu Modu, Pil/Sıcaklık, Render Göstergesi)
+                StudioToolsSettingsCard(manager: manager, hubState: NotchHubController.shared.state)
             }
             .padding(18)
+        }
+    }
+}
+
+struct StudioToolsSettingsCard: View {
+    @ObservedObject var manager: DisplayAutomationManager
+    @ObservedObject var hubState: NotchHubState
+
+    var body: some View {
+        let lang = manager.lang
+        VStack(alignment: .leading, spacing: 10) {
+            Text(lang.t("Stüdyo & Kurgu Araçları", "Studio & Editing Tools"))
+                .font(.headline)
+
+            VStack(alignment: .leading, spacing: 10) {
+                Toggle(lang.t("Kurgu Modu (Orijinal renkleri koru — beyaz yumuşatma, Night Shift ve mola uyarılarını duraklat)", "Studio Mode (Preserve original colors — pause white softening, Night Shift & eye-rest alerts)"), isOn: Binding(
+                    get: { manager.config.editingModeEnabled },
+                    set: { manager.toggleEditingMode($0) }
+                ))
+                .accessibilityLabel(lang.t("Kurgu Modu", "Studio Mode"))
+
+                Divider()
+
+                HStack {
+                    Toggle(lang.t("Pil & Sıcaklık Uyarısı (düşük pil ve yüksek ısınma bildirimi)", "Battery & Thermal Alerts (low battery and high thermal notifications)"), isOn: Binding(
+                        get: { manager.config.batteryThermalAlertsEnabled },
+                        set: {
+                            manager.config.batteryThermalAlertsEnabled = $0
+                            manager.saveConfig()
+                        }
+                    ))
+                    Spacer()
+                    Stepper(
+                        value: Binding(
+                            get: { manager.config.lowBatteryThreshold },
+                            set: {
+                                manager.config.lowBatteryThreshold = $0
+                                manager.saveConfig()
+                            }
+                        ),
+                        in: 10...35,
+                        step: 5
+                    ) {
+                        Text(lang.t("Eşik: %\(manager.config.lowBatteryThreshold)", "Threshold: \(manager.config.lowBatteryThreshold)%"))
+                            .font(.caption.monospacedDigit())
+                    }
+                    .fixedSize()
+                    .disabled(!manager.config.batteryThermalAlertsEnabled)
+                }
+
+                HStack(spacing: 12) {
+                    if let pct = hubState.batteryPercent {
+                        Label(
+                            lang.t("Pil: %\(pct)\(hubState.isCharging ? " (Şarjda)" : "")", "Battery: \(pct)%\(hubState.isCharging ? " (Charging)" : "")"),
+                            systemImage: hubState.isCharging ? "battery.100.bolt" : (hubState.lowBatteryWarningActive ? "battery.25" : "battery.75")
+                        )
+                        .font(.caption)
+                        .foregroundColor(hubState.lowBatteryWarningActive ? .red : .secondary)
+                    } else {
+                        Label(lang.t("Masaüstü güç (pil yok)", "Desktop power (no battery)"), systemImage: "powerplug")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                    Label(
+                        lang.t("Sıcaklık: \(hubState.thermalStatusText(lang))", "Thermal: \(hubState.thermalStatusText(lang))"),
+                        systemImage: hubState.isThermalWarningActive ? "thermometer.high" : "thermometer.medium"
+                    )
+                    .font(.caption)
+                    .foregroundColor(hubState.isThermalWarningActive ? .orange : .secondary)
+                }
+
+                Divider()
+
+                Toggle(lang.t("Render / Yoğun İşlem Göstergesi (gerçek ilerleme varsa %, yoksa dürüst işlem durumu)", "Render / Heavy Task Indicator (real % if available, otherwise honest process status)"), isOn: Binding(
+                    get: { manager.config.renderIndicatorEnabled },
+                    set: {
+                        manager.config.renderIndicatorEnabled = $0
+                        manager.saveConfig()
+                    }
+                ))
+
+                Label(hubState.renderStatus.detailLabel(lang), systemImage: hubState.renderStatus.isActive ? "cpu.fill" : "cpu")
+                    .font(.caption)
+                    .foregroundColor(hubState.renderStatus.isActive ? .cyan : .secondary)
+            }
+            .padding(12)
+            .glassCard(cornerRadius: 12)
         }
     }
 }

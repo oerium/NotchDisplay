@@ -91,6 +91,41 @@ enum NotchTab: String, CaseIterable, Identifiable {
     }
 }
 
+struct RenderActivityStatus: Equatable {
+    var isActive: Bool = false
+    var appName: String = ""
+    var progressPercent: Int? = nil   // Yalnızca pencere başlığında gerçek % okunursa dolar; asla uydurulmaz
+    var cpuPercent: Double? = nil
+    var elapsedSeconds: Int = 0
+
+    static let idle = RenderActivityStatus()
+
+    var elapsedFormatted: String {
+        let m = elapsedSeconds / 60
+        let s = elapsedSeconds % 60
+        return String(format: "%02d:%02d", m, s)
+    }
+
+    func compactLabel(_ lang: AppLanguage) -> String {
+        guard isActive else { return lang.t("Boşta", "Idle") }
+        if let pct = progressPercent {
+            return "\(appName) \(pct)%"
+        }
+        return "\(appName) · \(elapsedFormatted)"
+    }
+
+    func detailLabel(_ lang: AppLanguage) -> String {
+        guard isActive else { return lang.t("Aktif render/dışa aktarım algılanmadı", "No active render/export detected") }
+        if let pct = progressPercent {
+            return lang.t("\(appName) · İlerleme %\(pct) (\(elapsedFormatted))", "\(appName) · Progress \(pct)% (\(elapsedFormatted))")
+        }
+        if let cpu = cpuPercent, cpu >= 10 {
+            return lang.t("\(appName) · Yoğun işlem (CPU %\(Int(cpu.rounded())), \(elapsedFormatted))", "\(appName) · Active processing (CPU \(Int(cpu.rounded()))%, \(elapsedFormatted))")
+        }
+        return lang.t("\(appName) · İşlem aktif (\(elapsedFormatted))", "\(appName) · Process active (\(elapsedFormatted))")
+    }
+}
+
 enum NotchCalendarScope: String, CaseIterable, Identifiable {
     case daily = "Günlük"
     case weekly = "Haftalık"
@@ -848,15 +883,32 @@ final class NotchHubState: ObservableObject {
     @Published var batteryPercent: Int? = nil
     @Published var isCharging: Bool = false
     @Published var clockText: String = ""
+    @Published var thermalState: ProcessInfo.ThermalState = ProcessInfo.processInfo.thermalState
+    @Published var lowBatteryWarningActive: Bool = false
+    @Published var renderStatus: RenderActivityStatus = .idle
 
     private let eventStore = EKEventStore()
     private var timer: Timer?
     private var tickCount: Int = 0
+    private var didAlertLowBattery: Bool = false
+    private var lastAlertedThermal: ProcessInfo.ThermalState = .nominal
+    private var renderQueue = DispatchQueue(label: "com.notchdisplay.render.monitor", qos: .utility)
+    private var isRenderCheckInFlight: Bool = false
+    private var activeRenderStart: Date? = nil
+    private var activeRenderApp: String = ""
+    private var renderIdleStreak: Int = 0
 
     init() {
         refreshClockAndBattery()
+        refreshThermalState(notify: false)
         checkCalendarAuthAndFetch()
         refreshMedia()
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleThermalStateDidChange),
+            name: ProcessInfo.thermalStateDidChangeNotification,
+            object: nil
+        )
         timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
             self?.tick()
         }
@@ -864,6 +916,7 @@ final class NotchHubState: ObservableObject {
 
     deinit {
         timer?.invalidate()
+        NotificationCenter.default.removeObserver(self)
     }
 
     private func tick() {
@@ -872,6 +925,10 @@ final class NotchHubState: ObservableObject {
         // H4: Çentik kapalıyken medya taraması (AppleScript / tarayıcı sekmeleri) hiç yapılmaz
         if tickCount % 3 == 0 && DisplayAutomationManager.shared.config.menuPrefs.notchHubEnabled {
             refreshMedia()
+        }
+        if tickCount % 5 == 0 {
+            refreshThermalState(notify: true)
+            refreshRenderStatus()
         }
         if tickCount % 60 == 0 && calendarAuthorized {
             fetchUpcomingEvents()
@@ -1221,6 +1278,229 @@ final class NotchHubState: ObservableObject {
                 isCharging = (state == kIOPSACPowerValue as String)
             }
         }
+        evaluateBatteryAlert()
+    }
+
+    @objc private func handleThermalStateDidChange() {
+        DispatchQueue.main.async { [weak self] in
+            self?.refreshThermalState(notify: true)
+        }
+    }
+
+    func thermalStatusText(_ lang: AppLanguage) -> String {
+        switch thermalState {
+        case .nominal: return lang.t("Normal", "Nominal")
+        case .fair: return lang.t("Ilık", "Fair")
+        case .serious: return lang.t("Yüksek Sıcaklık", "High Thermal")
+        case .critical: return lang.t("Kritik Isınma", "Critical Thermal")
+        @unknown default: return lang.t("Normal", "Nominal")
+        }
+    }
+
+    var isThermalWarningActive: Bool {
+        thermalState == .serious || thermalState == .critical
+    }
+
+    private func refreshThermalState(notify: Bool) {
+        let next = ProcessInfo.processInfo.thermalState
+        if next != thermalState {
+            thermalState = next
+        }
+        let cfg = DisplayAutomationManager.shared.config
+        guard cfg.batteryThermalAlertsEnabled else {
+            lastAlertedThermal = .nominal
+            return
+        }
+        if next == .nominal || next == .fair {
+            lastAlertedThermal = .nominal
+            return
+        }
+        if notify && next != lastAlertedThermal {
+            lastAlertedThermal = next
+            let lang = DisplayAutomationManager.shared.lang
+            let isCrit = (next == .critical)
+            NotchHubController.shared.showInlineHUD(
+                kind: .eyeRest,
+                title: isCrit ? lang.t("Kritik Isınma Uyarısı", "Critical Thermal Warning") : lang.t("Yüksek Sıcaklık Uyarısı", "High Temperature Warning"),
+                subtitle: isCrit ? lang.t("Sistem performans kısıtlıyor — soğutmayı kontrol et", "System is throttling — check cooling") : lang.t("Yoğun yük altında sıcaklık yükseldi", "Temperature elevated under load"),
+                value: isCrit ? 1.0 : 0.78,
+                isMuted: false,
+                duration: 4.5
+            )
+            DisplayAutomationManager.shared.appendLog(
+                isCrit ? lang.t("Termal uyarı: Kritik ısınma algılandı.", "Thermal alert: Critical thermal state detected.")
+                       : lang.t("Termal uyarı: Yüksek sıcaklık algılandı.", "Thermal alert: Serious thermal state detected.")
+            )
+        }
+    }
+
+    private func evaluateBatteryAlert() {
+        let cfg = DisplayAutomationManager.shared.config
+        guard cfg.batteryThermalAlertsEnabled, let pct = batteryPercent else {
+            if lowBatteryWarningActive { lowBatteryWarningActive = false }
+            return
+        }
+        let threshold = max(10, min(35, cfg.lowBatteryThreshold))
+        let isLow = !isCharging && pct <= threshold
+        if lowBatteryWarningActive != isLow {
+            lowBatteryWarningActive = isLow
+        }
+        if isCharging || pct >= threshold + 5 {
+            didAlertLowBattery = false
+            return
+        }
+        if isLow && !didAlertLowBattery {
+            didAlertLowBattery = true
+            let lang = DisplayAutomationManager.shared.lang
+            NotchHubController.shared.showInlineHUD(
+                kind: .eyeRest,
+                title: lang.t("Düşük Pil: %\(pct)", "Low Battery: \(pct)%"),
+                subtitle: lang.t("Kurgu veya render öncesi güç adaptörünü bağlayın", "Connect power before editing or rendering"),
+                value: Double(pct) / 100.0,
+                isMuted: false,
+                duration: 4.5
+            )
+            DisplayAutomationManager.shared.appendLog(lang.t("Pil uyarısı: Pil %\(pct) seviyesine düştü.", "Battery alert: Battery dropped to \(pct)%."))
+        }
+    }
+
+    private func refreshRenderStatus() {
+        let cfg = DisplayAutomationManager.shared.config
+        guard cfg.renderIndicatorEnabled else {
+            if renderStatus.isActive { renderStatus = .idle }
+            activeRenderStart = nil
+            activeRenderApp = ""
+            renderIdleStreak = 0
+            return
+        }
+        guard !isRenderCheckInFlight else { return }
+        isRenderCheckInFlight = true
+
+        renderQueue.async { [weak self] in
+            guard let self = self else { return }
+            let detected = self.probeActiveRenderProcess()
+            DispatchQueue.main.async {
+                self.isRenderCheckInFlight = false
+                if let hit = detected {
+                    self.renderIdleStreak = 0
+                    if self.activeRenderStart == nil || self.activeRenderApp != hit.appName {
+                        self.activeRenderStart = Date()
+                        self.activeRenderApp = hit.appName
+                    }
+                    let elapsed = max(0, Int(Date().timeIntervalSince(self.activeRenderStart ?? Date())))
+                    self.renderStatus = RenderActivityStatus(
+                        isActive: true,
+                        appName: hit.appName,
+                        progressPercent: hit.progressPercent,
+                        cpuPercent: hit.cpuPercent,
+                        elapsedSeconds: elapsed
+                    )
+                } else if self.activeRenderStart != nil {
+                    self.renderIdleStreak += 1
+                    if self.renderIdleStreak >= 2 {
+                        let dur = Int(Date().timeIntervalSince(self.activeRenderStart ?? Date()))
+                        let finishedApp = self.activeRenderApp
+                        self.activeRenderStart = nil
+                        self.activeRenderApp = ""
+                        self.renderIdleStreak = 0
+                        self.renderStatus = .idle
+                        if dur >= 20 {
+                            let lang = DisplayAutomationManager.shared.lang
+                            NotchHubController.shared.showInlineHUD(
+                                kind: .eyeRest,
+                                title: lang.t("İşlem Tamamlandı", "Process Finished"),
+                                subtitle: lang.t("\(finishedApp) yoğun işlemi tamamlandı", "\(finishedApp) heavy task finished"),
+                                value: 1.0,
+                                isMuted: false,
+                                duration: 4.0
+                            )
+                            DisplayAutomationManager.shared.appendLog(lang.t("Render göstergesi: \(finishedApp) işlemi tamamlandı.", "Render indicator: \(finishedApp) task completed."))
+                        }
+                    }
+                } else if self.renderStatus.isActive {
+                    self.renderStatus = .idle
+                }
+            }
+        }
+    }
+
+    private func probeActiveRenderProcess() -> (appName: String, cpuPercent: Double, progressPercent: Int?)? {
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: "/bin/ps")
+        task.arguments = ["-axo", "pid=,pcpu=,comm="]
+        let pipe = Pipe()
+        task.standardOutput = pipe
+        task.standardError = FileHandle.nullDevice
+        do {
+            try task.run()
+        } catch {
+            return nil
+        }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        task.waitUntilExit()
+        guard let output = String(data: data, encoding: .utf8), !output.isEmpty else { return nil }
+
+        struct MatchRule {
+            let needle: String
+            let label: String
+            let minCPU: Double
+        }
+        let rules: [MatchRule] = [
+            MatchRule(needle: "aerender", label: "After Effects Render", minCPU: 8.0),
+            MatchRule(needle: "adobe media encoder", label: "Media Encoder", minCPU: 20.0),
+            MatchRule(needle: "ffmpeg", label: "FFmpeg", minCPU: 8.0),
+            MatchRule(needle: "handbrakecli", label: "HandBrake", minCPU: 8.0),
+            MatchRule(needle: "compressor", label: "Compressor", minCPU: 15.0),
+            MatchRule(needle: "after effects", label: "After Effects", minCPU: 65.0),
+            MatchRule(needle: "premiere pro", label: "Premiere Pro", minCPU: 65.0),
+            MatchRule(needle: "davinci resolve", label: "DaVinci Resolve", minCPU: 65.0),
+            MatchRule(needle: "/resolve", label: "DaVinci Resolve", minCPU: 65.0),
+            MatchRule(needle: "final cut pro", label: "Final Cut Pro", minCPU: 65.0),
+            MatchRule(needle: "blender", label: "Blender", minCPU: 65.0)
+        ]
+
+        var best: (pid: Int32, label: String, cpu: Double)? = nil
+        for rawLine in output.split(separator: "\n") {
+            let trimmed = rawLine.trimmingCharacters(in: .whitespaces)
+            guard !trimmed.isEmpty else { continue }
+            let parts = trimmed.split(maxSplits: 2, omittingEmptySubsequences: true, whereSeparator: { $0 == " " || $0 == "\t" })
+            guard parts.count >= 3,
+                  let pid = Int32(parts[0]),
+                  let cpu = Double(parts[1].replacingOccurrences(of: ",", with: ".")) else { continue }
+            let commLower = String(parts[2]).lowercased()
+            for rule in rules {
+                if commLower.contains(rule.needle) && cpu >= rule.minCPU {
+                    if best == nil || cpu > best!.cpu {
+                        best = (pid, rule.label, cpu)
+                    }
+                    break
+                }
+            }
+        }
+        guard let winner = best else { return nil }
+        let realPct = extractWindowProgressPercent(forPID: winner.pid)
+        return (winner.label, winner.cpu, realPct)
+    }
+
+    /// Yalnızca ilgili uygulamanın gerçek pencere başlığında açık bir yüzde ("42%") varsa okur; yoksa nil döner.
+    private func extractWindowProgressPercent(forPID pid: Int32) -> Int? {
+        guard let infoList = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
+            return nil
+        }
+        guard let regex = try? NSRegularExpression(pattern: "\\b(100|[1-9]?[0-9])\\s*%", options: []) else {
+            return nil
+        }
+        for info in infoList {
+            guard let ownerPID = info[kCGWindowOwnerPID as String] as? Int32, ownerPID == pid,
+                  let title = info[kCGWindowName as String] as? String, !title.isEmpty else { continue }
+            let range = NSRange(title.startIndex..<title.endIndex, in: title)
+            if let match = regex.firstMatch(in: title, options: [], range: range),
+               let numRange = Range(match.range(at: 1), in: title),
+               let val = Int(title[numRange]), (0...100).contains(val) {
+                return val
+            }
+        }
+        return nil
     }
 }
 
@@ -2848,6 +3128,23 @@ struct NotchHubView: View {
                 .buttonStyle(.plain)
 
                 Button {
+                    manager.toggleEditingMode()
+                } label: {
+                    Label(
+                        lang.t("Kurgu", "Studio"),
+                        systemImage: manager.config.editingModeEnabled ? "film.fill" : "film"
+                    )
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundColor(manager.config.editingModeEnabled ? .black : .white.opacity(0.92))
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 5)
+                    .background(Capsule().fill(manager.config.editingModeEnabled ? Color.orange : Color.orange.opacity(0.24)))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(lang.t("Kurgu Modu", "Studio Mode"))
+                .accessibilityHint(lang.t("Orijinal renkleri korumak için beyaz yumuşatmayı ve mola uyarılarını duraklatır", "Pauses white softening and eye-rest alerts to preserve original colors"))
+
+                Button {
                     manager.disableWhiteDimmingAll()
                 } label: {
                     Text(lang.t("Kapat", "Off"))
@@ -2858,6 +3155,7 @@ struct NotchHubView: View {
                         .background(Capsule().fill(Color.white.opacity(0.10)))
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(lang.t("Beyaz yumuşatmayı kapat", "Disable white softening"))
 
                 Spacer()
 
@@ -2945,6 +3243,45 @@ struct NotchHubView: View {
                     .font(.system(size: 11, weight: .medium).monospacedDigit())
                     .foregroundColor(.white.opacity(0.8))
                     .frame(width: 34, alignment: .trailing)
+            }
+
+            if state.renderStatus.isActive || state.lowBatteryWarningActive || state.isThermalWarningActive || manager.config.editingModeEnabled {
+                HStack(spacing: 6) {
+                    if manager.config.editingModeEnabled {
+                        Label(lang.t("Kurgu Modu · Orijinal Renk", "Studio Mode · Original Color"), systemImage: "film.fill")
+                            .font(.system(size: 9.5, weight: .semibold))
+                            .foregroundColor(.orange)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3)
+                            .background(Capsule().fill(Color.orange.opacity(0.16)))
+                    }
+                    if state.renderStatus.isActive {
+                        Label(state.renderStatus.compactLabel(lang), systemImage: "cpu.fill")
+                            .font(.system(size: 9.5, weight: .semibold).monospacedDigit())
+                            .foregroundColor(.cyan)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3)
+                            .background(Capsule().fill(Color.cyan.opacity(0.16)))
+                            .lineLimit(1)
+                    }
+                    if state.lowBatteryWarningActive, let pct = state.batteryPercent {
+                        Label(lang.t("Pil %\(pct)", "Bat \(pct)%"), systemImage: "battery.25")
+                            .font(.system(size: 9.5, weight: .semibold).monospacedDigit())
+                            .foregroundColor(.red)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3)
+                            .background(Capsule().fill(Color.red.opacity(0.18)))
+                    }
+                    if state.isThermalWarningActive {
+                        Label(state.thermalStatusText(lang), systemImage: "thermometer.high")
+                            .font(.system(size: 9.5, weight: .semibold))
+                            .foregroundColor(.orange)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3)
+                            .background(Capsule().fill(Color.orange.opacity(0.18)))
+                    }
+                    Spacer()
+                }
             }
         }
     }

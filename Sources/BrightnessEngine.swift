@@ -247,12 +247,44 @@ struct WhiteDimmingParams: Equatable {
     var warmth: Float = 0.35      // -1.0 (serin) ... 0.0 (nötr) ... +1.0 (sıcak kağıt)
 }
 
+enum WhiteDimmingApplyStatus: Equatable {
+    case off
+    case applied
+    case suspended
+    case hdrBlocked
+    case failed(Int32)
+
+    var isEffectivelyActive: Bool {
+        self == .applied
+    }
+
+    func warningMessage(_ lang: AppLanguage) -> String? {
+        switch self {
+        case .hdrBlocked:
+            return lang.t(
+                "Bu ekranda HDR/EDR veya referans kilidi aktif; macOS beyaz yumuşatma eğrisini sınırlandırıyor olabilir.",
+                "HDR/EDR or reference lock is active on this display; macOS may restrict white-softening curves."
+            )
+        case .failed(let code):
+            return lang.t(
+                "macOS bu ekranda beyaz yumuşatma tablosunu reddetti (hata \(code)). HDR veya renk yönetimini kontrol edin.",
+                "macOS rejected the white-softening transfer table on this display (error \(code)). Check HDR or color settings."
+            )
+        default:
+            return nil
+        }
+    }
+}
+
 final class BrightnessEngine {
     static let shared = BrightnessEngine()
 
     private let stateLock = NSLock()
     private var softwareLevels: [CGDirectDisplayID: Float] = [:]
     private var whiteDimmingSettings: [CGDirectDisplayID: WhiteDimmingParams] = [:]
+    private var lastApplyStatus: [CGDirectDisplayID: WhiteDimmingApplyStatus] = [:]
+    private var transitionGeneration: [CGDirectDisplayID: UInt64] = [:]
+    private let transitionQueue = DispatchQueue(label: "com.notchdisplay.gamma.transition", qos: .userInteractive)
     private var isWhiteDimmingSuspended: Bool = false
     private var ddcSupportedCache: [CGDirectDisplayID: Bool] = [:]
     private var ddcMaxBrightness: [CGDirectDisplayID: Int] = [:]
@@ -422,7 +454,15 @@ final class BrightnessEngine {
         DDCController.shared.writeVCPCoalesced(DDCController.vcpContrast, value: rawValue, externalIndex: idx)
     }
 
-    func setWhiteDimming(_ params: WhiteDimmingParams, for displayID: CGDirectDisplayID) {
+    func whiteDimmingStatus(for displayID: CGDirectDisplayID) -> WhiteDimmingApplyStatus {
+        stateLock.lock()
+        let status = lastApplyStatus[displayID] ?? .off
+        stateLock.unlock()
+        return status
+    }
+
+    @discardableResult
+    func setWhiteDimming(_ params: WhiteDimmingParams, for displayID: CGDirectDisplayID) -> WhiteDimmingApplyStatus {
         var clean = params
         clean.strength = max(0.0, min(1.0, params.strength))
         clean.overallDim = max(0.0, min(0.50, params.overallDim))
@@ -432,18 +472,36 @@ final class BrightnessEngine {
 
         stateLock.lock()
         whiteDimmingSettings[displayID] = clean
+        transitionGeneration[displayID] = (transitionGeneration[displayID] ?? 0) &+ 1
         let swLevel = softwareLevels[displayID] ?? 1.0
         let suspended = isWhiteDimmingSuspended
         stateLock.unlock()
 
-        applyCombinedTransferTable(
-            for: displayID,
-            softwareLevel: swLevel,
-            params: suspended ? WhiteDimmingParams(enabled: false) : clean
-        )
+        if !clean.enabled {
+            let st = applyCombinedTransferTable(for: displayID, softwareLevel: swLevel, params: WhiteDimmingParams(enabled: false))
+            let finalSt: WhiteDimmingApplyStatus = (st == .applied || st == .off) ? .off : st
+            stateLock.lock()
+            lastApplyStatus[displayID] = finalSt
+            stateLock.unlock()
+            return finalSt
+        }
+
+        if suspended {
+            _ = applyCombinedTransferTable(for: displayID, softwareLevel: swLevel, params: WhiteDimmingParams(enabled: false))
+            stateLock.lock()
+            lastApplyStatus[displayID] = .suspended
+            stateLock.unlock()
+            return .suspended
+        }
+
+        let st = applyCombinedTransferTable(for: displayID, softwareLevel: swLevel, params: clean)
+        stateLock.lock()
+        lastApplyStatus[displayID] = st
+        stateLock.unlock()
+        return st
     }
 
-    func setWhiteDimmingSuspended(_ suspended: Bool, displayIDs: [CGDirectDisplayID]) {
+    func setWhiteDimmingSuspended(_ suspended: Bool, displayIDs: [CGDirectDisplayID], smooth: Bool = true) {
         stateLock.lock()
         if isWhiteDimmingSuspended == suspended {
             stateLock.unlock()
@@ -458,11 +516,56 @@ final class BrightnessEngine {
             let params = snapshotSettings[id] ?? WhiteDimmingParams(enabled: false)
             guard params.enabled else { continue }
             let swLevel = snapshotLevels[id] ?? 1.0
-            applyCombinedTransferTable(
-                for: id,
-                softwareLevel: swLevel,
-                params: suspended ? WhiteDimmingParams(enabled: false) : params
-            )
+
+            stateLock.lock()
+            let gen = (transitionGeneration[id] ?? 0) &+ 1
+            transitionGeneration[id] = gen
+            stateLock.unlock()
+
+            if !smooth {
+                let st = applyCombinedTransferTable(
+                    for: id,
+                    softwareLevel: swLevel,
+                    params: suspended ? WhiteDimmingParams(enabled: false) : params
+                )
+                stateLock.lock()
+                lastApplyStatus[id] = suspended ? .suspended : st
+                stateLock.unlock()
+                continue
+            }
+
+            // Uygulama geçişinde ani beyaz parlamayı önlemek için 5 adımlı yumuşak geçiş (~125ms)
+            let steps = 5
+            for step in 1...steps {
+                let progress = Float(step) / Float(steps)
+                let factor: Float = suspended ? (1.0 - progress) : progress
+                let delay = Double(step - 1) * 0.025
+                transitionQueue.asyncAfter(deadline: .now() + delay) { [weak self] in
+                    guard let self = self else { return }
+                    self.stateLock.lock()
+                    let currentGen = self.transitionGeneration[id] ?? 0
+                    self.stateLock.unlock()
+                    guard currentGen == gen else { return }
+
+                    var stepParams = params
+                    if factor <= 0.001 {
+                        stepParams.enabled = false
+                    } else {
+                        stepParams.strength = params.strength * factor
+                        stepParams.overallDim = params.overallDim * factor
+                        stepParams.clarity = params.clarity * factor
+                        stepParams.warmth = params.warmth * factor
+                    }
+                    let st = self.applyCombinedTransferTable(for: id, softwareLevel: swLevel, params: stepParams)
+                    if step == steps {
+                        self.stateLock.lock()
+                        if (self.transitionGeneration[id] ?? 0) == gen {
+                            self.lastApplyStatus[id] = suspended ? .suspended : st
+                        }
+                        self.stateLock.unlock()
+                    }
+                }
+            }
         }
     }
 
@@ -470,9 +573,23 @@ final class BrightnessEngine {
         stateLock.lock()
         softwareLevels.removeAll()
         whiteDimmingSettings.removeAll()
+        lastApplyStatus.removeAll()
+        transitionGeneration.removeAll()
         isWhiteDimmingSuspended = false
         stateLock.unlock()
         CGDisplayRestoreColorSyncSettings()
+    }
+
+    private func isDisplayInActiveHDR(_ displayID: CGDirectDisplayID) -> Bool {
+        let check: () -> Bool = {
+            for screen in NSScreen.screens {
+                guard let num = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber,
+                      num.uint32Value == displayID else { continue }
+                return screen.maximumExtendedDynamicRangeColorComponentValue > 1.08
+            }
+            return false
+        }
+        return Thread.isMainThread ? check() : DispatchQueue.main.sync(execute: check)
     }
 
     private func applyGammaBrightness(_ level: Float, to displayID: CGDirectDisplayID) {
@@ -482,7 +599,7 @@ final class BrightnessEngine {
         let suspended = isWhiteDimmingSuspended
         stateLock.unlock()
 
-        applyCombinedTransferTable(
+        _ = applyCombinedTransferTable(
             for: displayID,
             softwareLevel: level,
             params: suspended ? WhiteDimmingParams(enabled: false) : params
@@ -494,11 +611,12 @@ final class BrightnessEngine {
     /// 2) Beyaz Kısma (Soft-Knee Roll-Off): parlak beyaz tavanını %42'ye kadar yumuşakça aşağı çeker.
     /// 3) Genel Parlaklık Düşüşü: genel ekran ışımasını ek %50'ye kadar düşürür.
     /// 4) Beyaz Tonu (Sıcaklık): mavi-beyaz parlamayı koyu metinleri bozmadan dengeler.
+    @discardableResult
     private func applyCombinedTransferTable(
         for displayID: CGDirectDisplayID,
         softwareLevel: Float,
         params: WhiteDimmingParams
-    ) {
+    ) -> WhiteDimmingApplyStatus {
         let tableSize = 256
         var redTable = [CGGammaValue](repeating: 0, count: tableSize)
         var greenTable = [CGGammaValue](repeating: 0, count: tableSize)
@@ -568,6 +686,16 @@ final class BrightnessEngine {
             blueTable[i] = max(0.0, min(1.0, yB * swScale))
         }
 
-        CGSetDisplayTransferByTable(displayID, UInt32(tableSize), redTable, greenTable, blueTable)
+        let err = CGSetDisplayTransferByTable(displayID, UInt32(tableSize), redTable, greenTable, blueTable)
+        if err != .success {
+            return isDisplayInActiveHDR(displayID) ? .hdrBlocked : .failed(err.rawValue)
+        }
+        if !active {
+            return .off
+        }
+        if isDisplayInActiveHDR(displayID) {
+            return .hdrBlocked
+        }
+        return .applied
     }
 }

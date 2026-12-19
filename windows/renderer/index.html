@@ -101,17 +101,44 @@
         <div class="glass-card">
           <h3 data-i18n="smartRulesTitle">Akıllı İstisnalar &amp; Göz Dinlendirme</h3>
           <label class="toggle-row">
-            <input type="checkbox" id="chkPauseCreative" />
-            <span data-i18n="pauseCreativeLabel">After Effects, Premiere Pro ve Photoshop aktifken Beyaz Kısma'yı otomatik duraklat</span>
+            <input type="checkbox" id="chkPauseCreative" aria-label="Kurgu ve tasarım uygulamalarında orijinal renkleri koru" />
+            <span data-i18n="pauseCreativeLabel">After Effects, Premiere Pro, Photoshop, Resolve ve tasarım uygulamalarında orijinal renkleri koru</span>
           </label>
           <div class="divider"></div>
           <div class="toggle-between">
             <label class="toggle-row">
-              <input type="checkbox" id="chkEyeRest" />
+              <input type="checkbox" id="chkEyeRest" aria-label="20-20-20 Göz Dinlendirme Hatırlatıcısı" />
               <span data-i18n="eyeRestLabel">20-20-20 Göz Dinlendirme Hatırlatıcısı (her 20 dk'da 20 sn uzağa bak)</span>
             </label>
             <button class="btn-ghost sm" id="btnTestEyeRest" data-i18n="test">Test Et</button>
           </div>
+        </div>
+
+        <div class="glass-card" id="studioToolsCard">
+          <h3 data-i18n="studioToolsTitle">Stüdyo &amp; Kurgu Araçları</h3>
+          <label class="toggle-row">
+            <input type="checkbox" id="chkEditingMode" aria-label="Kurgu Modu" />
+            <span data-i18n="editingModeLabel">Kurgu Modu (Orijinal renkleri koru — beyaz yumuşatma ve mola uyarılarını tek tuşla duraklat)</span>
+          </label>
+          <div class="divider"></div>
+          <div class="toggle-between" style="flex-wrap:wrap;gap:8px;">
+            <label class="toggle-row">
+              <input type="checkbox" id="chkBatteryThermal" aria-label="Pil ve Sıcaklık Uyarısı" />
+              <span data-i18n="batteryThermalLabel">Pil &amp; Sıcaklık Uyarısı (düşük pil ve donanım ısınma bildirimi)</span>
+            </label>
+            <label style="display:flex;align-items:center;gap:6px;font-size:12px;">
+              <span data-i18n="lowBatteryThresholdLabel">Eşik:</span>
+              <input type="number" id="numLowBatteryThreshold" min="10" max="35" step="5" value="20" style="width:54px;padding:3px 6px;border-radius:6px;" aria-label="Düşük pil eşiği yüzde" />
+              <span>%</span>
+            </label>
+          </div>
+          <p class="muted" id="studioBatteryStatus" style="margin:6px 0 0;font-size:12px;">—</p>
+          <div class="divider"></div>
+          <label class="toggle-row">
+            <input type="checkbox" id="chkRenderIndicator" aria-label="Render Göstergesi" />
+            <span data-i18n="renderIndicatorLabel">Render / Yoğun İşlem Göstergesi (gerçek ilerleme varsa %, yoksa dürüst işlem durumu)</span>
+          </label>
+          <p class="muted" id="studioRenderStatus" style="margin:6px 0 0;font-size:12px;">—</p>
         </div>
       </section>
 

@@ -52,7 +52,31 @@ let screenTrackTimer = null;
 let lastTrackedDisplayId = null;
 let isNotchExpandedState = false;
 let updateCheckTimer = null;
+let studioPollTimer = null;
 let isRulePolling = false;
+let isStudioPolling = false;
+let gammaStatusByDevice = {};
+let previousProfiles = {};
+let didAlertLowBatteryWin = false;
+let lastAlertedThermalWin = 'none';
+let renderStartMs = 0;
+let renderActiveAppWin = '';
+let renderIdleStreakWin = 0;
+let studioState = {
+  editingMode: false,
+  hasBattery: false,
+  batteryPercent: null,
+  isCharging: false,
+  lowBatteryWarning: false,
+  thermalAvailable: false,
+  thermalCelsius: null,
+  thermalSource: '',
+  thermalWarning: 'none',
+  renderActive: false,
+  renderAppName: '',
+  renderProgressPercent: null,
+  renderElapsedSeconds: 0
+};
 let isMediaFetching = false;
 let lastMediaResult = { title: '', artist: '', playing: false };
 let lastMediaAt = 0;
@@ -137,6 +161,10 @@ function defaultConfig() {
     didApplyBackgroundDefaultsV3: false,
     pauseInCreativeApps: true,
     eyeRestReminderEnabled: false,
+    editingModeEnabled: false,
+    batteryThermalAlertsEnabled: true,
+    lowBatteryThreshold: 20,
+    renderIndicatorEnabled: true,
     notchHubEnabled: true,
     notchAutoExpand: true,
     notchPinned: false,
@@ -219,9 +247,11 @@ function broadcastNotchState() {
     notchWindow.webContents.send('notch-state', {
       language: config.language,
       accentTheme: config.accentTheme,
-      eyeHealthActive: anyEnabled && !isPausedForCreative,
-      paused: isPausedForCreative,
-      pausedAppName,
+      eyeHealthActive: anyEnabled && !isPausedForCreative && !config.editingModeEnabled,
+      paused: isPausedForCreative || !!config.editingModeEnabled,
+      pausedAppName: config.editingModeEnabled ? (config.language === 'en' ? 'Studio Mode' : 'Kurgu Modu') : pausedAppName,
+      editingMode: !!config.editingModeEnabled,
+      studioState,
       displaysCount: displaysCache.length,
       autoExpand: config.notchAutoExpand !== false,
       pinned: !!config.notchPinned,
@@ -246,24 +276,47 @@ function sendNotchHUD(kind, value, label = '') {
   } catch {}
 }
 
+function broadcastStudioState() {
+  studioState.editingMode = !!config.editingModeEnabled;
+  const targets = [mainWindow, popoverWindow, notchWindow];
+  for (const win of targets) {
+    if (win && !win.isDestroyed()) {
+      try { win.webContents.send('studio-state', studioState); } catch {}
+    }
+  }
+}
+
+function broadcastGammaStatus() {
+  const targets = [mainWindow, popoverWindow];
+  for (const win of targets) {
+    if (win && !win.isDestroyed()) {
+      try { win.webContents.send('gamma-status', gammaStatusByDevice); } catch {}
+    }
+  }
+}
+
 async function applyAllGamma() {
   if (!Array.isArray(displaysCache)) return;
   for (const d of displaysCache) {
-    if (isPausedForCreative || activeRuleAction === 'disable') {
+    if (config.editingModeEnabled || isPausedForCreative || activeRuleAction === 'disable') {
       await runHelper(['reset-gamma', d.deviceName]);
+      const prof = config.profiles[d.deviceName];
+      gammaStatusByDevice[d.deviceName] = (prof && prof.enabled) ? 'suspended' : 'off';
       continue;
     }
     if (activeRuleAction && PRESETS[activeRuleAction]) {
       const p = PRESETS[activeRuleAction];
-      await runHelper([
+      const r = await runHelper([
         'set-gamma', d.deviceName,
         String(p.strength), String(p.overallDim), String(p.clarity), String(p.threshold), String(p.warmth)
       ]);
+      noteGammaResult(d, r);
       continue;
     }
     const prof = config.profiles[d.deviceName];
     if (!prof || !prof.enabled) {
       await runHelper(['reset-gamma', d.deviceName]);
+      gammaStatusByDevice[d.deviceName] = 'off';
     } else {
       const r = await runHelper([
         'set-gamma',
@@ -277,6 +330,7 @@ async function applyAllGamma() {
       noteGammaResult(d, r);
     }
   }
+  broadcastGammaStatus();
   broadcastNotchState();
 }
 
@@ -284,7 +338,12 @@ async function applyAllGamma() {
 const gammaWarned = new Set();
 function noteGammaResult(d, r) {
   const failed = !r || r.error || r.ok === false;
-  if (!failed) { gammaWarned.delete(d.deviceName); return; }
+  if (!failed) {
+    gammaWarned.delete(d.deviceName);
+    gammaStatusByDevice[d.deviceName] = 'applied';
+    return;
+  }
+  gammaStatusByDevice[d.deviceName] = 'blocked_hdr';
   logEvent(`Gama uygulanamadı: ${d.deviceName} (${(r && r.error) || 'ok=false'})`);
   if (gammaWarned.has(d.deviceName)) return;
   gammaWarned.add(d.deviceName);
@@ -314,9 +373,142 @@ function updateEyeRestTimer() {
     clearInterval(eyeRestTimer);
     eyeRestTimer = null;
   }
-  if (config.eyeRestReminderEnabled) {
+  if (config.eyeRestReminderEnabled && !config.editingModeEnabled) {
     eyeRestTimer = setInterval(() => showEyeRestNotification(), 20 * 60 * 1000);
   }
+}
+
+function startStudioHealthPolling() {
+  if (studioPollTimer) clearInterval(studioPollTimer);
+  const poll = async () => {
+    if (isStudioPolling || isQuitting || process.platform !== 'win32') return;
+    isStudioPolling = true;
+    try {
+      const alertsOn = config.batteryThermalAlertsEnabled !== false;
+      const renderOn = config.renderIndicatorEnabled !== false;
+      if (alertsOn) {
+        const h = await runHelper(['system-health'], 2500);
+        if (h && !h.error) {
+          studioState.hasBattery = !!h.hasBattery;
+          studioState.batteryPercent = typeof h.batteryPercent === 'number' ? h.batteryPercent : null;
+          studioState.isCharging = !!h.isCharging;
+          studioState.thermalAvailable = !!h.thermalAvailable;
+          studioState.thermalCelsius = typeof h.thermalCelsius === 'number' ? h.thermalCelsius : null;
+          studioState.thermalSource = typeof h.thermalSource === 'string' ? h.thermalSource : '';
+
+          if (studioState.thermalAvailable && studioState.thermalCelsius !== null) {
+            const c = studioState.thermalCelsius;
+            const nextLevel = c >= 95 ? 'critical' : (c >= 85 ? 'serious' : 'none');
+            studioState.thermalWarning = nextLevel;
+            if (c < 80) {
+              lastAlertedThermalWin = 'none';
+            } else if (nextLevel !== 'none' && nextLevel !== lastAlertedThermalWin) {
+              lastAlertedThermalWin = nextLevel;
+              const isTR = config.language !== 'en';
+              const isCrit = nextLevel === 'critical';
+              try {
+                if (Notification.isSupported()) {
+                  new Notification({
+                    title: isCrit
+                      ? (isTR ? `Kritik Isınma: ${c.toFixed(1)}°C` : `Critical Thermal Warning: ${c.toFixed(1)}°C`)
+                      : (isTR ? `Yüksek Sıcaklık: ${c.toFixed(1)}°C` : `High Temperature Warning: ${c.toFixed(1)}°C`),
+                    body: isTR
+                      ? 'ACPI Termal Bölge sıcaklığı yükseldi — soğutma ve hava akışını kontrol edin.'
+                      : 'ACPI Thermal Zone temperature is elevated — check cooling and airflow.',
+                    silent: true
+                  }).show();
+                }
+              } catch {}
+              logEvent(`Termal uyarı (${studioState.thermalSource || 'ACPI Thermal Zone'}): ${c.toFixed(1)}°C (${nextLevel})`);
+            }
+          } else {
+            studioState.thermalWarning = 'none';
+            lastAlertedThermalWin = 'none';
+          }
+
+          const thr = Math.max(10, Math.min(35, Number(config.lowBatteryThreshold) || 20));
+          const isLow = studioState.hasBattery && studioState.batteryPercent !== null && !studioState.isCharging && studioState.batteryPercent <= thr;
+          studioState.lowBatteryWarning = isLow;
+          if (studioState.isCharging || (studioState.batteryPercent !== null && studioState.batteryPercent >= thr + 5)) {
+            didAlertLowBatteryWin = false;
+          } else if (isLow && !didAlertLowBatteryWin) {
+            didAlertLowBatteryWin = true;
+            const isTR = config.language !== 'en';
+            try {
+              if (Notification.isSupported()) {
+                new Notification({
+                  title: isTR ? `Düşük Pil: %${studioState.batteryPercent}` : `Low Battery: ${studioState.batteryPercent}%`,
+                  body: isTR ? 'Kurgu veya render öncesi güç adaptörünü bağlayın.' : 'Connect power before editing or rendering.',
+                  silent: true
+                }).show();
+              }
+            } catch {}
+            logEvent(`Pil uyarısı: %${studioState.batteryPercent}`);
+          }
+        }
+      } else {
+        studioState.lowBatteryWarning = false;
+      }
+
+      if (renderOn) {
+        const r = await runHelper(['render-status'], 2500);
+        if (r && !r.error && r.active) {
+          renderIdleStreakWin = 0;
+          if (!renderStartMs || renderActiveAppWin !== r.appName) {
+            renderStartMs = Date.now();
+            renderActiveAppWin = r.appName || '';
+          }
+          studioState.renderActive = true;
+          studioState.renderAppName = r.appName || '';
+          studioState.renderProgressPercent = typeof r.progressPercent === 'number' ? r.progressPercent : null;
+          studioState.renderElapsedSeconds = Math.max(0, Math.floor((Date.now() - renderStartMs) / 1000));
+        } else if (renderStartMs) {
+          renderIdleStreakWin += 1;
+          if (renderIdleStreakWin >= 2) {
+            const durSec = Math.floor((Date.now() - renderStartMs) / 1000);
+            const doneApp = renderActiveAppWin;
+            renderStartMs = 0;
+            renderActiveAppWin = '';
+            renderIdleStreakWin = 0;
+            studioState.renderActive = false;
+            studioState.renderAppName = '';
+            studioState.renderProgressPercent = null;
+            studioState.renderElapsedSeconds = 0;
+            if (durSec >= 20) {
+              const isTR = config.language !== 'en';
+              try {
+                if (Notification.isSupported()) {
+                  new Notification({
+                    title: isTR ? 'Render / İşlem Tamamlandı' : 'Render / Task Finished',
+                    body: isTR ? `${doneApp} işlemi tamamlandı.` : `${doneApp} task completed.`,
+                    silent: false
+                  }).show();
+                }
+              } catch {}
+              logEvent(`Render göstergesi: ${doneApp} tamamlandı.`);
+            }
+          }
+        } else {
+          studioState.renderActive = false;
+          studioState.renderAppName = '';
+          studioState.renderProgressPercent = null;
+          studioState.renderElapsedSeconds = 0;
+        }
+      } else {
+        studioState.renderActive = false;
+        studioState.renderAppName = '';
+        studioState.renderProgressPercent = null;
+        studioState.renderElapsedSeconds = 0;
+        renderStartMs = 0;
+      }
+      broadcastStudioState();
+      broadcastNotchState();
+    } finally {
+      isStudioPolling = false;
+    }
+  };
+  poll();
+  studioPollTimer = setInterval(poll, 6000);
 }
 
 function showEyeRestNotification() {
@@ -793,6 +985,7 @@ async function applyWindowsUpdateAndExit(installerPath, { relaunch = true, exit 
   if (!exit) return;
   isQuitting = true;
   if (pollTimer) clearInterval(pollTimer);
+  if (studioPollTimer) clearInterval(studioPollTimer);
   if (screenTrackTimer) clearInterval(screenTrackTimer);
   if (eyeRestTimer) clearInterval(eyeRestTimer);
   if (updateCheckTimer) clearInterval(updateCheckTimer);
@@ -985,7 +1178,7 @@ function registerIpcHandlers() {
     if (next && Object.prototype.hasOwnProperty.call(next, 'showTaskbarIcon') && mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.setSkipTaskbar(!config.showTaskbarIcon);
     }
-    if (next && Object.prototype.hasOwnProperty.call(next, 'eyeRestReminderEnabled')) {
+    if (next && (Object.prototype.hasOwnProperty.call(next, 'eyeRestReminderEnabled') || Object.prototype.hasOwnProperty.call(next, 'editingModeEnabled'))) {
       updateEyeRestTimer();
     }
     if (next && Object.prototype.hasOwnProperty.call(next, 'language')) {
@@ -999,11 +1192,13 @@ function registerIpcHandlers() {
     const gammaTouched = next && (
       Object.prototype.hasOwnProperty.call(next, 'profiles') ||
       Object.prototype.hasOwnProperty.call(next, 'rules') ||
-      Object.prototype.hasOwnProperty.call(next, 'pauseInCreativeApps')
+      Object.prototype.hasOwnProperty.call(next, 'pauseInCreativeApps') ||
+      Object.prototype.hasOwnProperty.call(next, 'editingModeEnabled')
     );
     if (gammaTouched) {
       await applyAllGamma();
     }
+    broadcastStudioState();
 
     broadcastConfig(event?.sender || null);
     return config;
@@ -1025,12 +1220,41 @@ function registerIpcHandlers() {
   ipcMain.handle('set-primary-display', async (_e, deviceName) => runHelper(['set-primary', String(deviceName)], 4000));
 
   ipcMain.handle('apply-profile', async (event, deviceName, profile) => {
+    if (config.profiles[deviceName]) {
+      previousProfiles[deviceName] = { ...config.profiles[deviceName] };
+    }
     config.profiles[deviceName] = profile;
     persistConfig();
     await applyAllGamma();
     broadcastConfig(event?.sender || null);
-    return { ok: true };
+    return { ok: true, canUndo: !!previousProfiles[deviceName], gammaStatus: gammaStatusByDevice };
   });
+
+  ipcMain.handle('undo-profile', async (event, deviceName) => {
+    if (!previousProfiles[deviceName]) return { ok: false };
+    const prev = previousProfiles[deviceName];
+    delete previousProfiles[deviceName];
+    config.profiles[deviceName] = prev;
+    persistConfig();
+    await applyAllGamma();
+    broadcastConfig(event?.sender || null);
+    return { ok: true, config, gammaStatus: gammaStatusByDevice };
+  });
+
+  ipcMain.handle('toggle-editing-mode', async (event, enabled) => {
+    const next = typeof enabled === 'boolean' ? enabled : !config.editingModeEnabled;
+    config.editingModeEnabled = next;
+    persistConfig();
+    updateEyeRestTimer();
+    await applyAllGamma();
+    broadcastStudioState();
+    broadcastConfig(event?.sender || null);
+    logEvent(next ? 'Kurgu Modu açıldı (orijinal renkler korunuyor).' : 'Kurgu Modu kapatıldı.');
+    return { ok: true, editingMode: next, config };
+  });
+
+  ipcMain.handle('get-studio-state', () => ({ ...studioState, editingMode: !!config.editingModeEnabled }));
+  ipcMain.handle('get-gamma-status', () => gammaStatusByDevice);
 
   ipcMain.handle('apply-preset-all', async (event, presetId) => {
     const p = PRESETS[presetId];
@@ -1296,6 +1520,13 @@ if (gotSingleInstanceLock) {
     updateEyeRestTimer();
     updateNotchScreenTracker();
     startRuleAndCreativePolling();
+    startStudioHealthPolling();
+    // Uyku dönüşünde Windows gama tablolarını sıfırlayabileceği için kayıtlı profilleri geri yükle
+    powerMonitor.on('resume', () => {
+      setTimeout(() => {
+        if (!isQuitting) applyAllGamma().catch(() => {});
+      }, 900);
+    });
     // H2: Otomatik güncelleme ayarı gerçekten dikkate alınır
     const autoCheck = () => { if (config.autoUpdateEnabled !== false) checkGitHubUpdates(true); };
     setTimeout(autoCheck, 20000);
@@ -1310,6 +1541,7 @@ app.on('before-quit', (e) => {
   if (quitCleanupDone) return;
   e.preventDefault();
   if (pollTimer) clearInterval(pollTimer);
+  if (studioPollTimer) clearInterval(studioPollTimer);
   if (screenTrackTimer) clearInterval(screenTrackTimer);
   if (eyeRestTimer) clearInterval(eyeRestTimer);
   if (updateCheckTimer) clearInterval(updateCheckTimer);
