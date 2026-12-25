@@ -4,10 +4,21 @@
 
 [🇹🇷 Türkçe Rehber](README.tr.md) · [🇬🇧 English Guide](README.md) · [⬇️ Son Sürümü İndir / Download Latest (.dmg & .exe)](https://github.com/oerium/NotchDisplay/releases/latest)
 
-**Platform:** macOS (Apple Silicon & Intel, macOS 14+) & Windows (10 / 11 x64) | **Version:** `3.4.5` | **License:** MIT
+**Platform:** macOS (Apple Silicon & Intel, macOS 14+) & Windows (10 / 11 x64) | **Version:** `3.5.1` | **License:** MIT
 
 <p align="center">
-  <img src="docs/kurulum/demo-en.gif" alt="NotchDisplay v3.0 Overview" width="760" />
+  <img src="docs/kurulum/v351-yenilikler.svg" alt="NotchDisplay v3.5.1 Highlights" width="760" />
+</p>
+
+## What's New in `v3.5.1`
+
+- **Per-Display Eye Health & Color Protection Picker:** Choose **All Displays** or a specific monitor directly inside the Notch Hub; clearly shows when Eye Health is paused for After Effects / Premiere Pro.
+- **Multiple Notch Forms & Visibility Controls:** Switch between Classic, Capsule, Compact, and Floating notch styles; configure **Always Visible**, **Hover Only**, or **Auto-Show on Playback**.
+- **Notification Layering & Smoother Animations:** System/HUD notifications remain cleanly visible without getting hidden behind the notch, paired with smoother low-latency animations.
+- **Reliable Media Skip & Volume Keys + Conditional Update Button:** Improved Next/Previous track reliability, stable volume key handling, and an Update button that only appears when a newer version is available.
+
+<p align="center">
+  <img src="docs/kurulum/demo-en.gif" alt="NotchDisplay Overview" width="760" />
 </p>
 
 ## What Is NotchDisplay?
@@ -97,8 +108,8 @@ Prebuilt installers (`.dmg` and `.exe`) are not inside the source code file list
 </p>
 
 - **Direct Download Page:** [github.com/oerium/NotchDisplay/releases/latest](https://github.com/oerium/NotchDisplay/releases/latest)
-- **macOS (Apple Silicon & Intel, macOS 14+):** `NotchDisplay-v3.4.5-macOS.dmg` *(recommended)* or `NotchDisplay-v3.4.5-macOS.zip`
-- **Windows (10 / 11 x64):** `NotchDisplay-Setup-v3.4.5.exe` *(installer, recommended)* or `NotchDisplay-Portable-v3.4.5.exe` *(portable)*
+- **macOS (Apple Silicon & Intel, macOS 14+):** `NotchDisplay-v3.5.1-macOS.dmg` *(recommended)* or `NotchDisplay-v3.5.1-macOS.zip`
+- **Windows (10 / 11 x64):** `NotchDisplay-Setup-v3.5.1.exe` *(installer, recommended)* or `NotchDisplay-Portable-v3.5.1.exe` *(portable)*
 
 ### macOS (Apple Silicon & Intel / macOS 14+)
 
@@ -106,7 +117,7 @@ Prebuilt installers (`.dmg` and `.exe`) are not inside the source code file list
   <img src="docs/kurulum/macos-install.svg" alt="macOS Installation" width="760" />
 </p>
 
-1. Download **`NotchDisplay-v3.4.5-macOS.dmg`** (or **`NotchDisplay-v3.4.5-macOS.zip`**) from **[Releases](https://github.com/oerium/NotchDisplay/releases/latest) → Assets**.
+1. Download **`NotchDisplay-v3.5.1-macOS.dmg`** (or **`NotchDisplay-v3.5.1-macOS.zip`**) from **[Releases](https://github.com/oerium/NotchDisplay/releases/latest) → Assets**.
 2. Drag **`NotchDisplay.app`** into `/Applications`.
 3. On first launch, if macOS asks for confirmation, open **System Settings → Privacy & Security** and click **Open Anyway**.
 4. *(Optional, for F1/F2 & F10–F12 media keys)* Open **System Settings → Privacy & Security → Accessibility** and add `/Applications/NotchDisplay.app`.
@@ -117,7 +128,7 @@ Prebuilt installers (`.dmg` and `.exe`) are not inside the source code file list
   <img src="docs/kurulum/windows-install.svg" alt="Windows Installation" width="760" />
 </p>
 
-1. Download **`NotchDisplay-Setup-v3.4.5.exe`** (installer) or **`NotchDisplay-Portable-v3.4.5.exe`** (portable, no installation) from **[Releases](https://github.com/oerium/NotchDisplay/releases/latest) → Assets**.
+1. Download **`NotchDisplay-Setup-v3.5.1.exe`** (installer) or **`NotchDisplay-Portable-v3.5.1.exe`** (portable, no installation) from **[Releases](https://github.com/oerium/NotchDisplay/releases/latest) → Assets**.
 2. If Windows SmartScreen prompts on first run, click **More info → Run anyway**.
 3. NotchDisplay runs quietly in your System Tray and restores linear gamma automatically on exit.
 
