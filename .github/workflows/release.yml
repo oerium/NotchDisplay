@@ -118,8 +118,8 @@ jobs:
           $base = $packages[0].FullName
           if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') {
             $base = Join-Path $env:RUNNER_TEMP 'PreviousSetup.exe'
-            Invoke-WebRequest 'https://github.com/oerium/NotchDisplay/releases/download/v3.4.6/NotchDisplay-Setup-v3.4.6.exe' -OutFile $base
-            if ((Get-FileHash $base).Hash -ne 'a43abed49d5863f4886211ad170fb6b8f5a531743fa8f3b4fdcfbb56f4ffa419') { throw 'Previous installer digest mismatch' }
+            Invoke-WebRequest 'https://github.com/oerium/NotchDisplay/releases/download/v3.5.0/NotchDisplay-Setup-v3.5.0.exe' -OutFile $base
+            if ((Get-FileHash $base).Hash -ne '0e9e1ec96601f9dda3d5612c565b33c3cca79ebb2156363034b8c7eb478e1658') { throw 'Previous installer digest mismatch' }
           }
           $installed = Start-Process -FilePath $base -ArgumentList '/S' -PassThru -Wait
           if ($installed.ExitCode -ne 0) { throw "Baseline setup failed: $($installed.ExitCode)" }
@@ -127,7 +127,7 @@ jobs:
           if ($targets.Count -ne 1) { throw "Expected one installed NotchDisplay.exe, found $($targets.Count)" }
           $before = $targets[0].VersionInfo.ProductVersion
           Write-Host "Installed $before -> $version"
-          if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch' -and $before -notin @('3.4.6','3.4.6.0')) { throw 'Wrong baseline' }
+          if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch' -and $before -notin @('3.5.0','3.5.0.0')) { throw 'Wrong baseline' }
           node worker.test.cjs $packages[0].FullName $version $targets[0].FullName
       - uses: actions/upload-artifact@v6
         with:
