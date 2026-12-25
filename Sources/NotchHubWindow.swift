@@ -1988,7 +1988,7 @@ struct NotchHubView: View {
                 return 252
             }
             if state.selectedTab == .monitor {
-                return 218
+                return 250
             }
             return 200
         }
@@ -3472,11 +3472,36 @@ struct NotchHubView: View {
 
     // MARK: - Tab 4: Ekran, Göz Sağlığı, Pomodoro & Renk Seçici
 
+    @State private var filterTarget: String?
+    private var filterDisplay: DisplayInfo? {
+        manager.displays.first { $0.uniqueKey == filterTarget }
+    }
+    private var filterPicker: some View {
+        HStack {
+            Menu {
+                Button(lang.t("Tüm ekranlar", "All displays")) { filterTarget = nil }
+                ForEach(manager.displays, id: \.id) { display in
+                    Button(display.name) { filterTarget = display.uniqueKey }
+                }
+            } label: {
+                Label(filterDisplay?.name ?? (filterTarget == nil ? lang.t("Tüm ekranlar", "All displays") : lang.t("Ekran bağlı değil", "Disconnected")), systemImage: "display")
+            }.fixedSize()
+            Spacer()
+            if manager.isWhiteDimmingTemporarilyPaused {
+                Text(lang.t("Filtre duraklatıldı · ", "Filter paused · ") + (manager.pausedAppName ?? lang.t("Renk koruması", "Color protection"))).foregroundColor(.orange)
+            } else if let display = filterDisplay ?? primaryDisplay {
+                let profile = manager.whiteDimmingProfile(for: display)
+                Text(display.name + " · " + (profile.enabled ? profile.preset.label(lang) : lang.t("Kapalı", "Off")))
+            }
+        }.font(.system(size: 11)).lineLimit(1)
+    }
+
     private var monitorTabContent: some View {
         VStack(alignment: .leading, spacing: 8) {
+            filterPicker
             HStack(spacing: 7) {
                 Button {
-                    manager.applyEyeHealthPresetToAll(.eyeHealth)
+                    manager.applyEyeHealthPresetToAll(.eyeHealth, target: filterTarget)
                 } label: {
                     Label(lang.t("Göz Sağlığı", "Eye Health"), systemImage: "eye.fill")
                         .font(.system(size: 10.5, weight: .semibold))
@@ -3488,7 +3513,7 @@ struct NotchHubView: View {
                 .buttonStyle(.plain)
 
                 Button {
-                    manager.applyEyeHealthPresetToAll(.nightReading)
+                    manager.applyEyeHealthPresetToAll(.nightReading, target: filterTarget)
                 } label: {
                     Label(lang.t("Gece", "Night"), systemImage: "moon.stars.fill")
                         .font(.system(size: 10.5, weight: .medium))
@@ -3517,7 +3542,7 @@ struct NotchHubView: View {
                 .accessibilityHint(lang.t("Orijinal renkleri korumak için beyaz yumuşatmayı ve mola uyarılarını duraklatır", "Pauses white softening and eye-rest alerts to preserve original colors"))
 
                 Button {
-                    manager.disableWhiteDimmingAll()
+                    manager.disableWhiteDimmingAll(target: filterTarget)
                 } label: {
                     Text(lang.t("Kapat", "Off"))
                         .font(.system(size: 10.5))
@@ -3556,7 +3581,7 @@ struct NotchHubView: View {
                 .buttonStyle(.plain)
             }
 
-            if let disp = primaryDisplay {
+            if let disp = filterDisplay ?? primaryDisplay {
                 HStack(spacing: 10) {
                     Image(systemName: "sun.max")
                         .font(.system(size: 12))
@@ -3751,7 +3776,7 @@ final class NotchHubController {
             if state.selectedTab == .calendar && state.calendarScope == .monthly && state.calendarAuthorized {
                 h = 252
             } else if state.selectedTab == .monitor {
-                h = 218
+                h = 250
             } else {
                 h = 200
             }

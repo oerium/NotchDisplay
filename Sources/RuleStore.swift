@@ -1224,7 +1224,7 @@ final class DisplayAutomationManager: ObservableObject {
         updateWhiteDimmingSuspension()
     }
 
-    func applyEyeHealthPresetToAll(_ preset: WhiteDimmingPreset) {
+    func applyEyeHealthPresetToAll(_ preset: WhiteDimmingPreset, target: String? = nil) {
         let recommended = WhiteDimmingProfile(
             enabled: true,
             preset: preset,
@@ -1234,30 +1234,28 @@ final class DisplayAutomationManager: ObservableObject {
             threshold: preset.defaultThreshold,
             warmth: preset.defaultWarmth
         )
-        config.pauseWhiteDimmingInAppSwitcher = false
-        config.pauseWhiteDimmingInCreativeApps = true
-        for disp in displays {
+        for disp in displays where target == nil || target == disp.uniqueKey {
             config.whiteDimmingProfilesByKey[disp.uniqueKey] = recommended
             BrightnessEngine.shared.setWhiteDimming(recommended.resolvedParams(), for: disp.id)
         }
         saveConfig()
         updateWhiteDimmingSuspension()
-        appendLog(t("\(preset.label(lang)) modu tüm ekranlara uygulandı (After Effects & Premiere Pro hariç).", "\(preset.label(lang)) mode applied to all displays (excluding After Effects & Premiere Pro)."))
+        appendLog(t("\(preset.label(lang)) modu uygulandı.", "\(preset.label(lang)) mode applied."))
     }
 
     func applyEyeHealthRecommendedToAll() {
         applyEyeHealthPresetToAll(.eyeHealth)
     }
 
-    func disableWhiteDimmingAll() {
-        for disp in displays {
+    func disableWhiteDimmingAll(target: String? = nil) {
+        for disp in displays where target == nil || target == disp.uniqueKey {
             var p = whiteDimmingProfile(for: disp)
             p.enabled = false
             config.whiteDimmingProfilesByKey[disp.uniqueKey] = p
             BrightnessEngine.shared.setWhiteDimming(p.resolvedParams(), for: disp.id)
         }
         saveConfig()
-        appendLog(t("Tüm ekranlarda Beyaz Kısma kapatıldı.", "White Dimming disabled on all displays."))
+        appendLog(t("Beyaz Kısma kapatıldı.", "White Dimming disabled."))
     }
 
     func selectAudioDevice(_ device: AudioOutputDevice) {
