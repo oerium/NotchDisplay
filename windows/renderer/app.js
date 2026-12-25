@@ -391,6 +391,10 @@ function syncFormControls() {
 
   const selStyle = document.getElementById('selNotchVisualStyle');
   if (selStyle) selStyle.value = config.notchVisualStyle || 'cinematicWings';
+  const selForm = document.getElementById('selNotchShapeForm');
+  if (selForm) selForm.value = config.notchShapeForm || 'classic';
+  const selMode = document.getElementById('selNotchDisplayMode');
+  if (selMode) selMode.value = config.notchDisplayMode || 'alwaysVisible';
 
   const pos = config.notchPosition || 'top-center';
   document.querySelectorAll('#notchPosSeg button').forEach((b) => {
@@ -504,6 +508,12 @@ async function init() {
   });
   document.getElementById('selNotchVisualStyle').addEventListener('change', async (e) => {
     config = await window.notchDisplay.saveConfig({ notchVisualStyle: e.target.value });
+  });
+  document.getElementById('selNotchShapeForm')?.addEventListener('change', async (e) => {
+    config = await window.notchDisplay.saveConfig({ notchShapeForm: e.target.value });
+  });
+  document.getElementById('selNotchDisplayMode')?.addEventListener('change', async (e) => {
+    config = await window.notchDisplay.saveConfig({ notchDisplayMode: e.target.value });
   });
   document.getElementById('notchPosSeg').addEventListener('click', async (e) => {
     const b = e.target.closest('button[data-val]');

@@ -38,6 +38,30 @@
       border-color: rgba(255, 255, 255, 0.08);
       box-shadow: 0 4px 14px rgba(0,0,0,0.42);
     }
+    .pill.form-floatingIsland {
+      margin-top: 6px;
+      border-radius: 999px;
+      border-top: 1px solid rgba(255,255,255,0.20);
+    }
+    .pill.form-floatingIsland.expanded { border-radius: 24px; }
+    .pill.form-compactSlim {
+      height: max(22px, calc(var(--ch, 30px) - 4px));
+      border-radius: 0 0 10px 10px;
+    }
+    .pill.form-studioBar {
+      width: calc(var(--cw, 240px) + 46px);
+      border-bottom: 1.5px solid rgba(56, 189, 248, 0.48);
+    }
+    .pill.passive-hidden:not(.expanded) {
+      opacity: 0.02;
+      height: 6px !important;
+      border-color: transparent;
+      box-shadow: none;
+    }
+    .pill.passive-hidden:hover {
+      opacity: 1;
+      height: var(--ch, 30px) !important;
+    }
     @keyframes spinVinyl { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
     .pill.style-spinningVinyl .art-box {
       border-radius: 50%;
@@ -244,6 +268,7 @@
         <span class="hud-pct" id="hudVal">50%</span>
       </div>
       <div class="top-right exp-only">
+        <button class="mini-ico-btn" id="btnModeToggle" title="Çentik Modu (Sabit / Hover / Otomatik)">👁 Sabit</button>
         <button class="mini-ico-btn" id="btnLangToggle" title="Dil / Language">TR</button>
         <button class="mini-ico-btn" id="btnCyclePos" title="Konum Değiştir">✥</button>
         <button class="mini-ico-btn" id="btnPinToggle" title="Sabitle / Pin">📌</button>
@@ -349,7 +374,7 @@
 
   <script>
     const pill = document.getElementById('pill');
-    let state = { language: 'tr', autoExpand: true, pinned: false, position: 'top-center', visualStyle: 'cinematicWings', openDelay: 180, closeDelay: 450, hudEnabled: true };
+    let state = { language: 'tr', autoExpand: true, pinned: false, position: 'top-center', visualStyle: 'cinematicWings', shapeForm: 'classic', displayMode: 'alwaysVisible', openDelay: 180, closeDelay: 450, hudEnabled: true, isPlayingMedia: false };
     let openTimer = null;
     let collapseTimer = null;
     let hudTimer = null;
@@ -424,6 +449,11 @@
     });
 
     // Top bar macOS quick controls
+    document.getElementById('btnModeToggle').addEventListener('click', () => {
+      const order = ['alwaysVisible', 'hoverOnly', 'autoOnActivity'];
+      const next = order[(order.indexOf(state.displayMode || 'alwaysVisible') + 1) % order.length];
+      window.notchDisplay.saveConfig({ notchDisplayMode: next });
+    });
     document.getElementById('btnLangToggle').addEventListener('click', () => {
       window.notchDisplay.saveConfig({ language: state.language === 'en' ? 'tr' : 'en' });
     });
@@ -447,12 +477,14 @@
         const playBtn = document.getElementById('mcPlayBtn');
         const artBox = document.querySelector('.art-box');
         if (info && info.title) {
+          state.isPlayingMedia = !!info.playing;
           titleEl.textContent = info.title;
           artEl.textContent = info.artist || info.app || 'Medya';
           topEl.textContent = `· ${info.title}`;
           playBtn.textContent = info.playing ? '⏸' : '▶';
           if (artBox) artBox.classList.toggle('playing', !!info.playing);
         } else {
+          state.isPlayingMedia = false;
           titleEl.textContent = state.language === 'en' ? 'Nothing playing' : 'Şu an oynatılan medya yok';
           artEl.textContent = state.language === 'en' ? 'Play from Spotify, YouTube or browser' : 'Spotify, YouTube veya tarayıcıdan oynatın';
           topEl.textContent = '· NotchDisplay';
@@ -668,6 +700,25 @@
       pill.classList.toggle('bottom', st.position === 'bottom-center');
       pill.classList.remove('style-ambientGlow', 'style-spinningVinyl', 'style-cinematicWings', 'style-minimal');
       pill.classList.add(`style-${st.visualStyle || 'cinematicWings'}`);
+      pill.classList.remove('form-classic', 'form-floatingIsland', 'form-compactSlim', 'form-studioBar');
+      pill.classList.add(`form-${st.shapeForm || 'classic'}`);
+
+      const dMode = st.displayMode || 'alwaysVisible';
+      const modeBtn = document.getElementById('btnModeToggle');
+      if (modeBtn) {
+        const isEN = (st.language === 'en');
+        const modeLabels = {
+          alwaysVisible: isEN ? '👁 Fixed' : '👁 Sabit',
+          hoverOnly: '↖ Hover',
+          autoOnActivity: isEN ? '▶ Auto' : '▶ Otomatik'
+        };
+        modeBtn.textContent = modeLabels[dMode] || modeLabels.alwaysVisible;
+        modeBtn.classList.toggle('active', dMode !== 'alwaysVisible');
+      }
+      const hasActivity = !!(state.isPlayingMedia || (st.studioState && st.studioState.renderActive) || st.pinned);
+      const shouldHidePassive = (dMode === 'hoverOnly' && !st.pinned) || (dMode === 'autoOnActivity' && !hasActivity);
+      pill.classList.toggle('passive-hidden', shouldHidePassive);
+
       document.getElementById('btnLangToggle').textContent = (st.language || 'tr').toUpperCase();
       if ((st.language || 'tr') !== ndLang) { applyNotchLang(st.language || 'tr'); renderCalendar(); }
       document.getElementById('btnPinToggle').classList.toggle('active', !!st.pinned);
@@ -681,25 +732,37 @@
         btnStudio.style.color = em ? '#0b0c10' : '#fff';
       }
       const sbar = document.getElementById('notchStudioBar');
-      if (sbar && st.studioState) {
-        const ss = st.studioState;
+      if (sbar) {
+        const ss = st.studioState || {};
         const isEN = (st.language === 'en');
         const chips = [];
-        if (st.editingMode) chips.push(`<span style="background:rgba(245,158,11,0.2);color:#fbbf24;padding:2px 7px;border-radius:99px;">🎬 ${isEN ? 'Studio · Original Color' : 'Kurgu · Orijinal Renk'}</span>`);
+        // Madde 1: Pil, Sıcaklık ve Render durumu Ekran & Göz sekmesinde her zaman görünür
+        if (ss.hasBattery && typeof ss.batteryPercent === 'number') {
+          const batBg = ss.lowBatteryWarning ? 'rgba(239,68,68,0.22)' : 'rgba(255,255,255,0.09)';
+          const batCol = ss.lowBatteryWarning ? '#f87171' : (ss.isCharging ? '#4ade80' : '#e4e4e7');
+          chips.push(`<span style="background:${batBg};color:${batCol};padding:2px 7px;border-radius:99px;">🔋 ${isEN ? 'Bat' : 'Pil'} %${ss.batteryPercent}${ss.isCharging ? ' ⚡' : ''}</span>`);
+        } else {
+          chips.push(`<span style="background:rgba(255,255,255,0.09);color:#e4e4e7;padding:2px 7px;border-radius:99px;">🔌 ${isEN ? 'AC Power' : 'AC Güç'}</span>`);
+        }
+        const tWarn = ss.thermalWarning || 'none';
+        const tColor = tWarn === 'critical' ? '#f87171' : (tWarn === 'serious' ? '#fb923c' : '#4ade80');
+        const tBg = (tWarn === 'critical' || tWarn === 'serious') ? 'rgba(249,115,22,0.22)' : 'rgba(255,255,255,0.09)';
+        const tLabel = ss.thermalAvailable && typeof ss.thermalCelsius === 'number'
+          ? `${ss.thermalCelsius.toFixed(0)}°C`
+          : (tWarn === 'critical' ? (isEN ? 'Critical' : 'Kritik') : (tWarn === 'serious' ? (isEN ? 'High' : 'Yüksek') : 'Normal'));
+        chips.push(`<span style="background:${tBg};color:${tColor};padding:2px 7px;border-radius:99px;">🌡 ${isEN ? 'Thermal' : 'Sıcaklık'}: ${tLabel}</span>`);
+
         if (ss.renderActive) {
           const m = String(Math.floor((ss.renderElapsedSeconds || 0) / 60)).padStart(2, '0');
           const s = String((ss.renderElapsedSeconds || 0) % 60).padStart(2, '0');
           const lbl = typeof ss.renderProgressPercent === 'number' ? `${esc(ss.renderAppName)} ${ss.renderProgressPercent}%` : `${esc(ss.renderAppName)} · ${m}:${s}`;
           chips.push(`<span style="background:rgba(56,189,248,0.2);color:#38bdf8;padding:2px 7px;border-radius:99px;">⚙ ${lbl}</span>`);
+        } else {
+          chips.push(`<span style="background:rgba(255,255,255,0.08);color:#a1a1aa;padding:2px 7px;border-radius:99px;">⚙ ${isEN ? 'Render: Idle' : 'Render: Boşta'}</span>`);
         }
-        if (ss.lowBatteryWarning && typeof ss.batteryPercent === 'number') {
-          chips.push(`<span style="background:rgba(239,68,68,0.22);color:#f87171;padding:2px 7px;border-radius:99px;">🔋 ${isEN ? 'Bat' : 'Pil'} ${ss.batteryPercent}%</span>`);
-        }
-        if (ss.thermalAvailable && (ss.thermalWarning === 'serious' || ss.thermalWarning === 'critical') && typeof ss.thermalCelsius === 'number') {
-          chips.push(`<span style="background:rgba(249,115,22,0.22);color:#fb923c;padding:2px 7px;border-radius:99px;">🌡 ACPI ${ss.thermalCelsius.toFixed(0)}°C</span>`);
-        }
+        if (st.editingMode) chips.push(`<span style="background:rgba(245,158,11,0.2);color:#fbbf24;padding:2px 7px;border-radius:99px;">🎬 ${isEN ? 'Studio' : 'Kurgu'}</span>`);
         sbar.innerHTML = chips.join('');
-        sbar.style.display = chips.length ? 'flex' : 'none';
+        sbar.style.display = 'flex';
       }
 
       const tabs = st.tabs || { media: true, calendar: true, shelf: true, display: true, shortcuts: true };

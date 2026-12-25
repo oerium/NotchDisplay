@@ -5,6 +5,28 @@ import CoreAudio
 import CoreGraphics
 import Foundation
 
+// MARK: - Runtime Isolation (Mac25 vs Production)
+
+enum AppIsolation {
+    #if MAC25_ISOLATED
+    static let isIsolated = true
+    static let bundleID = "com.oerium.notchdisplay.mac25"
+    static let configFolderName = "NotchDisplay-Mac25"
+    static let launchAgentLabel = "com.oerium.notchdisplay.mac25"
+    static let statusItemAutosaveName = "com.oerium.notchdisplay.mac25.statusitem"
+    static let isOTAEnabled = false
+    static let userDefaults: UserDefaults = UserDefaults(suiteName: "com.oerium.notchdisplay.mac25") ?? .standard
+    #else
+    static let isIsolated = false
+    static let bundleID = "com.notchdisplay.app"
+    static let configFolderName = "NotchDisplay"
+    static let launchAgentLabel = "com.notchdisplay.app"
+    static let statusItemAutosaveName = "com.notchdisplay.statusitem"
+    static let isOTAEnabled = true
+    static let userDefaults: UserDefaults = .standard
+    #endif
+}
+
 // MARK: - Rule & Settings Models
 
 struct MonitorRule: Identifiable, Codable, Hashable {
@@ -197,12 +219,108 @@ enum MacBookNotchLayout: String, Codable, CaseIterable, Identifiable {
     }
 }
 
+/// Madde 13: Seçilebilir özgün çentik görsel formları (Dynamic Island / Alcove / Boring.Notch / NotchNook esintili)
+enum NotchShapeForm: String, Codable, CaseIterable, Identifiable {
+    case classic = "classic"
+    case floatingIsland = "floatingIsland"
+    case compactSlim = "compactSlim"
+    case studioBar = "studioBar"
+
+    var id: String { rawValue }
+
+    func label(_ lang: AppLanguage) -> String {
+        switch self {
+        case .classic: return lang.t("Klasik Çentik (Classic)", "Classic Notch")
+        case .floatingIsland: return lang.t("Dinamik Ada (Floating Island)", "Dynamic Island (Floating)")
+        case .compactSlim: return lang.t("Minimal Şerit (Compact Slim)", "Compact Slim Strip")
+        case .studioBar: return lang.t("Geniş Stüdyo (Studio Bar)", "Wide Studio Bar")
+        }
+    }
+
+    var shortLabelTR: String {
+        switch self {
+        case .classic: return "Klasik"
+        case .floatingIsland: return "Ada"
+        case .compactSlim: return "Şerit"
+        case .studioBar: return "Stüdyo"
+        }
+    }
+
+    var topMargin: CGFloat {
+        switch self {
+        case .floatingIsland: return 6
+        case .classic, .compactSlim, .studioBar: return 0
+        }
+    }
+
+    var widthDelta: CGFloat {
+        switch self {
+        case .classic: return 0
+        case .floatingIsland: return -8
+        case .compactSlim: return -34
+        case .studioBar: return 54
+        }
+    }
+
+    var heightDelta: CGFloat {
+        switch self {
+        case .classic: return 0
+        case .floatingIsland: return 2
+        case .compactSlim: return -4
+        case .studioBar: return 5
+        }
+    }
+}
+
+/// Madde 16: Çentik görünüm/davranış modu
+enum NotchDisplayMode: String, Codable, CaseIterable, Identifiable {
+    case alwaysVisible = "alwaysVisible"
+    case hoverOnly = "hoverOnly"
+    case autoOnActivity = "autoOnActivity"
+
+    var id: String { rawValue }
+
+    func label(_ lang: AppLanguage) -> String {
+        switch self {
+        case .alwaysVisible: return lang.t("Sabit (Her Zaman Görünür)", "Always Visible")
+        case .hoverOnly: return lang.t("Üzerine Gelince Göster", "Show on Hover Only")
+        case .autoOnActivity: return lang.t("Oynatma / Bildirim Olunca Göster", "Show on Media / Activity")
+        }
+    }
+
+    func shortLabel(_ lang: AppLanguage) -> String {
+        switch self {
+        case .alwaysVisible: return lang.t("Sabit", "Fixed")
+        case .hoverOnly: return lang.t("Hover", "Hover")
+        case .autoOnActivity: return lang.t("Otomatik", "Auto")
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .alwaysVisible: return "eye.fill"
+        case .hoverOnly: return "cursorarrow.motionlines"
+        case .autoOnActivity: return "play.circle.fill"
+        }
+    }
+
+    var next: NotchDisplayMode {
+        switch self {
+        case .alwaysVisible: return .hoverOnly
+        case .hoverOnly: return .autoOnActivity
+        case .autoOnActivity: return .alwaysVisible
+        }
+    }
+}
+
 struct MenuPreferences: Codable {
     var showDockIcon: Bool = false
     var notchHubEnabled: Bool = true
     var notchHUDEnabled: Bool = true
     var notchScreenMode: NotchScreenMode = .followActive
     var notchVisualStyle: NotchVisualStyle = .ambientGlow
+    var notchShapeForm: NotchShapeForm = .classic
+    var notchDisplayMode: NotchDisplayMode = .alwaysVisible
     var macBookNotchLayout: MacBookNotchLayout = .notchEars
     var notchCollapsedHeight: Double = 25
     var notchCollapsedWidth: Double = 276
@@ -220,7 +338,8 @@ struct MenuPreferences: Codable {
 
     enum CodingKeys: String, CodingKey {
         case showDockIcon, notchHubEnabled, notchHUDEnabled, notchScreenMode,
-             notchVisualStyle, macBookNotchLayout, notchCollapsedHeight, notchCollapsedWidth,
+             notchVisualStyle, notchShapeForm, notchDisplayMode,
+             macBookNotchLayout, notchCollapsedHeight, notchCollapsedWidth,
              notchOpenOnHover, notchOpenDelay, notchCloseDelay,
              showBrightnessSlider, showBuiltInDisplay,
              showContrastSlider, showVolumeSlider, showReferenceModePicker,
@@ -236,6 +355,8 @@ struct MenuPreferences: Codable {
         notchHUDEnabled = try c.decodeIfPresent(Bool.self, forKey: .notchHUDEnabled) ?? true
         notchScreenMode = try c.decodeIfPresent(NotchScreenMode.self, forKey: .notchScreenMode) ?? .followActive
         notchVisualStyle = try c.decodeIfPresent(NotchVisualStyle.self, forKey: .notchVisualStyle) ?? .ambientGlow
+        notchShapeForm = try c.decodeIfPresent(NotchShapeForm.self, forKey: .notchShapeForm) ?? .classic
+        notchDisplayMode = try c.decodeIfPresent(NotchDisplayMode.self, forKey: .notchDisplayMode) ?? .alwaysVisible
         macBookNotchLayout = try c.decodeIfPresent(MacBookNotchLayout.self, forKey: .macBookNotchLayout) ?? .notchEars
         notchCollapsedHeight = try c.decodeIfPresent(Double.self, forKey: .notchCollapsedHeight) ?? 25
         notchCollapsedWidth = try c.decodeIfPresent(Double.self, forKey: .notchCollapsedWidth) ?? 276
@@ -561,42 +682,50 @@ final class DisplayAutomationManager: ObservableObject {
     private var isCreativeAppActive: Bool = false
     private var eyeRestTimer: Timer?
     private var preMuteVolume: Double = 0.5
+    private var isSyncingAudioState: Bool = false
+    private var isAudioDeviceListenerRegistered: Bool = false
     private let hardwareQueue = DispatchQueue(label: "com.refswitch.hw.refresh", qos: .userInitiated)
 
     private var configURL: URL {
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-        let dir = appSupport.appendingPathComponent("NotchDisplay", isDirectory: true)
+        let dir = appSupport.appendingPathComponent(AppIsolation.configFolderName, isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let target = dir.appendingPathComponent("config.json")
-        let legacy = appSupport.appendingPathComponent("RefSwitch/config.json")
-        if !FileManager.default.fileExists(atPath: target.path),
-           FileManager.default.fileExists(atPath: legacy.path) {
-            try? FileManager.default.copyItem(at: legacy, to: target)
+        if !AppIsolation.isIsolated {
+            let legacy = appSupport.appendingPathComponent("RefSwitch/config.json")
+            if !FileManager.default.fileExists(atPath: target.path),
+               FileManager.default.fileExists(atPath: legacy.path) {
+                try? FileManager.default.copyItem(at: legacy, to: target)
+            }
         }
         return target
     }
 
     private var launchAgentURL: URL {
         let lib = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask).first!
-        return lib.appendingPathComponent("LaunchAgents/com.notchdisplay.app.plist")
+        return lib.appendingPathComponent("LaunchAgents/\(AppIsolation.launchAgentLabel).plist")
     }
 
     private init() {
         loadConfig()
         launchAtLogin = FileManager.default.fileExists(atPath: launchAgentURL.path)
-        // M1: Uygulama taşındı/güncellendiyse açılış kaydındaki yol yenilenir
-        if launchAtLogin,
-           let data = try? Data(contentsOf: launchAgentURL),
-           let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
-           let args = plist["ProgramArguments"] as? [String],
-           args.first != Bundle.main.executablePath {
-            setLaunchAtLogin(true)
-        }
-        if !config.didApplyBackgroundDefaultsV3 {
-            config.menuPrefs.showDockIcon = false
+        if !AppIsolation.isIsolated {
+            // M1: Uygulama taşındı/güncellendiyse açılış kaydındaki yol yenilenir
+            if launchAtLogin,
+               let data = try? Data(contentsOf: launchAgentURL),
+               let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
+               let args = plist["ProgramArguments"] as? [String],
+               args.first != Bundle.main.executablePath {
+                setLaunchAtLogin(true)
+            }
+            if !config.didApplyBackgroundDefaultsV3 {
+                config.menuPrefs.showDockIcon = false
+                config.didApplyBackgroundDefaultsV3 = true
+                setLaunchAtLogin(true)
+                saveConfig()
+            }
+        } else {
             config.didApplyBackgroundDefaultsV3 = true
-            setLaunchAtLogin(true)
-            saveConfig()
         }
         refreshHardwareState()
         startMonitoring()
@@ -701,7 +830,7 @@ final class DisplayAutomationManager: ObservableObject {
             try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
             let executablePath = Bundle.main.executablePath ?? "/Applications/NotchDisplay.app/Contents/MacOS/NotchDisplay"
             let plist: [String: Any] = [
-                "Label": "com.notchdisplay.app",
+                "Label": AppIsolation.launchAgentLabel,
                 "ProgramArguments": [executablePath],
                 "RunAtLoad": true,
                 "KeepAlive": false
@@ -745,11 +874,13 @@ final class DisplayAutomationManager: ObservableObject {
         )
         evaluateFrontmostApp(NSWorkspace.shared.frontmostApplication)
         updateEyeRestTimer()
+        registerAudioDeviceListeners()
     }
 
     func stopMonitoring() {
         eyeRestTimer?.invalidate()
         eyeRestTimer = nil
+        unregisterAudioDeviceListeners()
         if isCallbackRegistered {
             let pointer = Unmanaged.passUnretained(self).toOpaque()
             CGDisplayRemoveReconfigurationCallback(cgDisplayReconfigCallback, pointer)
@@ -757,6 +888,34 @@ final class DisplayAutomationManager: ObservableObject {
         }
         NotificationCenter.default.removeObserver(self)
         NSWorkspace.shared.notificationCenter.removeObserver(self)
+    }
+
+    /// Madde 15: Varsayılan ses çıkış cihazı değiştiğinde bayat AudioDeviceID kalmasını önler
+    private func registerAudioDeviceListeners() {
+        guard !isAudioDeviceListenerRegistered else { return }
+        var defaultOutAddr = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyDefaultOutputDevice,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
+            DispatchQueue.main.async {
+                self?.refreshAudioState()
+            }
+        }
+        let rc = AudioObjectAddPropertyListenerBlock(
+            AudioObjectID(kAudioObjectSystemObject),
+            &defaultOutAddr,
+            DispatchQueue.main,
+            block
+        )
+        if rc == noErr {
+            isAudioDeviceListenerRegistered = true
+        }
+    }
+
+    private func unregisterAudioDeviceListeners() {
+        isAudioDeviceListenerRegistered = false
     }
 
     func updateEyeRestTimer() {
@@ -891,7 +1050,12 @@ final class DisplayAutomationManager: ObservableObject {
         let useDDC = config.useDDCForExternal
         let existingContrast = contrastValues
         let activeAudioID = activeAudioDeviceID
-        let activeAudioNeedsDDC = AudioEngine.shared.getSystemVolumeInstant(for: activeAudioID) == nil
+        let activeAudioDevice = audioDevices.first(where: { $0.id == activeAudioID })
+        // Madde 17: Yalnızca aktif ses aygıtı gerçekten harici HDMI/DP (sistem sesi desteklemeyen) ise DDC sesi oku;
+        // dahili hoparlör/kulaklıkta geçici okuma hatasında DDC'nin 0 değeri masterVolume'u ezmesin.
+        let activeAudioNeedsDDC = (activeAudioID != 0)
+            && (activeAudioDevice?.supportsSystemVolume == false)
+            && (AudioEngine.shared.getSystemVolumeInstant(for: activeAudioID) == nil)
 
         hardwareQueue.async { [weak self] in
             let currentDisplays = DisplayEngine.shared.connectedDisplays()
@@ -957,8 +1121,11 @@ final class DisplayAutomationManager: ObservableObject {
                 for (id, mode) in nextModes { self.controlModes[id] = mode }
                 for (id, b) in nextBrightness { self.brightnessValues[id] = b }
                 for (id, c) in nextContrast { self.contrastValues[id] = c }
-                if let ddcVol = ddcVol {
+                if let ddcVol = ddcVol, ddcVol.isFinite, ddcVol >= 0.0, ddcVol <= 1.0,
+                   self.audioDevices.first(where: { $0.id == self.activeAudioDeviceID })?.supportsSystemVolume == false {
+                    self.isSyncingAudioState = true
                     self.masterVolume = ddcVol
+                    self.isSyncingAudioState = false
                 }
                 self.applySavedWhiteDimming(for: currentDisplays)
             }
@@ -966,13 +1133,25 @@ final class DisplayAutomationManager: ObservableObject {
     }
 
     func refreshAudioState() {
+        isSyncingAudioState = true
+        defer { isSyncingAudioState = false }
         audioDevices = AudioEngine.shared.outputDevices()
         if let activeID = AudioEngine.shared.defaultOutputDeviceID() {
             activeAudioDeviceID = activeID
-            if let sysVol = AudioEngine.shared.getSystemVolumeInstant(for: activeID) {
-                masterVolume = Double(sysVol)
+            if let sysVol = AudioEngine.shared.getSystemVolumeInstant(for: activeID),
+               sysVol.isFinite, sysVol >= 0.0, sysVol <= 1.0 {
+                let dVol = Double(sysVol)
+                if abs(masterVolume - dVol) > 0.001 {
+                    masterVolume = dVol
+                }
+                if dVol > 0.005 {
+                    preMuteVolume = dVol
+                }
             }
-            isMuted = AudioEngine.shared.isMuted(for: activeID)
+            let mutedNow = AudioEngine.shared.isMuted(for: activeID)
+            if isMuted != mutedNow {
+                isMuted = mutedNow
+            }
         }
     }
 
@@ -1092,9 +1271,41 @@ final class DisplayAutomationManager: ObservableObject {
         }
     }
 
-    func setMasterVolume(_ value: Double) {
-        let snapped = config.menuPrefs.snapSliders ? snapValue(value) : value
-        masterVolume = snapped
+    /// Madde 17: Slider binding feedback loop'unu ve okuma hatasında yanlışlıkla 0 yazılmasını engeller.
+    static func shouldIgnoreVolumeWrite(
+        requested: Double,
+        current: Double,
+        isMuted: Bool,
+        isSyncing: Bool,
+        userInitiated: Bool
+    ) -> Bool {
+        guard requested.isFinite else { return true }
+        if isSyncing { return true }
+        // Sessiz moddayken SwiftUI Slider binding'i 0.0 yansıttığı için kullanıcı dışı/tekrarlı 0 yazımını yoksay
+        if isMuted && requested <= 0.0005 { return true }
+        if !userInitiated && abs(requested - current) < 0.001 { return true }
+        return false
+    }
+
+    func setMasterVolume(_ value: Double, userInitiated: Bool = true) {
+        let clamped = max(0.0, min(1.0, value))
+        if Self.shouldIgnoreVolumeWrite(
+            requested: clamped,
+            current: masterVolume,
+            isMuted: isMuted,
+            isSyncing: isSyncingAudioState,
+            userInitiated: userInitiated
+        ) {
+            return
+        }
+        // Madde 15: Her ses değişiminde güncel varsayılan çıkış cihazını doğrula (bayat ID olmasın)
+        if let liveID = AudioEngine.shared.defaultOutputDeviceID(), liveID != activeAudioDeviceID {
+            activeAudioDeviceID = liveID
+        }
+        let snapped = config.menuPrefs.snapSliders ? snapValue(clamped) : clamped
+        if abs(masterVolume - snapped) > 0.0005 {
+            masterVolume = snapped
+        }
         if snapped > 0.005 {
             preMuteVolume = snapped
             if isMuted {

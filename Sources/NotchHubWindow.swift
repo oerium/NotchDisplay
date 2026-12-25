@@ -44,9 +44,43 @@ struct NowPlayingInfo: Equatable {
 
     var hasTrack: Bool { !title.isEmpty }
 
+    /// Madde 4: YouTube / YouTube Music / Shorts / Live URL'lerinden 11 karakterlik video ID'sini çıkarır.
+    static func extractYouTubeVideoID(from urlString: String) -> String? {
+        guard !urlString.isEmpty, let comps = URLComponents(string: urlString) else { return nil }
+        let host = (comps.host ?? "").lowercased()
+        let path = comps.path
+        var candidate: String? = nil
+
+        if host.contains("youtu.be") {
+            candidate = path.trimmingCharacters(in: CharacterSet(charactersIn: "/")).components(separatedBy: "/").first
+        } else if host.contains("youtube.com") {
+            if let v = comps.queryItems?.first(where: { $0.name == "v" })?.value, !v.isEmpty {
+                candidate = v
+            } else {
+                let segs = path.split(separator: "/").map(String.init)
+                if segs.count >= 2 && ["shorts", "live", "embed", "v"].contains(segs[0].lowercased()) {
+                    candidate = segs[1]
+                }
+            }
+        }
+        guard let id = candidate,
+              id.count == 11,
+              id.range(of: #"^[A-Za-z0-9_-]{11}$"#, options: .regularExpression) != nil else {
+            return nil
+        }
+        return id
+    }
+
     var thumbnailURL: URL? {
-        guard !mediaURL.isEmpty, let url = URL(string: mediaURL) else { return nil }
-        if mediaURL.hasPrefix("https://") && (mediaURL.hasSuffix(".jpg") || mediaURL.hasSuffix(".png") || mediaURL.contains("scdn.co")) {
+        guard !mediaURL.isEmpty else { return nil }
+        if let ytID = Self.extractYouTubeVideoID(from: mediaURL) {
+            return URL(string: "https://i.ytimg.com/vi/\(ytID)/hqdefault.jpg")
+        }
+        guard let url = URL(string: mediaURL) else { return nil }
+        let lower = mediaURL.lowercased()
+        if mediaURL.hasPrefix("https://") &&
+            (lower.hasSuffix(".jpg") || lower.hasSuffix(".jpeg") || lower.hasSuffix(".png") || lower.hasSuffix(".webp") ||
+             lower.contains("scdn.co") || lower.contains("ytimg.com") || lower.contains("mzstatic.com")) {
             return url
         }
         return nil
@@ -60,7 +94,47 @@ struct NowPlayingInfo: Equatable {
         lhs.bundleID == rhs.bundleID &&
         lhs.mediaURL == rhs.mediaURL &&
         lhs.isPlaying == rhs.isPlaying &&
-        ((lhs.artwork == nil) == (rhs.artwork == nil))
+        lhs.artwork === rhs.artwork
+    }
+}
+
+/// Madde 12, 13, 16: Çentik güvenli alan, bildirim ve görünürlük hesapları (birim test edilebilir saf mantık)
+enum NotchGeometry {
+    struct HUDMetrics: Equatable {
+        let width: CGFloat
+        let height: CGFloat
+        let topSafeInset: CGFloat
+    }
+
+    static func inlineHUDMetrics(
+        hasHardwareNotch: Bool,
+        hardwareNotchHeight: CGFloat,
+        form: NotchShapeForm
+    ) -> HUDMetrics {
+        let safeTop: CGFloat = hasHardwareNotch ? max(28, min(46, hardwareNotchHeight)) : 0
+        let contentH: CGFloat = (form == .compactSlim) ? 44 : 48
+        let baseW: CGFloat = (form == .studioBar) ? 380 : 348
+        return HUDMetrics(width: baseW, height: safeTop + contentH, topSafeInset: safeTop)
+    }
+
+    static func shouldShowNotchSurface(
+        mode: NotchDisplayMode,
+        isExpanded: Bool,
+        isPinned: Bool,
+        hudVisible: Bool,
+        isPlayingMedia: Bool,
+        isRenderActive: Bool,
+        isHoveringTrigger: Bool
+    ) -> Bool {
+        if isExpanded || isPinned || hudVisible { return true }
+        switch mode {
+        case .alwaysVisible:
+            return true
+        case .hoverOnly:
+            return isHoveringTrigger
+        case .autoOnActivity:
+            return isPlayingMedia || isRenderActive || isHoveringTrigger
+        }
     }
 }
 
@@ -147,6 +221,11 @@ enum NotchCalendarScope: String, CaseIterable, Identifiable {
 final class MediaControllerBridge {
     static let shared = MediaControllerBridge()
 
+    // MediaRemote standart komut ID'leri (Madde 11)
+    static let kMRTogglePlayPause: UInt32 = 2
+    static let kMRNextTrack: UInt32 = 4
+    static let kMRPreviousTrack: UInt32 = 5
+
     // C1: MRMediaRemoteGetNowPlayingInfo bir Objective-C bloğu bekler; Swift closure değil (ABI uyumu, EXC_BAD_ACCESS yok)
     private typealias NowPlayingBlock = @convention(block) (CFDictionary?) -> Void
     private typealias GetInfoFn = @convention(c) (DispatchQueue, NowPlayingBlock) -> Void
@@ -155,6 +234,8 @@ final class MediaControllerBridge {
     private var getInfoFn: GetInfoFn?
     private var sendCmdFn: SendCmdFn?
     private let mediaQueue = DispatchQueue(label: "com.notchdisplay.media", qos: .utility)
+    private let commandLock = NSLock()
+    private var lastMediaCommandAt: Date = .distantPast
 
     private init() {
         if let handle = dlopen("/System/Library/PrivateFrameworks/MediaRemote.framework/MediaRemote", RTLD_LAZY) {
@@ -211,12 +292,15 @@ final class MediaControllerBridge {
                     img = NSImage(data: artData)
                 }
                 if !title.isEmpty {
+                    let inferredBundleID = self.inferActiveMediaBundleID()
+                    let inferredApp = self.appNameForBundleID(inferredBundleID)
+                        ?? DisplayAutomationManager.shared.lang.t("Medya", "Media")
                     let info = NowPlayingInfo(
                         title: title,
                         artist: artist,
                         album: album,
-                        appName: DisplayAutomationManager.shared.lang.t("Medya", "Media"),
-                        bundleID: "",
+                        appName: inferredApp,
+                        bundleID: inferredBundleID,
                         mediaURL: "",
                         isPlaying: rate > 0.01,
                         artwork: img
@@ -509,44 +593,131 @@ final class MediaControllerBridge {
         return runStatus == noErr && isRunning != 0
     }
 
-    /// H4: NSAppleScript yalnızca ana iş parçacığında çalıştırılır; donmuş bir uygulama ana akışı en fazla 2 sn tutabilir.
-    private func onMainSync<T>(_ work: () -> T) -> T {
-        if Thread.isMainThread { return work() }
-        return DispatchQueue.main.sync(execute: work)
-    }
+    /// Madde 14: AppleScript sorgularını ana iş parçacığını (main thread) ASLA kilitlemeden arka planda osascript ile yürütür.
+    private func runOsascript(_ source: String, timeout: TimeInterval = 2.0) -> (ok: Bool, output: String?) {
+        let guardedSrc = "with timeout of 2 seconds\n\(source)\nend timeout"
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+        task.arguments = ["-e", guardedSrc]
+        let outPipe = Pipe()
+        task.standardOutput = outPipe
+        task.standardError = FileHandle.nullDevice
 
-    private func guarded(_ source: String) -> String {
-        "with timeout of 2 seconds\n\(source)\nend timeout"
+        let sema = DispatchSemaphore(value: 0)
+        task.terminationHandler = { _ in sema.signal() }
+        do {
+            try task.run()
+        } catch {
+            return (false, nil)
+        }
+        if sema.wait(timeout: .now() + timeout) == .timedOut {
+            if task.isRunning { task.terminate() }
+            return (false, nil)
+        }
+        let data = outPipe.fileHandleForReading.readDataToEndOfFile()
+        guard task.terminationStatus == 0 else { return (false, nil) }
+        let str = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return (true, str)
     }
 
     private func runAppleScript(_ source: String) -> String? {
-        let src = guarded(source)
-        return onMainSync {
-            guard let appleScript = NSAppleScript(source: src) else { return nil }
-            var err: NSDictionary?
-            let out = appleScript.executeAndReturnError(&err)
-            guard err == nil else { return nil }
-            return out.stringValue
-        }
+        let res = runOsascript(source)
+        return res.ok ? res.output : nil
     }
 
     private func executeAppleScript(_ source: String) -> Bool {
-        let src = guarded(source)
-        return onMainSync {
-            guard let appleScript = NSAppleScript(source: src) else { return false }
-            var err: NSDictionary?
-            _ = appleScript.executeAndReturnError(&err)
-            return err == nil
-        }
+        return runOsascript(source).ok
     }
 
-    private var lastMediaCommandAt: Date = .distantPast
+    /// Madde 4: Apple Music'ten aktif parçanın gömülü kapak görselini geçici dosyaya aktarıp NSImage olarak okur (arka planda).
+    func fetchAppleMusicArtwork() -> NSImage? {
+        let tmpPath = NSTemporaryDirectory() + "nd_am_art_\(ProcessInfo.processInfo.processIdentifier).dat"
+        let script = """
+        tell application "Music"
+            if player state is playing or player state is paused then
+                if (count of artworks of current track) > 0 then
+                    set artData to raw data of artwork 1 of current track
+                    set fRef to open for access POSIX file "\(tmpPath)" with write permission
+                    set eof fRef to 0
+                    write artData to fRef
+                    close access fRef
+                    return "OK"
+                end if
+            end if
+        end tell
+        """
+        defer { try? FileManager.default.removeItem(atPath: tmpPath) }
+        guard runAppleScript(script) == "OK",
+              let data = try? Data(contentsOf: URL(fileURLWithPath: tmpPath)),
+              let img = NSImage(data: data),
+              img.size.width > 16 else {
+            return nil
+        }
+        return img
+    }
+
+    private func inferActiveMediaBundleID() -> String {
+        let runningIDs = Set(NSWorkspace.shared.runningApplications.compactMap { $0.bundleIdentifier })
+        if runningIDs.contains("com.spotify.client") {
+            if let st = runAppleScript("tell application \"Spotify\" to return player state as string"),
+               st.lowercased().contains("playing") {
+                return "com.spotify.client"
+            }
+        }
+        if runningIDs.contains("com.apple.Music") {
+            if let st = runAppleScript("tell application \"Music\" to return player state as string"),
+               st.lowercased().contains("playing") {
+                return "com.apple.Music"
+            }
+        }
+        let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? ""
+        if supportedBrowsers.contains(where: { $0.bundleID == front }) {
+            return front
+        }
+        return ""
+    }
+
+    private func appNameForBundleID(_ bundleID: String) -> String? {
+        if bundleID == "com.spotify.client" { return "Spotify" }
+        if bundleID == "com.apple.Music" { return "Apple Music" }
+        return supportedBrowsers.first(where: { $0.bundleID == bundleID })?.appName
+    }
 
     private func canSendMediaCommand() -> Bool {
+        commandLock.lock()
+        defer { commandLock.unlock() }
         let now = Date()
-        guard now.timeIntervalSince(lastMediaCommandAt) >= 0.25 else { return false }
+        guard now.timeIntervalSince(lastMediaCommandAt) >= 0.15 else { return false }
         lastMediaCommandAt = now
         return true
+    }
+
+    /// Madde 11: Multi-fallback karar sırasını test edilebilir saf fonksiyon olarak tanımlar.
+    enum MediaDispatchStep: Equatable {
+        case appleScript(app: String, command: String)
+        case mediaRemote(commandID: UInt32)
+        case hidMediaKey(keyCode: Int32)
+    }
+
+    static func buildCommandFallbackChain(
+        bundleID: String,
+        spotifyCmd: String,
+        musicCmd: String,
+        mediaRemoteCmd: UInt32,
+        hidKeyCode: Int32
+    ) -> [MediaDispatchStep] {
+        var steps: [MediaDispatchStep] = []
+        if bundleID == "com.spotify.client" {
+            steps.append(.appleScript(app: "Spotify", command: spotifyCmd))
+        } else if bundleID == "com.apple.Music" {
+            steps.append(.appleScript(app: "Music", command: musicCmd))
+        }
+        // MediaRemote (kMRNextTrack=4, kMRPreviousTrack=5, kMRTogglePlayPause=2) arka plandaki
+        // Chromium/Safari MediaSession ve native oynatıcılara izin gerekmeden doğrudan ulaşır.
+        steps.append(.mediaRemote(commandID: mediaRemoteCmd))
+        // Son çare: sistem HID medya tuşu (çift tetikleme olmaması için yalnızca öncekiler başarısızsa çalışır)
+        steps.append(.hidMediaKey(keyCode: hidKeyCode))
+        return steps
     }
 
     private func postSystemMediaKey(_ keyCode: Int32) {
@@ -594,39 +765,31 @@ final class MediaControllerBridge {
         hidKeyCode: Int32
     ) {
         guard canSendMediaCommand() else { return }
-
-        if bundleID == "com.spotify.client" {
-            mediaQueue.async {
-                if !self.executeAppleScript("tell application \"Spotify\" to \(spotifyCmd)") {
-                    self.sendUniversalMediaCommand(mediaRemoteCmd: mediaRemoteCmd, hidKeyCode: hidKeyCode)
+        mediaQueue.async {
+            let effectiveBundle = bundleID.isEmpty ? self.inferActiveMediaBundleID() : bundleID
+            let chain = Self.buildCommandFallbackChain(
+                bundleID: effectiveBundle,
+                spotifyCmd: spotifyCmd,
+                musicCmd: musicCmd,
+                mediaRemoteCmd: mediaRemoteCmd,
+                hidKeyCode: hidKeyCode
+            )
+            for step in chain {
+                switch step {
+                case .appleScript(let app, let cmd):
+                    if self.executeAppleScript("tell application \"\(app)\" to \(cmd)") {
+                        return
+                    }
+                case .mediaRemote(let cmdID):
+                    if let sendCmd = self.sendCmdFn, sendCmd(cmdID, nil) {
+                        return
+                    }
+                case .hidMediaKey(let code):
+                    self.postSystemMediaKey(code)
+                    return
                 }
             }
-            return
         }
-        if bundleID == "com.apple.Music" {
-            mediaQueue.async {
-                if !self.executeAppleScript("tell application \"Music\" to \(musicCmd)") {
-                    self.sendUniversalMediaCommand(mediaRemoteCmd: mediaRemoteCmd, hidKeyCode: hidKeyCode)
-                }
-            }
-            return
-        }
-
-        sendUniversalMediaCommand(mediaRemoteCmd: mediaRemoteCmd, hidKeyCode: hidKeyCode)
-    }
-
-    private func sendUniversalMediaCommand(mediaRemoteCmd: UInt32, hidKeyCode: Int32) {
-        // Erişilebilirlik izni varsa tek bir sistem HID medya tuşu gönder (tüm tarayıcılar + uygulamalar için en kararlı yol).
-        if AXIsProcessTrusted() {
-            postSystemMediaKey(hidKeyCode)
-            return
-        }
-        // Erişilebilirlik izni henüz verilmediyse MediaRemote üzerinden gönder (izin gerektirmeden çalışır).
-        if let sendCmd = sendCmdFn, sendCmd(mediaRemoteCmd, nil) {
-            return
-        }
-        // Son çare olarak HID tuşunu dene.
-        postSystemMediaKey(hidKeyCode)
     }
 
     func togglePlayPause(currentBundleID: String = "") {
@@ -634,7 +797,7 @@ final class MediaControllerBridge {
             bundleID: currentBundleID,
             spotifyCmd: "playpause",
             musicCmd: "playpause",
-            mediaRemoteCmd: 2, // kMRTogglePlayPause
+            mediaRemoteCmd: Self.kMRTogglePlayPause,
             hidKeyCode: 16     // NX_KEYTYPE_PLAY
         )
     }
@@ -644,7 +807,7 @@ final class MediaControllerBridge {
             bundleID: currentBundleID,
             spotifyCmd: "next track",
             musicCmd: "next track",
-            mediaRemoteCmd: 4, // kMRNextTrack
+            mediaRemoteCmd: Self.kMRNextTrack,
             hidKeyCode: 17     // NX_KEYTYPE_NEXT
         )
     }
@@ -654,7 +817,7 @@ final class MediaControllerBridge {
             bundleID: currentBundleID,
             spotifyCmd: "previous track",
             musicCmd: "previous track",
-            mediaRemoteCmd: 5, // kMRPreviousTrack
+            mediaRemoteCmd: Self.kMRPreviousTrack,
             hidKeyCode: 18     // NX_KEYTYPE_PREVIOUS
         )
     }
@@ -741,13 +904,44 @@ final class MediaArtworkResolver {
             }
         }
 
-        // 1) Doğrudan resim URL'si (örn. Spotify artwork url)
+        // 1) Doğrudan resim URL'si veya YouTube video ID -> i.ytimg.com/vi/<id>/hqdefault.jpg (Madde 4)
+        if let ytID = NowPlayingInfo.extractYouTubeVideoID(from: info.mediaURL),
+           let hqURL = URL(string: "https://i.ytimg.com/vi/\(ytID)/hqdefault.jpg") {
+            downloadImage(from: hqURL) { [weak self] img in
+                if let img = img {
+                    finish(img)
+                } else if let mqURL = URL(string: "https://i.ytimg.com/vi/\(ytID)/mqdefault.jpg") {
+                    self?.downloadImage(from: mqURL, completion: finish)
+                } else {
+                    finish(nil)
+                }
+            }
+            return
+        }
+
         if let directURL = info.thumbnailURL {
             downloadImage(from: directURL, completion: finish)
             return
         }
 
-        // 2) Tarayıcı medyası (YouTube, Vimeo, SoundCloud, TikTok, Twitch, Facebook vb.)
+        // 2) Apple Music gömülü kapak görseli (AppleScript raw data) -> yoksa iTunes Search fallback
+        if info.bundleID == "com.apple.Music" {
+            DispatchQueue.global(qos: .utility).async { [weak self] in
+                if let amImg = MediaControllerBridge.shared.fetchAppleMusicArtwork() {
+                    finish(amImg)
+                    return
+                }
+                let query = [info.artist, info.title].filter { !$0.isEmpty }.joined(separator: " ")
+                if !query.isEmpty {
+                    self?.resolveViaITunes(query: query, completion: finish)
+                } else {
+                    finish(nil)
+                }
+            }
+            return
+        }
+
+        // 3) Tarayıcı medyası (Vimeo, SoundCloud, TikTok, Twitch, Facebook vb.)
         if !info.mediaURL.isEmpty, info.mediaURL.hasPrefix("http") {
             resolveViaNoEmbed(pageURL: info.mediaURL) { [weak self] img in
                 if let img = img {
@@ -759,7 +953,7 @@ final class MediaArtworkResolver {
             return
         }
 
-        // 3) Apple Music / diğer yerel müzik uygulamaları: iTunes Search kapak görseli
+        // 4) Diğer yerel müzik uygulamaları: iTunes Search kapak görseli
         let query = [info.artist, info.title].filter { !$0.isEmpty }.joined(separator: " ")
         guard !query.isEmpty else { finish(nil); return }
         resolveViaITunes(query: query, completion: finish)
@@ -849,6 +1043,7 @@ final class MediaArtworkResolver {
 final class NotchHubState: ObservableObject {
     @Published var isExpanded: Bool = false
     @Published var isPinned: Bool = false
+    @Published var isHoveringTrigger: Bool = false
     @Published var selectedTab: NotchTab = .media
     @Published var shelfItems: [ShelfFileItem] = []
     @Published var isDropTargeted: Bool = false
@@ -893,13 +1088,17 @@ final class NotchHubState: ObservableObject {
     private var didAlertLowBattery: Bool = false
     private var lastAlertedThermal: ProcessInfo.ThermalState = .nominal
     private var renderQueue = DispatchQueue(label: "com.notchdisplay.render.monitor", qos: .utility)
+    private var batteryQueue = DispatchQueue(label: "com.notchdisplay.battery.monitor", qos: .utility)
+    private var calendarQueue = DispatchQueue(label: "com.notchdisplay.calendar.fetch", qos: .utility)
     private var isRenderCheckInFlight: Bool = false
+    private var isBatteryCheckInFlight: Bool = false
     private var activeRenderStart: Date? = nil
     private var activeRenderApp: String = ""
     private var renderIdleStreak: Int = 0
 
     init() {
-        refreshClockAndBattery()
+        refreshClockOnly()
+        refreshBatteryAsync()
         refreshThermalState(notify: false)
         checkCalendarAuthAndFetch()
         refreshMedia()
@@ -921,7 +1120,11 @@ final class NotchHubState: ObservableObject {
 
     private func tick() {
         tickCount += 1
-        refreshClockAndBattery()
+        refreshClockOnly()
+        // Madde 14: IOKit pil okuması her saniye main thread yerine 10 sn'de bir arka plan kuyruğunda yapılır
+        if tickCount % 10 == 0 {
+            refreshBatteryAsync()
+        }
         // H4: Çentik kapalıyken medya taraması (AppleScript / tarayıcı sekmeleri) hiç yapılmaz
         if tickCount % 3 == 0 && DisplayAutomationManager.shared.config.menuPrefs.notchHubEnabled {
             refreshMedia()
@@ -1089,30 +1292,34 @@ final class NotchHubState: ObservableObject {
     }
 
     func fetchUpcomingEvents() {
-        let cal = mondayCalendar
         let anchor = selectedCalendarDate
-        guard let monthStart = cal.date(from: cal.dateComponents([.year, .month], from: anchor)),
-              let nextMonthStart = cal.date(byAdding: .month, value: 1, to: monthStart),
-              let rangeStart = cal.date(byAdding: .day, value: -7, to: monthStart),
-              let rangeEnd = cal.date(byAdding: .day, value: 7, to: nextMonthStart) else { return }
+        let lang = DisplayAutomationManager.shared.lang
+        calendarQueue.async { [weak self] in
+            guard let self = self else { return }
+            let cal = self.mondayCalendar
+            guard let monthStart = cal.date(from: cal.dateComponents([.year, .month], from: anchor)),
+                  let nextMonthStart = cal.date(byAdding: .month, value: 1, to: monthStart),
+                  let rangeStart = cal.date(byAdding: .day, value: -7, to: monthStart),
+                  let rangeEnd = cal.date(byAdding: .day, value: 7, to: nextMonthStart) else { return }
 
-        let predicate = eventStore.predicateForEvents(withStart: rangeStart, end: rangeEnd, calendars: nil)
-        let rawEvents = eventStore.events(matching: predicate)
-            .sorted { $0.startDate < $1.startDate }
+            let predicate = self.eventStore.predicateForEvents(withStart: rangeStart, end: rangeEnd, calendars: nil)
+            let rawEvents = self.eventStore.events(matching: predicate)
+                .sorted { $0.startDate < $1.startDate }
 
-        let mapped = rawEvents.map { ev in
-            CalendarEventItem(
-                id: (ev.eventIdentifier ?? UUID().uuidString) + "_\(Int(ev.startDate.timeIntervalSince1970))",
-                title: ev.title ?? DisplayAutomationManager.shared.lang.t("Etkinlik", "Event"),
-                startDate: ev.startDate,
-                endDate: ev.endDate,
-                isAllDay: ev.isAllDay,
-                calendarColor: ev.calendar?.color ?? .systemCyan,
-                meetingURL: ev.url
-            )
-        }
-        DispatchQueue.main.async {
-            self.calendarEvents = mapped
+            let mapped = rawEvents.map { ev in
+                CalendarEventItem(
+                    id: (ev.eventIdentifier ?? UUID().uuidString) + "_\(Int(ev.startDate.timeIntervalSince1970))",
+                    title: ev.title ?? lang.t("Etkinlik", "Event"),
+                    startDate: ev.startDate,
+                    endDate: ev.endDate,
+                    isAllDay: ev.isAllDay,
+                    calendarColor: ev.calendar?.color ?? .systemCyan,
+                    meetingURL: ev.url
+                )
+            }
+            DispatchQueue.main.async {
+                self.calendarEvents = mapped
+            }
         }
     }
 
@@ -1262,23 +1469,47 @@ final class NotchHubState: ObservableObject {
         return df
     }()
 
-    private func refreshClockAndBattery() {
+    private func refreshClockOnly() {
         let nextClock = Self.clockFormatter.string(from: Date())
         if nextClock != clockText { clockText = nextClock }
+    }
 
-        if let blob = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
-           let list = IOPSCopyPowerSourcesList(blob)?.takeRetainedValue() as? [CFTypeRef],
-           let first = list.first,
-           let desc = IOPSGetPowerSourceDescription(blob, first)?.takeUnretainedValue() as? [String: Any] {
-            if let cap = desc[kIOPSCurrentCapacityKey as String] as? Int,
-               let maxCap = desc[kIOPSMaxCapacityKey as String] as? Int, maxCap > 0 {
-                batteryPercent = Int(round(Double(cap) / Double(maxCap) * 100.0))
+    private func refreshBatteryAsync() {
+        guard !isBatteryCheckInFlight else { return }
+        isBatteryCheckInFlight = true
+        batteryQueue.async { [weak self] in
+            var nextPct: Int? = nil
+            var nextCharging = false
+            if let blob = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
+               let list = IOPSCopyPowerSourcesList(blob)?.takeRetainedValue() as? [CFTypeRef],
+               let first = list.first,
+               let desc = IOPSGetPowerSourceDescription(blob, first)?.takeUnretainedValue() as? [String: Any] {
+                if let cap = desc[kIOPSCurrentCapacityKey as String] as? Int,
+                   let maxCap = desc[kIOPSMaxCapacityKey as String] as? Int, maxCap > 0 {
+                    nextPct = Int(round(Double(cap) / Double(maxCap) * 100.0))
+                }
+                if let state = desc[kIOPSPowerSourceStateKey as String] as? String {
+                    nextCharging = (state == kIOPSACPowerValue as String)
+                }
             }
-            if let state = desc[kIOPSPowerSourceStateKey as String] as? String {
-                isCharging = (state == kIOPSACPowerValue as String)
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                self.isBatteryCheckInFlight = false
+                if self.batteryPercent != nextPct { self.batteryPercent = nextPct }
+                if self.isCharging != nextCharging { self.isCharging = nextCharging }
+                self.evaluateBatteryAlert()
             }
         }
-        evaluateBatteryAlert()
+    }
+
+    var batterySymbolName: String {
+        if isCharging { return "battery.100.bolt" }
+        guard let pct = batteryPercent else { return "powerplug.fill" }
+        if pct >= 80 { return "battery.100" }
+        if pct >= 55 { return "battery.75" }
+        if pct >= 30 { return "battery.50" }
+        if pct >= 15 { return "battery.25" }
+        return "battery.0"
     }
 
     @objc private func handleThermalStateDidChange() {
@@ -1674,6 +1905,28 @@ struct NotchHubView: View {
 
     private var lang: AppLanguage { manager.lang }
     private var visualStyle: NotchVisualStyle { manager.config.menuPrefs.notchVisualStyle }
+    private var shapeForm: NotchShapeForm { manager.config.menuPrefs.notchShapeForm }
+    private var displayMode: NotchDisplayMode { manager.config.menuPrefs.notchDisplayMode }
+
+    private var shouldShowSurface: Bool {
+        NotchGeometry.shouldShowNotchSurface(
+            mode: displayMode,
+            isExpanded: state.isExpanded,
+            isPinned: state.isPinned,
+            hudVisible: state.hudVisible,
+            isPlayingMedia: state.nowPlaying.isPlaying,
+            isRenderActive: state.renderStatus.isActive,
+            isHoveringTrigger: state.isHoveringTrigger
+        )
+    }
+
+    private var hudMetrics: NotchGeometry.HUDMetrics {
+        NotchGeometry.inlineHUDMetrics(
+            hasHardwareNotch: state.activeScreenHasHardwareNotch,
+            hardwareNotchHeight: state.hardwareNotchHeight,
+            form: shapeForm
+        )
+    }
 
     private var themeAccent: Color {
         let c = manager.config.accentTheme.rgb
@@ -1688,11 +1941,13 @@ struct NotchHubView: View {
     private var macBookLayout: MacBookNotchLayout { manager.config.menuPrefs.macBookNotchLayout }
 
     private var collapsedHeight: CGFloat {
-        CGFloat(max(22, min(52, manager.config.menuPrefs.notchCollapsedHeight)))
+        let base = CGFloat(max(22, min(52, manager.config.menuPrefs.notchCollapsedHeight)))
+        return max(20, min(56, base + shapeForm.heightDelta))
     }
 
     private var collapsedWidth: CGFloat {
-        CGFloat(max(220, min(460, manager.config.menuPrefs.notchCollapsedWidth)))
+        let base = CGFloat(max(220, min(460, manager.config.menuPrefs.notchCollapsedWidth)))
+        return max(200, min(520, base + shapeForm.widthDelta))
     }
 
     private var collapsedThumbSize: CGFloat {
@@ -1708,8 +1963,9 @@ struct NotchHubView: View {
     }
 
     private var pillWidth: CGFloat {
-        if state.isExpanded { return 580 }
-        if state.hudVisible { return 340 }
+        if state.isExpanded { return shapeForm == .studioBar ? 604 : 580 }
+        if state.hudVisible { return hudMetrics.width }
+        if !shouldShowSurface { return 180 }
         if state.activeScreenHasHardwareNotch {
             let hwW = state.hardwareNotchWidth
             switch macBookLayout {
@@ -1731,9 +1987,13 @@ struct NotchHubView: View {
             if state.selectedTab == .calendar && state.calendarScope == .monthly && state.calendarAuthorized {
                 return 252
             }
+            if state.selectedTab == .monitor {
+                return 218
+            }
             return 200
         }
-        if state.hudVisible { return 46 }
+        if state.hudVisible { return hudMetrics.height }
+        if !shouldShowSurface { return 6 }
         if state.activeScreenHasHardwareNotch {
             let hwH = state.hardwareNotchHeight
             switch macBookLayout {
@@ -1754,13 +2014,43 @@ struct NotchHubView: View {
         let collapsedRadius: CGFloat = state.activeScreenHasHardwareNotch
             ? (macBookLayout == .underChin ? 14 : 11)
             : min(14, collapsedHeight * 0.44)
-        return UnevenRoundedRectangle(
-            topLeadingRadius: 0,
-            bottomLeadingRadius: state.isExpanded ? 22 : collapsedRadius,
-            bottomTrailingRadius: state.isExpanded ? 22 : collapsedRadius,
-            topTrailingRadius: 0,
-            style: .continuous
-        )
+        switch shapeForm {
+        case .floatingIsland:
+            let r: CGFloat = state.isExpanded ? 24 : (state.hudVisible ? 20 : collapsedHeight * 0.5)
+            return UnevenRoundedRectangle(
+                topLeadingRadius: r,
+                bottomLeadingRadius: r,
+                bottomTrailingRadius: r,
+                topTrailingRadius: r,
+                style: .continuous
+            )
+        case .compactSlim:
+            let r: CGFloat = state.isExpanded ? 16 : 9
+            return UnevenRoundedRectangle(
+                topLeadingRadius: 0,
+                bottomLeadingRadius: r,
+                bottomTrailingRadius: r,
+                topTrailingRadius: 0,
+                style: .continuous
+            )
+        case .studioBar:
+            let r: CGFloat = state.isExpanded ? 20 : 12
+            return UnevenRoundedRectangle(
+                topLeadingRadius: 0,
+                bottomLeadingRadius: r,
+                bottomTrailingRadius: r,
+                topTrailingRadius: 0,
+                style: .continuous
+            )
+        case .classic:
+            return UnevenRoundedRectangle(
+                topLeadingRadius: 0,
+                bottomLeadingRadius: state.isExpanded ? 22 : collapsedRadius,
+                bottomTrailingRadius: state.isExpanded ? 22 : collapsedRadius,
+                topTrailingRadius: 0,
+                style: .continuous
+            )
+        }
     }
 
     var body: some View {
@@ -1769,85 +2059,101 @@ struct NotchHubView: View {
         let isSplitCollapsed = !state.isExpanded && !state.hudVisible && state.nowPlaying.hasTrack && visualStyle == .cinematicSplit
 
         ZStack(alignment: .top) {
-            pillShape
-                .fill(Color.black)
-                .overlay {
-                    if isAmbientCollapsed {
-                        // Konsept A: Mini kapaktan yayılan ambiyans parıltısı + alt ince parlayan çizgi
-                        ZStack(alignment: .bottom) {
-                            LinearGradient(
-                                colors: [
-                                    themeAccent.opacity(state.nowPlaying.isPlaying ? 0.24 : 0.10),
-                                    themeSecondary.opacity(state.nowPlaying.isPlaying ? 0.10 : 0.03),
-                                    Color.clear
-                                ],
-                                startPoint: .leading,
-                                endPoint: .trailing
-                            )
-                            Capsule()
-                                .fill(
-                                    LinearGradient(
-                                        colors: [Color.clear, themeAccent.opacity(0.85), themeSecondary.opacity(0.75), Color.clear],
-                                        startPoint: .leading,
-                                        endPoint: .trailing
-                                    )
+            if shouldShowSurface {
+                pillShape
+                    .fill(shapeForm == .studioBar ? Color(red: 0.05, green: 0.06, blue: 0.08) : Color.black)
+                    .overlay {
+                        if isAmbientCollapsed {
+                            // Konsept A: Mini kapaktan yayılan ambiyans parıltısı + alt ince parlayan çizgi
+                            ZStack(alignment: .bottom) {
+                                LinearGradient(
+                                    colors: [
+                                        themeAccent.opacity(state.nowPlaying.isPlaying ? 0.24 : 0.10),
+                                        themeSecondary.opacity(state.nowPlaying.isPlaying ? 0.10 : 0.03),
+                                        Color.clear
+                                    ],
+                                    startPoint: .leading,
+                                    endPoint: .trailing
                                 )
-                                .frame(height: 1.5)
-                                .padding(.horizontal, 26)
-                                .padding(.bottom, 1)
-                        }
-                        .clipShape(pillShape)
-                    } else if isSplitCollapsed {
-                        // Konsept C: Üstten alta ince cam parlaklığı
-                        LinearGradient(
-                            colors: [Color.white.opacity(0.11), Color.clear, themeAccent.opacity(0.08)],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                        .clipShape(pillShape)
-                    }
-                }
-                .overlay(
-                    pillShape
-                        .strokeBorder(
+                                Capsule()
+                                    .fill(
+                                        LinearGradient(
+                                            colors: [Color.clear, themeAccent.opacity(0.85), themeSecondary.opacity(0.75), Color.clear],
+                                            startPoint: .leading,
+                                            endPoint: .trailing
+                                        )
+                                    )
+                                    .frame(height: 1.5)
+                                    .padding(.horizontal, 26)
+                                    .padding(.bottom, 1)
+                            }
+                            .clipShape(pillShape)
+                        } else if isSplitCollapsed {
+                            // Konsept C: Üstten alta ince cam parlaklığı
                             LinearGradient(
-                                colors: state.isDropTargeted
-                                    ? [themeAccent.opacity(0.95), themeSecondary.opacity(0.8)]
-                                    : (isPrismCollapsed
-                                        ? [themeAccent.opacity(0.85), themeSecondary.opacity(0.75), themeAccent.opacity(0.55)]
-                                        : (isSplitCollapsed
-                                            ? [Color.white.opacity(0.24), themeAccent.opacity(0.28)]
-                                            : [Color.white.opacity(state.isExpanded ? 0.22 : 0.12), Color.white.opacity(0.06)])),
-                                startPoint: isPrismCollapsed ? .leading : .top,
-                                endPoint: isPrismCollapsed ? .trailing : .bottom
-                            ),
-                            lineWidth: state.isDropTargeted ? 1.5 : (isPrismCollapsed ? 1.25 : 0.85)
-                        )
-                )
-                .shadow(
-                    color: isPrismCollapsed ? themeAccent.opacity(0.22) : .black.opacity(state.isExpanded || state.hudVisible ? 0.45 : 0.22),
-                    radius: isPrismCollapsed ? 10 : 14,
-                    x: 0,
-                    y: 5
-                )
+                                colors: [Color.white.opacity(0.11), Color.clear, themeAccent.opacity(0.08)],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                            .clipShape(pillShape)
+                        } else if shapeForm == .studioBar && !state.isExpanded {
+                            VStack {
+                                Spacer()
+                                Rectangle()
+                                    .fill(LinearGradient(colors: [Color.clear, themeAccent.opacity(0.55), Color.clear], startPoint: .leading, endPoint: .trailing))
+                                    .frame(height: 1.2)
+                            }
+                            .clipShape(pillShape)
+                        }
+                    }
+                    .overlay(
+                        pillShape
+                            .strokeBorder(
+                                LinearGradient(
+                                    colors: state.isDropTargeted
+                                        ? [themeAccent.opacity(0.95), themeSecondary.opacity(0.8)]
+                                        : (isPrismCollapsed
+                                            ? [themeAccent.opacity(0.85), themeSecondary.opacity(0.75), themeAccent.opacity(0.55)]
+                                            : (shapeForm == .floatingIsland || isSplitCollapsed
+                                                ? [Color.white.opacity(0.26), themeAccent.opacity(0.32)]
+                                                : [Color.white.opacity(state.isExpanded ? 0.22 : 0.12), Color.white.opacity(0.06)])),
+                                    startPoint: isPrismCollapsed ? .leading : .top,
+                                    endPoint: isPrismCollapsed ? .trailing : .bottom
+                                ),
+                                lineWidth: state.isDropTargeted ? 1.5 : (isPrismCollapsed || shapeForm == .floatingIsland ? 1.15 : 0.85)
+                            )
+                    )
+                    .shadow(
+                        color: isPrismCollapsed ? themeAccent.opacity(0.22) : .black.opacity(state.isExpanded || state.hudVisible ? 0.45 : 0.22),
+                        radius: isPrismCollapsed ? 10 : 14,
+                        x: 0,
+                        y: 5
+                    )
 
-            if state.isExpanded {
-                expandedContent
-                    .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top)))
-            } else if state.hudVisible {
-                inlineHUDContent
-                    .transition(.opacity)
+                if state.isExpanded {
+                    expandedContent
+                        .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top)))
+                } else if state.hudVisible {
+                    inlineHUDContent
+                        .transition(.opacity)
+                } else {
+                    collapsedContent
+                }
             } else {
-                collapsedContent
+                // Madde 16: Hover Only / Auto modunda pasifken üst kenarda görünmez ince hover tetikleyici şerit
+                Color.clear
+                    .contentShape(Rectangle())
             }
         }
         .frame(width: pillWidth, height: pillHeight, alignment: .top)
         .preferredColorScheme(.dark)
         .tint(themeAccent)
-        .animation(.spring(response: 0.26, dampingFraction: 0.84), value: state.isExpanded)
-        .animation(.spring(response: 0.22, dampingFraction: 0.84), value: state.hudVisible)
+        .animation(.spring(response: 0.23, dampingFraction: 0.86), value: state.isExpanded)
+        .animation(.spring(response: 0.22, dampingFraction: 0.86), value: state.hudVisible)
         .animation(.spring(response: 0.22, dampingFraction: 0.86), value: state.calendarScope)
-        .animation(.spring(response: 0.24, dampingFraction: 0.85), value: visualStyle)
+        .animation(.spring(response: 0.23, dampingFraction: 0.86), value: visualStyle)
+        .animation(.spring(response: 0.23, dampingFraction: 0.86), value: shapeForm)
+        .animation(.spring(response: 0.22, dampingFraction: 0.88), value: shouldShowSurface)
         .onHover { hovering in
             onHoverChanged(hovering)
         }
@@ -1870,6 +2176,18 @@ struct NotchHubView: View {
             NotchHubController.shared.repositionCurrentPanel()
         }
         .onChange(of: manager.config.menuPrefs.notchVisualStyle) { _, _ in
+            NotchHubController.shared.repositionCurrentPanel()
+        }
+        .onChange(of: manager.config.menuPrefs.notchShapeForm) { _, _ in
+            NotchHubController.shared.repositionCurrentPanel()
+        }
+        .onChange(of: manager.config.menuPrefs.notchDisplayMode) { _, _ in
+            NotchHubController.shared.repositionCurrentPanel()
+        }
+        .onChange(of: state.nowPlaying.isPlaying) { _, _ in
+            NotchHubController.shared.repositionCurrentPanel()
+        }
+        .onChange(of: state.renderStatus.isActive) { _, _ in
             NotchHubController.shared.repositionCurrentPanel()
         }
         .onChange(of: manager.config.menuPrefs.macBookNotchLayout) { _, _ in
@@ -2259,55 +2577,61 @@ struct NotchHubView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    // MARK: - Inline Notch HUD
+    // MARK: - Inline Notch HUD (Madde 12: Fiziksel çentik güvenli alanının altında, yüksek kontrastlı)
 
     private var inlineHUDContent: some View {
-        HStack(spacing: 12) {
-            Image(systemName: hudIconName)
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundColor(state.hudKind == .eyeRest ? .green : (state.hudMuted ? .red : .white))
-                .frame(width: 22)
-
-            if state.hudKind == .eyeRest {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(state.hudTitle)
-                        .font(.system(size: 11.5, weight: .semibold))
-                        .foregroundColor(.white)
-                        .lineLimit(1)
-                    Text(state.hudSubtitle)
-                        .font(.system(size: 10))
-                        .foregroundColor(.white.opacity(0.72))
-                        .lineLimit(1)
-                }
-                Spacer()
-            } else {
-                Text(state.hudTitle)
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundColor(.white.opacity(0.85))
-                    .lineLimit(1)
-                    .frame(maxWidth: 96, alignment: .leading)
-
-                GeometryReader { geo in
-                    let clamped = state.hudMuted && state.hudKind != .brightness ? 0.0 : max(0, min(1, state.hudValue))
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(Color.white.opacity(0.18)).frame(height: 5)
-                        Capsule()
-                            .fill(Color.white)
-                            .frame(width: max(clamped > 0.01 ? 5 : 0, geo.size.width * CGFloat(clamped)), height: 5)
-                            .animation(.interpolatingSpring(stiffness: 340, damping: 28), value: clamped)
-                    }
-                    .frame(maxHeight: .infinity)
-                }
-                .frame(height: 16)
-
-                Text(state.hudMuted && state.hudKind != .brightness ? lang.t("Sessiz", "Muted") : "\(Int((state.hudValue * 100).rounded()))%")
-                    .font(.system(size: 11, weight: .semibold).monospacedDigit())
-                    .foregroundColor(.white.opacity(0.9))
-                    .frame(width: 38, alignment: .trailing)
+        VStack(spacing: 0) {
+            if hudMetrics.topSafeInset > 0 {
+                Color.clear.frame(height: hudMetrics.topSafeInset)
             }
+            HStack(spacing: 12) {
+                Image(systemName: hudIconName)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundColor(state.hudKind == .eyeRest ? .green : (state.hudMuted ? .red : .white))
+                    .frame(width: 22)
+
+                if state.hudKind == .eyeRest {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(state.hudTitle)
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundColor(.white)
+                            .lineLimit(1)
+                        Text(state.hudSubtitle)
+                            .font(.system(size: 10.5))
+                            .foregroundColor(.white.opacity(0.82))
+                            .lineLimit(1)
+                    }
+                    Spacer()
+                } else {
+                    Text(state.hudTitle)
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundColor(.white.opacity(0.92))
+                        .lineLimit(1)
+                        .frame(maxWidth: 102, alignment: .leading)
+
+                    GeometryReader { geo in
+                        let clamped = state.hudMuted && state.hudKind != .brightness ? 0.0 : max(0, min(1, state.hudValue))
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(Color.white.opacity(0.20)).frame(height: 5)
+                            Capsule()
+                                .fill(Color.white)
+                                .frame(width: max(clamped > 0.01 ? 5 : 0, geo.size.width * CGFloat(clamped)), height: 5)
+                                .animation(.interpolatingSpring(stiffness: 340, damping: 28), value: clamped)
+                        }
+                        .frame(maxHeight: .infinity)
+                    }
+                    .frame(height: 16)
+
+                    Text(state.hudMuted && state.hudKind != .brightness ? lang.t("Sessiz", "Muted") : "\(Int((state.hudValue * 100).rounded()))%")
+                        .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                        .foregroundColor(.white.opacity(0.95))
+                        .frame(width: 40, alignment: .trailing)
+                }
+            }
+            .padding(.horizontal, 18)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .padding(.horizontal, 18)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
     private var hudIconName: String {
@@ -2338,7 +2662,40 @@ struct NotchHubView: View {
 
                 Spacer(minLength: 186)
 
-                HStack(spacing: 7) {
+                HStack(spacing: 6) {
+                    // Madde 16: Doğrudan erişilebilir Çentik Görünüm/Davranış Modu Ayar Tuşu
+                    Menu {
+                        Section(lang.t("Çentik Davranış Modu", "Notch Behavior Mode")) {
+                            ForEach(NotchDisplayMode.allCases) { mode in
+                                Button {
+                                    manager.config.menuPrefs.notchDisplayMode = mode
+                                    manager.saveConfig()
+                                    NotchHubController.shared.repositionCurrentPanel()
+                                } label: {
+                                    if manager.config.menuPrefs.notchDisplayMode == mode {
+                                        Label(mode.label(lang), systemImage: "checkmark")
+                                    } else {
+                                        Label(mode.label(lang), systemImage: mode.icon)
+                                    }
+                                }
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: displayMode.icon)
+                                .font(.system(size: 9.5, weight: .semibold))
+                            Text(displayMode.shortLabel(lang))
+                                .font(.system(size: 9.5, weight: .semibold))
+                        }
+                        .foregroundColor(displayMode == .alwaysVisible ? .white.opacity(0.88) : themeAccent)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(Capsule().fill(displayMode == .alwaysVisible ? Color.white.opacity(0.14) : themeAccent.opacity(0.20)))
+                    }
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
+                    .help(lang.t("Çentik görünüm modu (Sabit / Hover / Oynatma Olunca)", "Notch visibility mode (Fixed / Hover / Auto on Activity)"))
+
                     Button {
                         manager.config.language = (manager.config.language == .tr ? .en : .tr)
                         manager.saveConfig()
@@ -2383,6 +2740,21 @@ struct NotchHubView: View {
                             NotchHubController.shared.repositionCurrentPanel()
                         }
                         Divider()
+                        Menu(lang.t("Çentik Formu", "Notch Form")) {
+                            ForEach(NotchShapeForm.allCases) { form in
+                                Button {
+                                    manager.config.menuPrefs.notchShapeForm = form
+                                    manager.saveConfig()
+                                    NotchHubController.shared.repositionCurrentPanel()
+                                } label: {
+                                    if manager.config.menuPrefs.notchShapeForm == form {
+                                        Label(form.label(lang), systemImage: "checkmark")
+                                    } else {
+                                        Text(form.label(lang))
+                                    }
+                                }
+                            }
+                        }
                         Menu(lang.t("Çentik Görünümü", "Notch Style")) {
                             ForEach(NotchVisualStyle.allCases) { style in
                                 Button {
@@ -3233,7 +3605,10 @@ struct NotchHubView: View {
                 Slider(
                     value: Binding(
                         get: { manager.isMuted ? 0.0 : manager.masterVolume },
-                        set: { manager.setMasterVolume($0) }
+                        set: { newVal in
+                            if manager.isMuted && newVal <= 0.0005 { return }
+                            manager.setMasterVolume(newVal, userInitiated: true)
+                        }
                     ),
                     in: 0.0...1.0
                 )
@@ -3245,43 +3620,63 @@ struct NotchHubView: View {
                     .frame(width: 34, alignment: .trailing)
             }
 
-            if state.renderStatus.isActive || state.lowBatteryWarningActive || state.isThermalWarningActive || manager.config.editingModeEnabled {
-                HStack(spacing: 6) {
-                    if manager.config.editingModeEnabled {
-                        Label(lang.t("Kurgu Modu · Orijinal Renk", "Studio Mode · Original Color"), systemImage: "film.fill")
-                            .font(.system(size: 9.5, weight: .semibold))
-                            .foregroundColor(.orange)
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 3)
-                            .background(Capsule().fill(Color.orange.opacity(0.16)))
+            // Madde 1: Canlı Pil / Sıcaklık / Render durumu Ekran & Göz sekmesinde sürekli görünür
+            HStack(spacing: 6) {
+                let batColor: Color = state.lowBatteryWarningActive ? .red : (state.isCharging ? .green : .white.opacity(0.85))
+                let batLabel: String = {
+                    if let pct = state.batteryPercent {
+                        return lang.t("Pil %\(pct)", "Bat \(pct)%")
                     }
-                    if state.renderStatus.isActive {
-                        Label(state.renderStatus.compactLabel(lang), systemImage: "cpu.fill")
-                            .font(.system(size: 9.5, weight: .semibold).monospacedDigit())
-                            .foregroundColor(.cyan)
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 3)
-                            .background(Capsule().fill(Color.cyan.opacity(0.16)))
-                            .lineLimit(1)
+                    return lang.t("AC Güç", "AC Power")
+                }()
+                Label(batLabel, systemImage: state.batterySymbolName)
+                    .font(.system(size: 9.5, weight: .semibold).monospacedDigit())
+                    .foregroundColor(batColor)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(Capsule().fill(state.lowBatteryWarningActive ? Color.red.opacity(0.20) : Color.white.opacity(0.09)))
+                    .lineLimit(1)
+
+                let thermalColor: Color = {
+                    switch state.thermalState {
+                    case .nominal: return .green.opacity(0.92)
+                    case .fair: return .yellow.opacity(0.92)
+                    case .serious: return .orange
+                    case .critical: return .red
+                    @unknown default: return .white.opacity(0.82)
                     }
-                    if state.lowBatteryWarningActive, let pct = state.batteryPercent {
-                        Label(lang.t("Pil %\(pct)", "Bat \(pct)%"), systemImage: "battery.25")
-                            .font(.system(size: 9.5, weight: .semibold).monospacedDigit())
-                            .foregroundColor(.red)
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 3)
-                            .background(Capsule().fill(Color.red.opacity(0.18)))
-                    }
-                    if state.isThermalWarningActive {
-                        Label(state.thermalStatusText(lang), systemImage: "thermometer.high")
-                            .font(.system(size: 9.5, weight: .semibold))
-                            .foregroundColor(.orange)
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 3)
-                            .background(Capsule().fill(Color.orange.opacity(0.18)))
-                    }
-                    Spacer()
+                }()
+                let thermalIcon = state.isThermalWarningActive ? "thermometer.high" : "thermometer.medium"
+                Label(lang.t("Sıcaklık: \(state.thermalStatusText(lang))", "Thermal: \(state.thermalStatusText(lang))"), systemImage: thermalIcon)
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .foregroundColor(thermalColor)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(Capsule().fill(state.isThermalWarningActive ? thermalColor.opacity(0.20) : Color.white.opacity(0.09)))
+                    .lineLimit(1)
+
+                let renderText = state.renderStatus.isActive
+                    ? state.renderStatus.compactLabel(lang)
+                    : lang.t("Render: Boşta", "Render: Idle")
+                Label(renderText, systemImage: state.renderStatus.isActive ? "cpu.fill" : "cpu")
+                    .font(.system(size: 9.5, weight: .semibold).monospacedDigit())
+                    .foregroundColor(state.renderStatus.isActive ? .cyan : .white.opacity(0.72))
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(Capsule().fill(state.renderStatus.isActive ? Color.cyan.opacity(0.18) : Color.white.opacity(0.08)))
+                    .lineLimit(1)
+
+                if manager.config.editingModeEnabled {
+                    Label(lang.t("Kurgu", "Studio"), systemImage: "film.fill")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundColor(.orange)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(Capsule().fill(Color.orange.opacity(0.18)))
+                        .lineLimit(1)
                 }
+
+                Spacer(minLength: 0)
             }
         }
     }
@@ -3348,14 +3743,42 @@ final class NotchHubController {
     }
 
     private func currentPanelSize() -> NSSize {
-        if state.isExpanded {
-            let h: CGFloat = (state.selectedTab == .calendar && state.calendarScope == .monthly && state.calendarAuthorized) ? 252 : 200
-            return NSSize(width: 580, height: h)
-        }
-        if state.hudVisible { return NSSize(width: 340, height: 46) }
         let prefs = DisplayAutomationManager.shared.config.menuPrefs
-        let w = CGFloat(max(220, min(460, prefs.notchCollapsedWidth)))
-        let h = CGFloat(max(22, min(52, prefs.notchCollapsedHeight)))
+        let form = prefs.notchShapeForm
+        if state.isExpanded {
+            let w: CGFloat = (form == .studioBar) ? 604 : 580
+            let h: CGFloat
+            if state.selectedTab == .calendar && state.calendarScope == .monthly && state.calendarAuthorized {
+                h = 252
+            } else if state.selectedTab == .monitor {
+                h = 218
+            } else {
+                h = 200
+            }
+            return NSSize(width: w, height: h)
+        }
+        if state.hudVisible {
+            let m = NotchGeometry.inlineHUDMetrics(
+                hasHardwareNotch: state.activeScreenHasHardwareNotch,
+                hardwareNotchHeight: state.hardwareNotchHeight,
+                form: form
+            )
+            return NSSize(width: m.width, height: m.height)
+        }
+        let showSurface = NotchGeometry.shouldShowNotchSurface(
+            mode: prefs.notchDisplayMode,
+            isExpanded: state.isExpanded,
+            isPinned: state.isPinned,
+            hudVisible: state.hudVisible,
+            isPlayingMedia: state.nowPlaying.isPlaying,
+            isRenderActive: state.renderStatus.isActive,
+            isHoveringTrigger: state.isHoveringTrigger
+        )
+        if !showSurface {
+            return NSSize(width: 180, height: 6)
+        }
+        let w = max(200, min(520, CGFloat(max(220, min(460, prefs.notchCollapsedWidth))) + form.widthDelta))
+        let h = max(20, min(56, CGFloat(max(22, min(52, prefs.notchCollapsedHeight))) + form.heightDelta))
         if state.activeScreenHasHardwareNotch {
             let hwW = state.hardwareNotchWidth
             let hwH = state.hardwareNotchHeight
@@ -3536,10 +3959,17 @@ final class NotchHubController {
         let frame = screen.frame
         let size = currentPanelSize()
         let prefs = DisplayAutomationManager.shared.config.menuPrefs
+
+        // Madde 12: Aktif HUD veya açık çentik en üstte (.popUpMenu); pasif şerit sistem bildirimlerini gölgelemez (.statusBar)
+        let desiredLevel: NSWindow.Level = (state.isExpanded || state.hudVisible) ? .popUpMenu : .statusBar
+        if panel.level != desiredLevel {
+            panel.level = desiredLevel
+        }
+
         let rawX: CGFloat
         if !state.isExpanded && !state.hudVisible && state.activeScreenHasHardwareNotch && prefs.macBookNotchLayout == .leftWing {
             // Asimetrik sol kanat: fiziksel kamera çentiği orta boşluğa milimetrik hizalanır
-            let w = CGFloat(max(220, min(460, prefs.notchCollapsedWidth)))
+            let w = max(200, min(520, CGFloat(max(220, min(460, prefs.notchCollapsedWidth))) + prefs.notchShapeForm.widthDelta))
             let rightW: CGFloat = state.nowPlaying.hasTrack ? 42 : 28
             let leftW: CGFloat = max(84, w - state.hardwareNotchWidth - rightW)
             let notchLeftX = frame.midX - state.hardwareNotchWidth / 2
@@ -3548,9 +3978,18 @@ final class NotchHubController {
             rawX = frame.midX - size.width / 2 + state.customXOffset
         }
         let clampedX = max(frame.minX, min(frame.maxX - size.width, rawX))
-        let y = frame.maxY - size.height
-        panel.setFrame(NSRect(x: clampedX, y: y, width: size.width, height: size.height), display: true)
-        panel.contentView?.frame = NSRect(origin: .zero, size: size)
+        let topMargin: CGFloat = (size.height <= 8) ? 0 : prefs.notchShapeForm.topMargin
+        let y = frame.maxY - size.height - topMargin
+        let targetRect = NSRect(x: clampedX, y: y, width: size.width, height: size.height)
+        // Madde 14: Gereksiz aynı-çerçeve yeniden çizimlerini atla
+        let cur = panel.frame
+        if abs(cur.origin.x - targetRect.origin.x) > 0.5 ||
+           abs(cur.origin.y - targetRect.origin.y) > 0.5 ||
+           abs(cur.size.width - targetRect.size.width) > 0.5 ||
+           abs(cur.size.height - targetRect.size.height) > 0.5 {
+            panel.setFrame(targetRect, display: true)
+            panel.contentView?.frame = NSRect(origin: .zero, size: size)
+        }
     }
 
     private func ensurePanel() -> NSPanel {
@@ -3591,6 +4030,13 @@ final class NotchHubController {
         let prefs = DisplayAutomationManager.shared.config.menuPrefs
         hoverOpenWorkItem?.cancel()
         hoverCollapseWorkItem?.cancel()
+
+        if state.isHoveringTrigger != hovering {
+            state.isHoveringTrigger = hovering
+            if prefs.notchDisplayMode != .alwaysVisible && !state.isExpanded {
+                repositionCurrentPanel()
+            }
+        }
 
         if hovering {
             guard prefs.notchOpenOnHover else { return }

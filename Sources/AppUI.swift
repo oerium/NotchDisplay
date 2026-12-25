@@ -8,6 +8,10 @@ import CryptoKit
 struct NotchDisplayMain {
     static func main() {
         UpdateExchange.runIfRequested()
+        if CommandLine.arguments.contains("--self-test") {
+            let ok = runMac25SelfTests()
+            Foundation.exit(ok ? 0 : 1)
+        }
         if CommandLine.arguments.contains("--list") {
             runCLIDiagnostics()
             return
@@ -40,6 +44,95 @@ struct NotchDisplayMain {
             let mark = (dev.id == activeID) ? "*" : " "
             print(" [\(mark)] \(dev.name) (UID: \(dev.uid))")
         }
+    }
+
+    /// Gerçek monitör/ses sistem ayarlarına DOKUNMADAN tüm Mac25 9 madde mantığını doğrular.
+    private static func runMac25SelfTests() -> Bool {
+        var passed = 0
+        var failed = 0
+        func check(_ name: String, _ condition: Bool, _ detail: String = "") {
+            if condition {
+                passed += 1
+                print("[PASS] \(name)")
+            } else {
+                failed += 1
+                print("[FAIL] \(name)\(detail.isEmpty ? "" : " — \(detail)")")
+            }
+        }
+
+        // 0. Mac25 İzolasyon testi
+        #if MAC25_ISOLATED
+        check("Mac25 Isolation: bundleID & OTA disabled",
+              AppIsolation.isIsolated && AppIsolation.bundleID == "com.oerium.notchdisplay.mac25" && !AppIsolation.isOTAEnabled && AppIsolation.configFolderName == "NotchDisplay-Mac25")
+        #else
+        check("Production Isolation defaults", !AppIsolation.isIsolated && AppIsolation.isOTAEnabled)
+        #endif
+
+        // 1. Madde 1: Pil / Sıcaklık / Render modelleri & etiketleri
+        let idleRender = RenderActivityStatus.idle
+        let activeRender = RenderActivityStatus(isActive: true, appName: "FFmpeg", progressPercent: 64, cpuPercent: 180, elapsedSeconds: 95)
+        check("Madde 1: RenderActivityStatus labels",
+              idleRender.compactLabel(.tr) == "Boşta" && activeRender.compactLabel(.tr) == "FFmpeg 64%")
+
+        // 2. Madde 4: YouTube video ID -> hqdefault.jpg & thumbnail çözümü
+        let yt1 = NowPlayingInfo.extractYouTubeVideoID(from: "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=12s")
+        let yt2 = NowPlayingInfo.extractYouTubeVideoID(from: "https://youtu.be/dQw4w9WgXcQ")
+        let yt3 = NowPlayingInfo.extractYouTubeVideoID(from: "https://www.youtube.com/shorts/dQw4w9WgXcQ")
+        let yt4 = NowPlayingInfo.extractYouTubeVideoID(from: "https://music.youtube.com/watch?v=dQw4w9WgXcQ")
+        let npYT = NowPlayingInfo(title: "Test", artist: "Artist", album: "YouTube", appName: "Chrome", bundleID: "com.google.Chrome", mediaURL: "https://www.youtube.com/watch?v=dQw4w9WgXcQ", isPlaying: true, artwork: nil)
+        check("Madde 4: YouTube ID extraction & hqdefault fallback",
+              yt1 == "dQw4w9WgXcQ" && yt2 == "dQw4w9WgXcQ" && yt3 == "dQw4w9WgXcQ" && yt4 == "dQw4w9WgXcQ" &&
+              npYT.thumbnailURL?.absoluteString == "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg")
+
+        // 3. Madde 11: Multi-fallback komut zinciri (Spotify / Apple Music / Browser)
+        let spChain = MediaControllerBridge.buildCommandFallbackChain(
+            bundleID: "com.spotify.client", spotifyCmd: "next track", musicCmd: "next track",
+            mediaRemoteCmd: MediaControllerBridge.kMRNextTrack, hidKeyCode: 17
+        )
+        let brChain = MediaControllerBridge.buildCommandFallbackChain(
+            bundleID: "com.google.Chrome", spotifyCmd: "previous track", musicCmd: "previous track",
+            mediaRemoteCmd: MediaControllerBridge.kMRPreviousTrack, hidKeyCode: 18
+        )
+        check("Madde 11: Media next/prev fallback chains",
+              spChain == [.appleScript(app: "Spotify", command: "next track"), .mediaRemote(commandID: 4), .hidMediaKey(keyCode: 17)] &&
+              brChain == [.mediaRemote(commandID: 5), .hidMediaKey(keyCode: 18)])
+
+        // 4. Madde 12: Bildirim safe-area hesabı (donanım çentikli ve çentiksiz)
+        let hudNotch = NotchGeometry.inlineHUDMetrics(hasHardwareNotch: true, hardwareNotchHeight: 34, form: .classic)
+        let hudFlat = NotchGeometry.inlineHUDMetrics(hasHardwareNotch: false, hardwareNotchHeight: 0, form: .classic)
+        check("Madde 12: Inline HUD safe top inset clears hardware notch",
+              hudNotch.topSafeInset == 34 && hudNotch.height == 82 && hudFlat.topSafeInset == 0 && hudFlat.height == 48)
+
+        // 5. Madde 13: 4 özgün çentik formu + Codable kalıcılık
+        var prefs = MenuPreferences()
+        prefs.notchShapeForm = .floatingIsland
+        prefs.notchDisplayMode = .autoOnActivity
+        let encoded = try? JSONEncoder().encode(prefs)
+        let decoded = encoded.flatMap { try? JSONDecoder().decode(MenuPreferences.self, from: $0) }
+        check("Madde 13: 4 NotchShapeForm cases & Codable persistence",
+              NotchShapeForm.allCases.count == 4 &&
+              NotchShapeForm.floatingIsland.topMargin > 0 &&
+              decoded?.notchShapeForm == .floatingIsland)
+
+        // 6. Madde 16: 3 çentik davranış modu görünürlük mantığı
+        let hoverHidden = !NotchGeometry.shouldShowNotchSurface(mode: .hoverOnly, isExpanded: false, isPinned: false, hudVisible: false, isPlayingMedia: true, isRenderActive: false, isHoveringTrigger: false)
+        let hoverShown = NotchGeometry.shouldShowNotchSurface(mode: .hoverOnly, isExpanded: false, isPinned: false, hudVisible: false, isPlayingMedia: false, isRenderActive: false, isHoveringTrigger: true)
+        let autoHidden = !NotchGeometry.shouldShowNotchSurface(mode: .autoOnActivity, isExpanded: false, isPinned: false, hudVisible: false, isPlayingMedia: false, isRenderActive: false, isHoveringTrigger: false)
+        let autoPlaying = NotchGeometry.shouldShowNotchSurface(mode: .autoOnActivity, isExpanded: false, isPinned: false, hudVisible: false, isPlayingMedia: true, isRenderActive: false, isHoveringTrigger: false)
+        let alwaysShown = NotchGeometry.shouldShowNotchSurface(mode: .alwaysVisible, isExpanded: false, isPinned: false, hudVisible: false, isPlayingMedia: false, isRenderActive: false, isHoveringTrigger: false)
+        check("Madde 16: NotchDisplayMode visibility matrix & persistence",
+              hoverHidden && hoverShown && autoHidden && autoPlaying && alwaysShown && decoded?.notchDisplayMode == .autoOnActivity)
+
+        // 7. Madde 17: Ses feedback-loop / mute-0 / NaN yazım koruması
+        let blockMutedZero = DisplayAutomationManager.shouldIgnoreVolumeWrite(requested: 0.0, current: 0.5, isMuted: true, isSyncing: false, userInitiated: true)
+        let blockSyncing = DisplayAutomationManager.shouldIgnoreVolumeWrite(requested: 0.2, current: 0.5, isMuted: false, isSyncing: true, userInitiated: true)
+        let blockNaN = DisplayAutomationManager.shouldIgnoreVolumeWrite(requested: .nan, current: 0.5, isMuted: false, isSyncing: false, userInitiated: true)
+        let allowUserChange = !DisplayAutomationManager.shouldIgnoreVolumeWrite(requested: 0.65, current: 0.5, isMuted: false, isSyncing: false, userInitiated: true)
+        check("Madde 17: Volume feedback-loop & muted-zero guard",
+              blockMutedZero && blockSyncing && blockNaN && allowUserChange)
+
+        print("Self-test summary: \(passed) passed, \(failed) failed")
+        return failed == 0
     }
 }
 
@@ -87,12 +180,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         manager.applyAppearanceMode()
         setupMainMenu()
         MediaKeyEngine.shared.startWithFirstRunPrompt()
-        // C2: Otomatik güncelleyici her açılışta arka planda başlar (Ayarlar açılmasa da)
-        NotchUpdateManager.shared.start()
-        UpdateExchange.confirmStartup()
+        // C2: Otomatik güncelleyici her açılışta arka planda başlar (Mac25 izole sürümde kapalı)
+        if AppIsolation.isOTAEnabled {
+            NotchUpdateManager.shared.start()
+            UpdateExchange.confirmStartup()
+        }
 
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        item.autosaveName = "com.notchdisplay.statusitem"
+        item.autosaveName = AppIsolation.statusItemAutosaveName
         item.isVisible = true
         if let button = item.button {
             button.image = makePrismMenuBarImage()
@@ -2042,7 +2137,10 @@ struct GlassAudioCard: View {
                 GlassSlimSlider(
                     value: Binding(
                         get: { manager.isMuted ? 0 : manager.masterVolume },
-                        set: { manager.masterVolume = $0 }
+                        set: { newVal in
+                            if manager.isMuted && newVal <= 0.0005 { return }
+                            manager.masterVolume = newVal
+                        }
                     ),
                     iconName: volumeIconName,
                     showPercentage: true,
@@ -2050,7 +2148,8 @@ struct GlassAudioCard: View {
                         manager.toggleMute()
                     }
                 ) { newVal in
-                    manager.setMasterVolume(newVal)
+                    if manager.isMuted && newVal <= 0.0005 { return }
+                    manager.setMasterVolume(newVal, userInitiated: true)
                 }
             }
         }
@@ -2904,6 +3003,48 @@ struct MenuSettingsTab: View {
                 }
                 .disabled(!manager.config.menuPrefs.notchHubEnabled)
 
+                // Madde 13: Seçilebilir özgün çentik görsel formu
+                HStack {
+                    Text(lang.t("Çentik Formu / Teması:", "Notch Form / Theme:"))
+                    Spacer()
+                    Picker("", selection: Binding(
+                        get: { manager.config.menuPrefs.notchShapeForm },
+                        set: {
+                            manager.config.menuPrefs.notchShapeForm = $0
+                            manager.saveConfig()
+                            NotchHubController.shared.repositionCurrentPanel()
+                        }
+                    )) {
+                        ForEach(NotchShapeForm.allCases) { form in
+                            Text(form.label(lang)).tag(form)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(width: 260)
+                }
+                .disabled(!manager.config.menuPrefs.notchHubEnabled)
+
+                // Madde 16: Çentik davranış modu
+                HStack {
+                    Text(lang.t("Çentik Davranış Modu:", "Notch Behavior Mode:"))
+                    Spacer()
+                    Picker("", selection: Binding(
+                        get: { manager.config.menuPrefs.notchDisplayMode },
+                        set: {
+                            manager.config.menuPrefs.notchDisplayMode = $0
+                            manager.saveConfig()
+                            NotchHubController.shared.repositionCurrentPanel()
+                        }
+                    )) {
+                        ForEach(NotchDisplayMode.allCases) { mode in
+                            Text(mode.label(lang)).tag(mode)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(width: 260)
+                }
+                .disabled(!manager.config.menuPrefs.notchHubEnabled)
+
                 HStack {
                     Text(lang.t("MacBook Çentik Düzeni:", "MacBook Notch Layout:"))
                     Spacer()
@@ -3396,7 +3537,7 @@ final class CrashFeedbackManager: ObservableObject {
     var logsDirectory: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? FileManager.default.temporaryDirectory
-        return base.appendingPathComponent("NotchDisplay", isDirectory: true)
+        return base.appendingPathComponent(AppIsolation.configFolderName, isDirectory: true)
             .appendingPathComponent("logs", isDirectory: true)
     }
 
@@ -3640,6 +3781,7 @@ final class NotchUpdateManager: ObservableObject {
 
     /// C2: AppDelegate.applicationDidFinishLaunching içinden çağrılır; Ayarlar açılmasa da arka planda çalışır.
     func start() {
+        guard AppIsolation.isOTAEnabled else { return }
         guard !started else { return }
         started = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 20) { [weak self] in
@@ -3668,6 +3810,12 @@ final class NotchUpdateManager: ObservableObject {
 
     func checkForUpdates(interactive: Bool) {
         let lang = DisplayAutomationManager.shared.lang
+        guard AppIsolation.isOTAEnabled else {
+            if interactive {
+                statusMessage = lang.t("İzole Mac25 deneme sürümünde canlı güncelleme kapalıdır.", "Live OTA updates are disabled in isolated Mac25 test build.")
+            }
+            return
+        }
         if staged != nil {
             if interactive { applyStaged(relaunch: true) }
             return

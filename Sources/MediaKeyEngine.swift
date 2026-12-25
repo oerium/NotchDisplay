@@ -8,6 +8,7 @@ final class MediaKeyEngine {
     private var eventTap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
     private var isObservingAccessibility = false
+    private var isObservingWake = false
 
     private init() {}
 
@@ -25,9 +26,10 @@ final class MediaKeyEngine {
     /// H6: İlk açılışta (yalnızca bir kez) izin yoksa kullanıcıdan istenir; sessizce ölü kalmaz.
     func startWithFirstRunPrompt() {
         let key = "NotchDisplay.didPromptAccessibility"
-        let prompted = UserDefaults.standard.bool(forKey: key)
+        let defaults = AppIsolation.userDefaults
+        let prompted = defaults.bool(forKey: key)
         if !AXIsProcessTrusted() && !prompted {
-            UserDefaults.standard.set(true, forKey: key)
+            defaults.set(true, forKey: key)
             start(promptIfNeeded: true)
         } else {
             start(promptIfNeeded: false)
@@ -36,6 +38,7 @@ final class MediaKeyEngine {
 
     func start(promptIfNeeded: Bool = false) {
         observeAccessibilityChanges()
+        observeSystemWake()
 
         let axTrusted = AXIsProcessTrusted()
         let listenTrusted = CGPreflightListenEventAccess()
@@ -88,6 +91,47 @@ final class MediaKeyEngine {
             DistributedNotificationCenter.default().removeObserver(self)
             isObservingAccessibility = false
         }
+        if isObservingWake {
+            NSWorkspace.shared.notificationCenter.removeObserver(self)
+            isObservingWake = false
+        }
+    }
+
+    /// Madde 15: Tap timeout/uyku sonrası sessizce devre dışı kaldıysa yeniden kurar
+    private func restartTap() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.stopTapOnly()
+            if AXIsProcessTrusted() {
+                self.start(promptIfNeeded: false)
+            }
+        }
+    }
+
+    private func observeSystemWake() {
+        guard !isObservingWake else { return }
+        isObservingWake = true
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self,
+            selector: #selector(handleSystemDidWake),
+            name: NSWorkspace.didWakeNotification,
+            object: nil
+        )
+    }
+
+    @objc private func handleSystemDidWake() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+            guard let self else { return }
+            guard AXIsProcessTrusted() else { return }
+            if let tap = self.eventTap {
+                CGEvent.tapEnable(tap: tap, enable: true)
+                if !CGEvent.tapIsEnabled(tap: tap) {
+                    self.restartTap()
+                }
+            } else {
+                self.start(promptIfNeeded: false)
+            }
+        }
     }
 
     private func stopTapOnly() {
@@ -133,11 +177,14 @@ final class MediaKeyEngine {
 
     private func handleEvent(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
         if type == .tapDisabledByUserInput {
-            // H6: Güvenli giriş (parola alanı vb.) bitince dinleyici yeniden etkinleştirilir
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+            // H6 / Madde 15: Güvenli giriş bitince dinleyici yeniden etkinleştirilir; açılmazsa tap yeniden kurulur
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
                 guard let self else { return }
                 if AXIsProcessTrusted(), let tap = self.eventTap {
                     CGEvent.tapEnable(tap: tap, enable: true)
+                    if !CGEvent.tapIsEnabled(tap: tap) {
+                        self.restartTap()
+                    }
                 } else {
                     self.stopTapOnly()
                 }
@@ -148,6 +195,9 @@ final class MediaKeyEngine {
         if type == .tapDisabledByTimeout {
             if AXIsProcessTrusted(), let tap = eventTap {
                 CGEvent.tapEnable(tap: tap, enable: true)
+                if !CGEvent.tapIsEnabled(tap: tap) {
+                    restartTap()
+                }
             } else {
                 DispatchQueue.main.async { [weak self] in
                     self?.stopTapOnly()
@@ -212,17 +262,34 @@ final class MediaKeyEngine {
     private func dispatchMediaKey(_ keyCode: Int) {
         let manager = DisplayAutomationManager.shared
         let step = 0.0625
+
+        // Madde 15: Ses tuşlarına basıldığında varsayılan ses cihazı ve canlı ses düzeyi bayat kalmış olabilir; önce yenile
+        if keyCode == 0 || keyCode == 1 || keyCode == 7 {
+            if let liveID = AudioEngine.shared.defaultOutputDeviceID() {
+                if manager.activeAudioDeviceID != liveID {
+                    manager.refreshAudioState()
+                } else if let liveVol = AudioEngine.shared.getSystemVolumeInstant(for: liveID), liveVol.isFinite {
+                    let liveDouble = Double(liveVol)
+                    if abs(manager.masterVolume - liveDouble) > 0.015 {
+                        manager.masterVolume = liveDouble
+                    }
+                    manager.isMuted = AudioEngine.shared.isMuted(for: liveID)
+                }
+            }
+        }
+
         let rawAudioName = manager.audioDevices.first(where: { $0.id == manager.activeAudioDeviceID })?.name
         let activeAudioName = rawAudioName.map { manager.lang.localizeSystemName($0) } ?? manager.lang.t("Ses", "Sound")
 
         switch keyCode {
         case 0:
-            let next = min(1.0, manager.masterVolume + step)
-            manager.setMasterVolume(next)
+            let base = manager.isMuted ? 0.0 : manager.masterVolume
+            let next = min(1.0, base + step)
+            manager.setMasterVolume(next, userInitiated: true)
             OSDHUDController.shared.showVolume(deviceName: activeAudioName, value: next, isMuted: false)
         case 1:
             let next = max(0.0, manager.masterVolume - step)
-            manager.setMasterVolume(next)
+            manager.setMasterVolume(next, userInitiated: true)
             OSDHUDController.shared.showVolume(deviceName: activeAudioName, value: next, isMuted: next < 0.005)
         case 7:
             manager.toggleMute()

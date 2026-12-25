@@ -171,6 +171,8 @@ function defaultConfig() {
     notchHUDEnabled: true,
     notchScreenMode: 'followActive', // followActive | externalFirst | primaryOnly | manual
     notchVisualStyle: 'ambientGlow', // ambientGlow | spinningVinyl | cinematicWings | minimal
+    notchShapeForm: 'classic', // classic | floatingIsland | compactSlim | studioBar
+    notchDisplayMode: 'alwaysVisible', // alwaysVisible | hoverOnly | autoOnActivity
     notchPosition: 'top-center', // top-center | top-left | top-right | bottom-center
     notchDisplayIndex: 0,
     notchWidth: 240,
@@ -258,6 +260,8 @@ function broadcastNotchState() {
       hudEnabled: config.notchHUDEnabled !== false,
       screenMode: config.notchScreenMode || 'followActive',
       visualStyle: config.notchVisualStyle || 'ambientGlow',
+      shapeForm: config.notchShapeForm || 'classic',
+      displayMode: config.notchDisplayMode || 'alwaysVisible',
       position: config.notchPosition || 'top-center',
       collapsedWidth: Number(config.notchWidth) || 240,
       collapsedHeight: Number(config.notchHeight) || 30,
