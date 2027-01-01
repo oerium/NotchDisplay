@@ -1075,6 +1075,8 @@ final class NotchHubState: ObservableObject {
     @Published var pomodoroIsBreak: Bool = false
     @Published var pomodoroSecondsLeft: Int = 25 * 60
     @Published var lastPickedHex: String? = nil
+    @Published var copiedHexFeedback: Bool = false
+    private var copiedHexWorkItem: DispatchWorkItem?
     @Published var batteryPercent: Int? = nil
     @Published var isCharging: Bool = false
     @Published var clockText: String = ""
@@ -1444,20 +1446,34 @@ final class NotchHubState: ObservableObject {
         shelfItems.removeAll { $0.id == item.id }
     }
 
+    func copyPickedHexToClipboard(_ hex: String) {
+        DispatchQueue.main.async { [weak self] in
+            let pb = NSPasteboard.general
+            pb.clearContents()
+            pb.declareTypes([.string], owner: nil)
+            pb.setString(hex, forType: .string)
+            self?.lastPickedHex = hex
+            self?.copiedHexFeedback = true
+            NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .default)
+            self?.copiedHexWorkItem?.cancel()
+            let work = DispatchWorkItem { [weak self] in
+                self?.copiedHexFeedback = false
+            }
+            self?.copiedHexWorkItem = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.8, execute: work)
+        }
+    }
+
     func pickColorFromScreen() {
         NSColorSampler().show { [weak self] selectedColor in
             guard let color = selectedColor?.usingColorSpace(.sRGB) else { return }
             let hex = String(
                 format: "#%02X%02X%02X",
-                Int(round(color.redComponent * 255)),
-                Int(round(color.greenComponent * 255)),
-                Int(round(color.blueComponent * 255))
+                max(0, min(255, Int(round(color.redComponent * 255)))),
+                max(0, min(255, Int(round(color.greenComponent * 255)))),
+                max(0, min(255, Int(round(color.blueComponent * 255))))
             )
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(hex, forType: .string)
-            DispatchQueue.main.async {
-                self?.lastPickedHex = hex
-            }
+            self?.copyPickedHexToClipboard(hex)
         }
     }
 
@@ -2683,32 +2699,15 @@ struct NotchHubView: View {
                     } label: {
                         HStack(spacing: 4) {
                             Image(systemName: displayMode.icon)
-                                .font(.system(size: 9.5, weight: .semibold))
+                                .font(.system(size: 10, weight: .semibold))
                             Text(displayMode.shortLabel(lang))
-                                .font(.system(size: 9.5, weight: .semibold))
+                                .font(.system(size: 10, weight: .semibold))
                         }
                         .foregroundColor(displayMode == .alwaysVisible ? .white.opacity(0.88) : themeAccent)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 3)
-                        .background(Capsule().fill(displayMode == .alwaysVisible ? Color.white.opacity(0.14) : themeAccent.opacity(0.20)))
                     }
                     .menuStyle(.borderlessButton)
                     .fixedSize()
                     .help(lang.t("Çentik görünüm modu (Sabit / Hover / Oynatma Olunca)", "Notch visibility mode (Fixed / Hover / Auto on Activity)"))
-
-                    Button {
-                        manager.config.language = (manager.config.language == .tr ? .en : .tr)
-                        manager.saveConfig()
-                    } label: {
-                        Text(lang.shortLabel)
-                            .font(.system(size: 9.5, weight: .bold))
-                            .foregroundColor(.white.opacity(0.88))
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 3)
-                            .background(Capsule().fill(Color.white.opacity(0.14)))
-                    }
-                    .buttonStyle(.plain)
-                    .help(lang.t("Dili değiştir (TR / EN)", "Switch language (TR / EN)"))
 
                     Menu {
                         Section(lang.t("Ekran Takibi", "Display Target")) {
@@ -3568,17 +3567,35 @@ struct NotchHubView: View {
                 }
                 .buttonStyle(.plain)
 
-                Button {
-                    state.pickColorFromScreen()
-                } label: {
-                    Label(state.lastPickedHex ?? "HEX", systemImage: "eyedropper")
-                        .font(.system(size: 10.5, weight: .medium))
-                        .foregroundColor(.cyan)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 5)
-                        .background(Capsule().fill(Color.cyan.opacity(0.16)))
+                HStack(spacing: 4) {
+                    Button {
+                        state.pickColorFromScreen()
+                    } label: {
+                        Label(
+                            state.copiedHexFeedback ? lang.t("Kopyalandı", "Copied") : (state.lastPickedHex ?? "HEX"),
+                            systemImage: state.copiedHexFeedback ? "checkmark" : "eyedropper"
+                        )
+                        .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
+                        .foregroundColor(state.copiedHexFeedback ? .green : .cyan)
+                    }
+                    .buttonStyle(.plain)
+                    .help(lang.t("Ekrandan renk al (otomatik panoya kopyalanır)", "Pick color from screen (auto-copied to clipboard)"))
+
+                    if let hex = state.lastPickedHex {
+                        Button {
+                            state.copyPickedHexToClipboard(hex)
+                        } label: {
+                            Image(systemName: "doc.on.doc")
+                                .font(.system(size: 9.5, weight: .semibold))
+                                .foregroundColor(.cyan.opacity(0.85))
+                        }
+                        .buttonStyle(.plain)
+                        .help(lang.t("Renk kodunu tekrar kopyala (\(hex))", "Copy color code again (\(hex))"))
+                    }
                 }
-                .buttonStyle(.plain)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 5)
+                .background(Capsule().fill((state.copiedHexFeedback ? Color.green : Color.cyan).opacity(0.16)))
             }
 
             if let disp = filterDisplay ?? primaryDisplay {

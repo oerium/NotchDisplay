@@ -335,6 +335,12 @@ struct MenuPreferences: Codable {
     var showAudioChannelPicker: Bool = true
     var showPercentage: Bool = false
     var snapSliders: Bool = false
+    var trackpadGesturesEnabled: Bool = true
+    var trackpadFingerCount: Int = 1
+    var trackpadEdgeWidth: Double = 0.16
+    var trackpadSensitivity: Double = 1.0
+    var trackpadTopAction: TrackpadEdgeAction = .mediaNextPrev
+    var trackpadBottomAction: TrackpadEdgeAction = .playPause
 
     enum CodingKeys: String, CodingKey {
         case showDockIcon, notchHubEnabled, notchHUDEnabled, notchScreenMode,
@@ -343,7 +349,9 @@ struct MenuPreferences: Codable {
              notchOpenOnHover, notchOpenDelay, notchCloseDelay,
              showBrightnessSlider, showBuiltInDisplay,
              showContrastSlider, showVolumeSlider, showReferenceModePicker,
-             showAudioChannelPicker, showPercentage, snapSliders
+             showAudioChannelPicker, showPercentage, snapSliders,
+             trackpadGesturesEnabled, trackpadFingerCount, trackpadEdgeWidth,
+             trackpadSensitivity, trackpadTopAction, trackpadBottomAction
     }
 
     init() {}
@@ -371,6 +379,12 @@ struct MenuPreferences: Codable {
         showAudioChannelPicker = try c.decodeIfPresent(Bool.self, forKey: .showAudioChannelPicker) ?? true
         showPercentage = try c.decodeIfPresent(Bool.self, forKey: .showPercentage) ?? false
         snapSliders = try c.decodeIfPresent(Bool.self, forKey: .snapSliders) ?? false
+        trackpadGesturesEnabled = try c.decodeIfPresent(Bool.self, forKey: .trackpadGesturesEnabled) ?? true
+        trackpadFingerCount = try c.decodeIfPresent(Int.self, forKey: .trackpadFingerCount) ?? 1
+        trackpadEdgeWidth = try c.decodeIfPresent(Double.self, forKey: .trackpadEdgeWidth) ?? 0.16
+        trackpadSensitivity = try c.decodeIfPresent(Double.self, forKey: .trackpadSensitivity) ?? 1.0
+        trackpadTopAction = try c.decodeIfPresent(TrackpadEdgeAction.self, forKey: .trackpadTopAction) ?? .mediaNextPrev
+        trackpadBottomAction = try c.decodeIfPresent(TrackpadEdgeAction.self, forKey: .trackpadBottomAction) ?? .playPause
     }
 }
 

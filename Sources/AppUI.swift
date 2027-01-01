@@ -180,6 +180,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         manager.applyAppearanceMode()
         setupMainMenu()
         MediaKeyEngine.shared.startWithFirstRunPrompt()
+        TrackpadGestureEngine.shared.applyPreferences(manager.config.menuPrefs)
         // C2: Otomatik güncelleyici her açılışta arka planda başlar (Mac25 izole sürümde kapalı)
         if AppIsolation.isOTAEnabled {
             NotchUpdateManager.shared.start()
@@ -257,6 +258,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         removeGlobalClickMonitor()
         manager.flushConfigNow()
         MediaKeyEngine.shared.stop()
+        TrackpadGestureEngine.shared.stop()
         BrightnessEngine.shared.resetGamma()
     }
 
@@ -3181,6 +3183,99 @@ struct MenuSettingsTab: View {
 
             Section(lang.t("Kaydırıcı Davranışı", "Slider Behavior")) {
                 Toggle(lang.t("Kaydırıcı yakalamayı etkinleştir (%0, %25, %50, %75, %100)", "Enable slider snapping (0%, 25%, 50%, 75%, 100%)"), isOn: binding(\.snapSliders))
+            }
+
+            Section(lang.t("Mac Trackpad Bölge Kontrolleri", "Mac Trackpad Edge Controls")) {
+                Toggle(lang.t("Trackpad kenar hareketlerini etkinleştir", "Enable Trackpad edge gestures"), isOn: Binding(
+                    get: { manager.config.menuPrefs.trackpadGesturesEnabled },
+                    set: {
+                        manager.config.menuPrefs.trackpadGesturesEnabled = $0
+                        manager.saveConfig()
+                        TrackpadGestureEngine.shared.applyPreferences(manager.config.menuPrefs)
+                    }
+                ))
+
+                Picker(lang.t("Parmak Sayısı", "Finger Count"), selection: Binding(
+                    get: { manager.config.menuPrefs.trackpadFingerCount },
+                    set: {
+                        manager.config.menuPrefs.trackpadFingerCount = $0
+                        manager.saveConfig()
+                        TrackpadGestureEngine.shared.applyPreferences(manager.config.menuPrefs)
+                    }
+                )) {
+                    Text(lang.t("1 Parmak (Kenar Şeridi)", "1 Finger (Edge Strip)")).tag(1)
+                    Text(lang.t("2 Parmak (Kenar Şeridi)", "2 Fingers (Edge Strip)")).tag(2)
+                }
+                .disabled(!manager.config.menuPrefs.trackpadGesturesEnabled)
+
+                Picker(lang.t("Üst Kenar Özelliği", "Top Edge Action"), selection: Binding(
+                    get: { manager.config.menuPrefs.trackpadTopAction },
+                    set: {
+                        manager.config.menuPrefs.trackpadTopAction = $0
+                        manager.saveConfig()
+                        TrackpadGestureEngine.shared.applyPreferences(manager.config.menuPrefs)
+                    }
+                )) {
+                    ForEach(TrackpadEdgeAction.allCases) { act in
+                        Text(act.label(lang)).tag(act)
+                    }
+                }
+                .disabled(!manager.config.menuPrefs.trackpadGesturesEnabled)
+
+                Picker(lang.t("Alt Kenar Özelliği", "Bottom Edge Action"), selection: Binding(
+                    get: { manager.config.menuPrefs.trackpadBottomAction },
+                    set: {
+                        manager.config.menuPrefs.trackpadBottomAction = $0
+                        manager.saveConfig()
+                        TrackpadGestureEngine.shared.applyPreferences(manager.config.menuPrefs)
+                    }
+                )) {
+                    ForEach(TrackpadEdgeAction.allCases) { act in
+                        Text(act.label(lang)).tag(act)
+                    }
+                }
+                .disabled(!manager.config.menuPrefs.trackpadGesturesEnabled)
+
+                HStack {
+                    Text(lang.t("Kenar Genişliği", "Edge Width"))
+                    Slider(value: Binding(
+                        get: { manager.config.menuPrefs.trackpadEdgeWidth },
+                        set: {
+                            manager.config.menuPrefs.trackpadEdgeWidth = $0
+                            manager.saveConfig()
+                            TrackpadGestureEngine.shared.applyPreferences(manager.config.menuPrefs)
+                        }
+                    ), in: 0.10...0.26, step: 0.02)
+                    Text("\(Int(round(manager.config.menuPrefs.trackpadEdgeWidth * 100)))%")
+                        .font(.system(.caption, design: .monospaced))
+                        .frame(width: 36, alignment: .trailing)
+                }
+                .disabled(!manager.config.menuPrefs.trackpadGesturesEnabled)
+
+                HStack {
+                    Text(lang.t("Kaydırma Hassasiyeti", "Swipe Sensitivity"))
+                    Slider(value: Binding(
+                        get: { manager.config.menuPrefs.trackpadSensitivity },
+                        set: {
+                            manager.config.menuPrefs.trackpadSensitivity = $0
+                            manager.saveConfig()
+                            TrackpadGestureEngine.shared.applyPreferences(manager.config.menuPrefs)
+                        }
+                    ), in: 0.5...2.0, step: 0.1)
+                    Text(String(format: "%.1fx", manager.config.menuPrefs.trackpadSensitivity))
+                        .font(.system(.caption, design: .monospaced))
+                        .frame(width: 36, alignment: .trailing)
+                }
+                .disabled(!manager.config.menuPrefs.trackpadGesturesEnabled)
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(lang.t("• Sağ kenar (yukarı/aşağı): Ses açma / kısma", "• Right edge (up/down): Volume up / down"))
+                    Text(lang.t("• Sol kenar (yukarı/aşağı): Ekran parlaklığı (ışık)", "• Left edge (up/down): Screen brightness"))
+                    Text(lang.t("• Üst kenar (yatay kaydır): \(manager.config.menuPrefs.trackpadTopAction.label(lang))", "• Top edge (horizontal swipe): \(manager.config.menuPrefs.trackpadTopAction.label(lang))"))
+                    Text(lang.t("• Alt kenar (yatay kaydır): \(manager.config.menuPrefs.trackpadBottomAction.label(lang))", "• Bottom edge (horizontal swipe): \(manager.config.menuPrefs.trackpadBottomAction.label(lang))"))
+                }
+                .font(.caption)
+                .foregroundColor(.secondary)
             }
         }
         .formStyle(.grouped)

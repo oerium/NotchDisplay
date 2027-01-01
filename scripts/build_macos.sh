@@ -61,7 +61,7 @@ PLIST
 SRCS=(
   "$ROOT/Sources/DisplayEngine.swift" "$ROOT/Sources/BrightnessEngine.swift" "$ROOT/Sources/AudioEngine.swift"
   "$ROOT/Sources/OSDHUDWindow.swift" "$ROOT/Sources/NotchHubWindow.swift" "$ROOT/Sources/MediaKeyEngine.swift"
-  "$ROOT/Sources/RuleStore.swift" "$ROOT/Sources/AppUI.swift"
+  "$ROOT/Sources/TrackpadGestureEngine.swift" "$ROOT/Sources/RuleStore.swift" "$ROOT/Sources/AppUI.swift"
 )
 FRAMEWORKS=(
   -framework Cocoa -framework SwiftUI -framework CoreGraphics

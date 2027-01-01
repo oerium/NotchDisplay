@@ -261,7 +261,8 @@ final class MediaKeyEngine {
 
     private func dispatchMediaKey(_ keyCode: Int) {
         let manager = DisplayAutomationManager.shared
-        let step = 0.0625
+        // Küçük adımlı ("tık tık tık") hassas ses/parlaklık adımı (%2.5)
+        let step = 0.025
 
         // Madde 15: Ses tuşlarına basıldığında varsayılan ses cihazı ve canlı ses düzeyi bayat kalmış olabilir; önce yenile
         if keyCode == 0 || keyCode == 1 || keyCode == 7 {
