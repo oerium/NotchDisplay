@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 420" width="1000" height="420" font-family="Arial, Helvetica, sans-serif">
+<defs><linearGradient id="bg" x2="1" y2=".45"><stop stop-color="#0e1627"/><stop offset="1" stop-color="#143c42"/></linearGradient></defs>
+<rect width="1000" height="420" rx="24" fill="url(#bg)"/>
+<text x="46" y="67" font-size="17" font-weight="700" fill="#6de8d0" text-anchor="start">NOTCHDISPLAY   /   3.5.2</text>
+<text x="46" y="144" font-size="36" font-weight="700" fill="#f7faff" text-anchor="start">Trackpad edges</text>
+<text x="46" y="190" font-size="23" font-weight="500" fill="#f7faff" text-anchor="start">Swipe up or down on the left</text>
+<text x="46" y="222" font-size="23" font-weight="500" fill="#f7faff" text-anchor="start">for brightness, right for volume.</text>
+<text x="46" y="314" font-size="18" font-weight="600" fill="#6de8d0" text-anchor="start">macOS   /   1 or 2 fingers</text>
+<text x="46" y="346" font-size="18" font-weight="500" fill="#b7c8dd" text-anchor="start">Default gestures</text>
+<rect x="468" y="52" width="485" height="316" rx="28" fill="#a2b5c6"/>
+<rect x="470" y="54" width="481" height="312" rx="26" fill="#19283a"/>
+<rect x="484" y="69" width="70" height="282" rx="18" fill="#245058"/>
+<rect x="867" y="69" width="70" height="282" rx="18" fill="#245058"/>
+<rect x="566" y="69" width="289" height="68" rx="16" fill="#244052"/>
+<rect x="566" y="283" width="289" height="68" rx="16" fill="#244052"/>
+<text x="519" y="205" font-size="42" font-weight="500" fill="#6de8d0" text-anchor="middle">↕</text>
+<text x="519" y="237" font-size="17" font-weight="600" fill="#f7faff" text-anchor="middle">Light</text>
+<text x="902" y="205" font-size="42" font-weight="500" fill="#6de8d0" text-anchor="middle">↕</text>
+<text x="902" y="237" font-size="17" font-weight="600" fill="#f7faff" text-anchor="middle">Sound</text>
+<text x="710" y="110" font-size="20" font-weight="600" fill="#6de8d0" text-anchor="middle">←   Change track   →</text>
+<text x="710" y="324" font-size="20" font-weight="600" fill="#6de8d0" text-anchor="middle">←   Play / pause   →</text>
+<text x="710" y="217" font-size="20" font-weight="500" fill="#9aacbe" text-anchor="middle">Pointer</text>
+</svg>
