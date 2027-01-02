@@ -69,6 +69,11 @@ const I18N = {
     menuShowProfile: 'Renk Profili seçicisi',
     menuShowPct: 'Yüzde değerlerini göster',
     menuSnapSliders: 'Kaydırıcıları %5 adımlara mıknatısla',
+    screenshotShelfTitle: 'Ekran Görüntüsü Askısı',
+    screenshotShelfEnable: 'Ekran görüntüsü alınca üst şeritte askıda göster (Win+Shift+S / PrintScreen)',
+    screenshotShelfDuration: 'Ekranda Kalma Süresi',
+    screenshotShelfMax: 'Askıdaki Maksimum Kart',
+    screenshotShelfTest: 'Askıyı Göster / Test Et',
     notchTabsTitle: 'Çentikte Gösterilecek Sekmeler',
     refProfilesTitle: 'Renk Profili & Referans Modları',
     connectedDisplays: 'Bağlı Ekranlar', refresh: 'Yenile',
@@ -139,6 +144,11 @@ const I18N = {
     menuShowProfile: 'Color Profile picker',
     menuShowPct: 'Show percentage values',
     menuSnapSliders: 'Snap sliders to 5% steps',
+    screenshotShelfTitle: 'Screenshot Clothesline',
+    screenshotShelfEnable: 'Show recent screenshots on top clothesline (Win+Shift+S / PrintScreen)',
+    screenshotShelfDuration: 'Display Duration',
+    screenshotShelfMax: 'Max Hanging Cards',
+    screenshotShelfTest: 'Show / Test Clothesline',
     notchTabsTitle: 'Visible Notch Tabs',
     refProfilesTitle: 'Color Profile & Reference Modes',
     connectedDisplays: 'Connected Displays', refresh: 'Refresh',
@@ -432,6 +442,19 @@ function syncFormControls() {
   document.getElementById('chkMenuProfile').checked = mp.showReferenceModePicker !== false;
   document.getElementById('chkMenuPercentage').checked = mp.showPercentage !== false;
   document.getElementById('chkMenuSnap').checked = !!mp.snapSliders;
+  const ssEnabled = mp.screenshotShelfEnabled !== false;
+  const ssDur = Number(mp.screenshotShelfDuration || 10);
+  const ssMax = Number(mp.screenshotShelfMaxItems || 5);
+  const chkSS = document.getElementById('chkScreenshotShelf');
+  const rngSS = document.getElementById('rngScreenshotDuration');
+  const valSS = document.getElementById('valScreenshotDuration');
+  const selSS = document.getElementById('selScreenshotMax');
+  const btnSS = document.getElementById('btnTestScreenshotShelf');
+  if (chkSS) chkSS.checked = ssEnabled;
+  if (rngSS) { rngSS.value = ssDur; rngSS.disabled = !ssEnabled; }
+  if (valSS) valSS.textContent = `${ssDur}s`;
+  if (selSS) { selSS.value = String(ssMax); selSS.disabled = !ssEnabled; }
+  if (btnSS) btnSS.disabled = !ssEnabled;
 
   const ntabs = config.notchTabs || { media: true, calendar: true, shelf: true, display: true, shortcuts: true };
   document.querySelectorAll('.ntab-chk').forEach((chk) => {
@@ -553,14 +576,32 @@ async function init() {
     chkMenuVolume: 'showVolumeSlider',
     chkMenuProfile: 'showReferenceModePicker',
     chkMenuPercentage: 'showPercentage',
-    chkMenuSnap: 'snapSliders'
+    chkMenuSnap: 'snapSliders',
+    chkScreenshotShelf: 'screenshotShelfEnabled'
   };
   for (const [elId, key] of Object.entries(menuPrefMap)) {
     document.getElementById(elId)?.addEventListener('change', async (e) => {
       const nextPrefs = { ...(config.menuPrefs || {}), [key]: e.target.checked };
       config = await window.notchDisplay.saveConfig({ menuPrefs: nextPrefs });
+      if (key === 'screenshotShelfEnabled') renderSettings();
     });
   }
+  document.getElementById('rngScreenshotDuration')?.addEventListener('input', (e) => {
+    const v = Number(e.target.value);
+    const lbl = document.getElementById('valScreenshotDuration');
+    if (lbl) lbl.textContent = `${v}s`;
+  });
+  document.getElementById('rngScreenshotDuration')?.addEventListener('change', async (e) => {
+    const nextPrefs = { ...(config.menuPrefs || {}), screenshotShelfDuration: Number(e.target.value) };
+    config = await window.notchDisplay.saveConfig({ menuPrefs: nextPrefs });
+  });
+  document.getElementById('selScreenshotMax')?.addEventListener('change', async (e) => {
+    const nextPrefs = { ...(config.menuPrefs || {}), screenshotShelfMaxItems: Number(e.target.value) };
+    config = await window.notchDisplay.saveConfig({ menuPrefs: nextPrefs });
+  });
+  document.getElementById('btnTestScreenshotShelf')?.addEventListener('click', () => {
+    window.notchDisplay?.screenshotShelfTest();
+  });
   document.querySelectorAll('.ntab-chk').forEach((chk) => {
     chk.addEventListener('change', async () => {
       const nextTabs = { ...(config.notchTabs || { media: true, calendar: true, shelf: true, display: true, shortcuts: true }) };

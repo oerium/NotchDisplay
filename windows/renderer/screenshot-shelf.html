@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <title>NotchDisplay · Screenshot Clothesline</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: transparent;
+      overflow: hidden;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      color: #f4f7fa;
+    }
+    .shelf-wrap {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      justify-content: center;
+      align-items: flex-start;
+      padding-top: 2px;
+      opacity: 0;
+      transform: translateY(-18px);
+      transition: opacity 0.22s ease, transform 0.30s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .shelf-wrap.visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+    .cord-svg {
+      position: absolute;
+      top: 4px;
+      left: 6px;
+      width: calc(100% - 12px);
+      height: 22px;
+      pointer-events: none;
+    }
+    .cards-row {
+      position: relative;
+      z-index: 2;
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 0 16px;
+    }
+    .card-slot {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+      transition: transform 0.16s ease;
+    }
+    .card-hang {
+      position: relative;
+      padding-top: 8px;
+      transition: transform 0.16s ease;
+      cursor: grab;
+    }
+    .card-hang:active { cursor: grabbing; }
+    .clip {
+      position: absolute;
+      top: 0;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 8px;
+      height: 14px;
+      border-radius: 3px;
+      background: linear-gradient(180deg, #9fa7b2 0%, #555c66 100%);
+      border: 0.5px solid rgba(255,255,255,0.28);
+      box-shadow: 0 1px 3px rgba(0,0,0,0.45);
+      z-index: 3;
+    }
+    .card-frame {
+      position: relative;
+      width: 92px;
+      height: 64px;
+      border-radius: 8px;
+      background: rgba(18, 23, 30, 0.92);
+      border: 1px solid rgba(255,255,255,0.22);
+      box-shadow: 0 4px 12px rgba(0,0,0,0.45);
+      padding: 4px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      transition: border-color 0.16s ease, box-shadow 0.16s ease;
+    }
+    .card-slot:hover .card-hang {
+      transform: rotate(0deg) scale(1.07) !important;
+    }
+    .card-slot:hover .card-frame {
+      border-color: rgba(109, 232, 208, 0.95);
+      box-shadow: 0 6px 18px rgba(0,0,0,0.55), 0 0 0 1px rgba(109,232,208,0.35);
+    }
+    .card-img {
+      width: 84px;
+      height: 54px;
+      object-fit: cover;
+      border-radius: 5px;
+      pointer-events: none;
+    }
+    .copied-badge {
+      position: absolute;
+      inset: auto;
+      background: #6de8d0;
+      color: #0b1116;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 999px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.4);
+    }
+    .actions {
+      display: flex;
+      gap: 5px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.14s ease;
+    }
+    .card-slot:hover .actions {
+      opacity: 1;
+      pointer-events: auto;
+    }
+    .mini-btn {
+      width: 21px;
+      height: 21px;
+      border-radius: 50%;
+      border: 0.6px solid rgba(255,255,255,0.22);
+      background: rgba(0,0,0,0.78);
+      color: rgba(255,255,255,0.92);
+      font-size: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+    .mini-btn:hover { background: rgba(30,40,50,0.95); border-color: #6de8d0; }
+    .mini-btn.active { color: #6de8d0; border-color: #6de8d0; }
+    .mini-btn.danger { color: #ff7676; }
+    .timer-pill {
+      position: absolute;
+      top: 2px;
+      right: 8px;
+      z-index: 4;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: rgba(0,0,0,0.70);
+      border: 0.6px solid rgba(255,255,255,0.18);
+      font-size: 10px;
+      font-weight: 600;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    .dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #6de8d0;
+    }
+    .dot.pinned { background: #ff9f43; }
+    .close-btn {
+      border: none;
+      background: transparent;
+      color: rgba(255,255,255,0.75);
+      font-size: 10px;
+      cursor: pointer;
+      padding: 0 1px;
+      line-height: 1;
+    }
+    .close-btn:hover { color: #fff; }
+  </style>
+</head>
+<body>
+  <div class="shelf-wrap" id="shelfWrap">
+    <svg class="cord-svg" viewBox="0 0 400 22" preserveAspectRatio="none">
+      <defs>
+        <linearGradient id="cordGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stop-color="#ffffff" stop-opacity="0.18" />
+          <stop offset="50%" stop-color="#6de8d0" stop-opacity="0.58" />
+          <stop offset="100%" stop-color="#ffffff" stop-opacity="0.18" />
+        </linearGradient>
+      </defs>
+      <path d="M 2 2 Q 200 22 398 2" fill="none" stroke="url(#cordGrad)" stroke-width="1.6" stroke-linecap="round" />
+    </svg>
+
+    <div class="cards-row" id="cardsRow"></div>
+
+    <div class="timer-pill">
+      <span class="dot" id="timerDot"></span>
+      <span id="timerText">10s</span>
+      <button class="close-btn" id="btnDismiss" title="Kapat">✕</button>
+    </div>
+  </div>
+
+  <script>
+    const wrap = document.getElementById('shelfWrap');
+    const row = document.getElementById('cardsRow');
+    const timerDot = document.getElementById('timerDot');
+    const timerText = document.getElementById('timerText');
+    const btnDismiss = document.getElementById('btnDismiss');
+
+    let lastState = null;
+
+    wrap.addEventListener('mouseenter', () => {
+      window.notchDisplay?.screenshotShelfHover(true);
+    });
+    wrap.addEventListener('mouseleave', () => {
+      window.notchDisplay?.screenshotShelfHover(false);
+    });
+    btnDismiss.addEventListener('click', () => {
+      window.notchDisplay?.screenshotShelfAction({ action: 'dismiss' });
+    });
+
+    function dipFor(index, total) {
+      if (total <= 1) return 6;
+      const t = index / (total - 1);
+      return Math.round(3.5 + (4 * t * (1 - t)) * 7.5);
+    }
+
+    function render(state) {
+      lastState = state;
+      if (!state || !state.visible || !Array.isArray(state.items) || state.items.length === 0) {
+        wrap.classList.remove('visible');
+        return;
+      }
+      timerDot.classList.toggle('pinned', !!state.pinned);
+      timerText.textContent = state.pinned ? (state.lang === 'en' ? 'Pin' : 'Sabit') : `${state.remainingSeconds}s`;
+
+      row.innerHTML = '';
+      const total = state.items.length;
+      state.items.forEach((item, idx) => {
+        const slot = document.createElement('div');
+        slot.className = 'card-slot';
+        slot.style.paddingTop = `${dipFor(idx, total)}px`;
+
+        const hang = document.createElement('div');
+        hang.className = 'card-hang';
+        hang.style.transform = `rotate(${item.tiltAngle || 0}deg)`;
+        hang.draggable = true;
+        hang.addEventListener('dragstart', (ev) => {
+          ev.preventDefault();
+          window.notchDisplay?.screenshotShelfDrag(item.filePath);
+        });
+        hang.addEventListener('dblclick', () => {
+          window.notchDisplay?.screenshotShelfAction({ action: 'open', id: item.id });
+        });
+
+        const clip = document.createElement('div');
+        clip.className = 'clip';
+        const frame = document.createElement('div');
+        frame.className = 'card-frame';
+
+        const img = document.createElement('img');
+        img.className = 'card-img';
+        img.src = item.dataUrl || '';
+        frame.appendChild(img);
+
+        if (state.copiedId && state.copiedId === item.id) {
+          const badge = document.createElement('div');
+          badge.className = 'copied-badge';
+          badge.textContent = '✓';
+          frame.appendChild(badge);
+        }
+
+        hang.appendChild(clip);
+        hang.appendChild(frame);
+
+        const actions = document.createElement('div');
+        actions.className = 'actions';
+
+        const btnCopy = document.createElement('button');
+        btnCopy.className = `mini-btn${state.copiedId === item.id ? ' active' : ''}`;
+        btnCopy.textContent = state.copiedId === item.id ? '✓' : '⧉';
+        btnCopy.title = state.lang === 'en' ? 'Copy' : 'Kopyala';
+        btnCopy.addEventListener('click', (e) => {
+          e.stopPropagation();
+          window.notchDisplay?.screenshotShelfAction({ action: 'copy', id: item.id });
+        });
+
+        const btnPin = document.createElement('button');
+        btnPin.className = `mini-btn${state.pinned ? ' active' : ''}`;
+        btnPin.textContent = '📌';
+        btnPin.title = state.lang === 'en' ? 'Pin' : 'Sabitle';
+        btnPin.addEventListener('click', (e) => {
+          e.stopPropagation();
+          window.notchDisplay?.screenshotShelfAction({ action: 'pin' });
+        });
+
+        const btnTrash = document.createElement('button');
+        btnTrash.className = 'mini-btn danger';
+        btnTrash.textContent = '🗑';
+        btnTrash.title = state.lang === 'en' ? 'Move to Trash' : 'Çöpe Taşı';
+        btnTrash.addEventListener('click', (e) => {
+          e.stopPropagation();
+          window.notchDisplay?.screenshotShelfAction({ action: 'trash', id: item.id });
+        });
+
+        actions.appendChild(btnCopy);
+        actions.appendChild(btnPin);
+        actions.appendChild(btnTrash);
+
+        slot.appendChild(hang);
+        slot.appendChild(actions);
+        row.appendChild(slot);
+      });
+
+      requestAnimationFrame(() => wrap.classList.add('visible'));
+    }
+
+    window.notchDisplay?.onScreenshotShelfState(render);
+  </script>
+</body>
+</html>

@@ -341,6 +341,9 @@ struct MenuPreferences: Codable {
     var trackpadSensitivity: Double = 1.0
     var trackpadTopAction: TrackpadEdgeAction = .mediaNextPrev
     var trackpadBottomAction: TrackpadEdgeAction = .playPause
+    var screenshotShelfEnabled: Bool = true
+    var screenshotShelfDuration: Double = 10.0
+    var screenshotShelfMaxItems: Int = 5
 
     enum CodingKeys: String, CodingKey {
         case showDockIcon, notchHubEnabled, notchHUDEnabled, notchScreenMode,
@@ -351,7 +354,8 @@ struct MenuPreferences: Codable {
              showContrastSlider, showVolumeSlider, showReferenceModePicker,
              showAudioChannelPicker, showPercentage, snapSliders,
              trackpadGesturesEnabled, trackpadFingerCount, trackpadEdgeWidth,
-             trackpadSensitivity, trackpadTopAction, trackpadBottomAction
+             trackpadSensitivity, trackpadTopAction, trackpadBottomAction,
+             screenshotShelfEnabled, screenshotShelfDuration, screenshotShelfMaxItems
     }
 
     init() {}
@@ -385,6 +389,9 @@ struct MenuPreferences: Codable {
         trackpadSensitivity = try c.decodeIfPresent(Double.self, forKey: .trackpadSensitivity) ?? 1.0
         trackpadTopAction = try c.decodeIfPresent(TrackpadEdgeAction.self, forKey: .trackpadTopAction) ?? .mediaNextPrev
         trackpadBottomAction = try c.decodeIfPresent(TrackpadEdgeAction.self, forKey: .trackpadBottomAction) ?? .playPause
+        screenshotShelfEnabled = try c.decodeIfPresent(Bool.self, forKey: .screenshotShelfEnabled) ?? true
+        screenshotShelfDuration = try c.decodeIfPresent(Double.self, forKey: .screenshotShelfDuration) ?? 10.0
+        screenshotShelfMaxItems = try c.decodeIfPresent(Int.self, forKey: .screenshotShelfMaxItems) ?? 5
     }
 }
 

@@ -284,6 +284,33 @@
         </div>
 
         <div class="glass-card">
+          <h3 data-i18n="screenshotShelfTitle">Ekran Görüntüsü Askısı</h3>
+          <label class="toggle-row">
+            <input type="checkbox" id="chkScreenshotShelf" checked />
+            <span data-i18n="screenshotShelfEnable">Ekran görüntüsü alınca üst şeritte askıda göster (Win+Shift+S / PrintScreen)</span>
+          </label>
+          <div class="divider"></div>
+          <div class="slider-row">
+            <span data-i18n="screenshotShelfDuration">Ekranda Kalma Süresi</span>
+            <input type="range" id="rngScreenshotDuration" min="5" max="30" step="1" value="10" />
+            <span class="val-mono" id="valScreenshotDuration">10s</span>
+          </div>
+          <div class="divider"></div>
+          <div class="btn-row" style="justify-content:space-between;align-items:center;gap:12px;">
+            <label style="display:flex;align-items:center;gap:8px;">
+              <span data-i18n="screenshotShelfMax">Askıdaki Maksimum Kart</span>
+              <select id="selScreenshotMax" class="select-input">
+                <option value="3">3</option>
+                <option value="4">4</option>
+                <option value="5" selected>5</option>
+                <option value="6">6</option>
+              </select>
+            </label>
+            <button type="button" class="btn-secondary" id="btnTestScreenshotShelf" data-i18n="screenshotShelfTest">Askıyı Göster / Test Et</button>
+          </div>
+        </div>
+
+        <div class="glass-card">
           <h3 data-i18n="notchTabsTitle">Çentikte Gösterilecek Sekmeler</h3>
           <div class="btn-row" style="gap:16px;">
             <label class="toggle-row"><input type="checkbox" class="ntab-chk" value="media" checked /> <span>🎵 Medya</span></label>

@@ -181,6 +181,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         setupMainMenu()
         MediaKeyEngine.shared.startWithFirstRunPrompt()
         TrackpadGestureEngine.shared.applyPreferences(manager.config.menuPrefs)
+        ScreenshotShelfController.shared.applyPreferences(manager.config.menuPrefs)
         // C2: Otomatik güncelleyici her açılışta arka planda başlar (Mac25 izole sürümde kapalı)
         if AppIsolation.isOTAEnabled {
             NotchUpdateManager.shared.start()
@@ -259,6 +260,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         manager.flushConfigNow()
         MediaKeyEngine.shared.stop()
         TrackpadGestureEngine.shared.stop()
+        ScreenshotShelfController.shared.stop()
         BrightnessEngine.shared.resetGamma()
     }
 
@@ -3276,6 +3278,58 @@ struct MenuSettingsTab: View {
                 }
                 .font(.caption)
                 .foregroundColor(.secondary)
+            }
+
+            Section(lang.t("Ekran Görüntüsü Askısı", "Screenshot Clothesline")) {
+                Toggle(lang.t("Ekran görüntüsü alınca çentik altında askıda göster (⌘⇧3 / 4 / 5)", "Show recent screenshots on clothesline below notch (⌘⇧3 / 4 / 5)"), isOn: Binding(
+                    get: { manager.config.menuPrefs.screenshotShelfEnabled },
+                    set: {
+                        manager.config.menuPrefs.screenshotShelfEnabled = $0
+                        manager.saveConfig()
+                        ScreenshotShelfController.shared.applyPreferences(manager.config.menuPrefs)
+                    }
+                ))
+
+                HStack {
+                    Text(lang.t("Ekranda Kalma Süresi", "Display Duration"))
+                    Slider(value: Binding(
+                        get: { manager.config.menuPrefs.screenshotShelfDuration },
+                        set: {
+                            manager.config.menuPrefs.screenshotShelfDuration = $0
+                            manager.saveConfig()
+                            ScreenshotShelfController.shared.applyPreferences(manager.config.menuPrefs)
+                        }
+                    ), in: 5...30, step: 1)
+                    Text("\(Int(round(manager.config.menuPrefs.screenshotShelfDuration)))s")
+                        .font(.system(.caption, design: .monospaced))
+                        .frame(width: 34, alignment: .trailing)
+                }
+                .disabled(!manager.config.menuPrefs.screenshotShelfEnabled)
+
+                Picker(lang.t("Askıdaki Maksimum Kart", "Max Hanging Cards"), selection: Binding(
+                    get: { manager.config.menuPrefs.screenshotShelfMaxItems },
+                    set: {
+                        manager.config.menuPrefs.screenshotShelfMaxItems = $0
+                        manager.saveConfig()
+                        ScreenshotShelfController.shared.applyPreferences(manager.config.menuPrefs)
+                    }
+                )) {
+                    ForEach([3, 4, 5, 6], id: \.self) { count in
+                        Text("\(count)").tag(count)
+                    }
+                }
+                .disabled(!manager.config.menuPrefs.screenshotShelfEnabled)
+
+                HStack {
+                    Button(lang.t("Askıyı Göster / Test Et", "Show / Test Clothesline")) {
+                        ScreenshotShelfController.shared.showRecentOrPreview()
+                    }
+                    .disabled(!manager.config.menuPrefs.screenshotShelfEnabled)
+                    Spacer()
+                    Text(lang.t("Kartı sürükleyip bırakın · Fare üzerindeyken süre durur", "Drag & drop cards · Timer pauses on hover"))
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
             }
         }
         .formStyle(.grouped)

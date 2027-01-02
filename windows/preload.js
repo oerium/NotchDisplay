@@ -61,5 +61,10 @@ contextBridge.exposeInMainWorld('notchDisplay', {
   onConfigUpdated: (cb) => ipcRenderer.on('config-updated', (_e, payload) => cb(payload)),
   onNotchState: (cb) => ipcRenderer.on('notch-state', (_e, payload) => cb(payload)),
   onNotchHUD: (cb) => ipcRenderer.on('notch-hud', (_e, payload) => cb(payload)),
-  onDisplaysUpdated: (cb) => ipcRenderer.on('displays-updated', (_e, payload) => cb(payload))
+  onDisplaysUpdated: (cb) => ipcRenderer.on('displays-updated', (_e, payload) => cb(payload)),
+  screenshotShelfTest: () => ipcRenderer.invoke('screenshot-shelf-test'),
+  screenshotShelfAction: (payload) => ipcRenderer.invoke('screenshot-shelf-action', payload),
+  screenshotShelfHover: (hovering) => ipcRenderer.send('screenshot-shelf-hover', !!hovering),
+  screenshotShelfDrag: (filePath) => ipcRenderer.send('screenshot-shelf-drag', filePath),
+  onScreenshotShelfState: (cb) => ipcRenderer.on('screenshot-shelf-state', (_e, payload) => cb(payload))
 });

@@ -187,7 +187,10 @@ function defaultConfig() {
       showVolumeSlider: true,
       showReferenceModePicker: true,
       showPercentage: true,
-      snapSliders: false
+      snapSliders: false,
+      screenshotShelfEnabled: true,
+      screenshotShelfDuration: 10,
+      screenshotShelfMaxItems: 5
     },
     shelfItems: [],
     calendarNotes: [],
@@ -993,6 +996,7 @@ async function applyWindowsUpdateAndExit(installerPath, { relaunch = true, exit 
   if (screenTrackTimer) clearInterval(screenTrackTimer);
   if (eyeRestTimer) clearInterval(eyeRestTimer);
   if (updateCheckTimer) clearInterval(updateCheckTimer);
+  stopScreenshotShelfWatchers();
   await Promise.race([resetAllGamma(), new Promise(resolve => setTimeout(resolve, 4000))]).catch(() => {});
   if (tray) { try { tray.destroy(); } catch {} tray = null; }
   for (const w of BrowserWindow.getAllWindows()) {
@@ -1192,6 +1196,7 @@ function registerIpcHandlers() {
 
     syncNotchWindow();
     updateNotchScreenTracker();
+    syncScreenshotShelfWatchers();
 
     const gammaTouched = next && (
       Object.prototype.hasOwnProperty.call(next, 'profiles') ||
@@ -1429,6 +1434,25 @@ function registerIpcHandlers() {
   });
 
   ipcMain.handle('test-eye-rest', () => { showEyeRestNotification(); return { ok: true }; });
+  ipcMain.handle('screenshot-shelf-test', () => { showScreenshotShelfRecentOrPreview(); return { ok: true }; });
+  ipcMain.handle('screenshot-shelf-action', async (_e, payload) => {
+    await handleScreenshotShelfAction(payload || {});
+    return { ok: true };
+  });
+  ipcMain.on('screenshot-shelf-hover', (_e, hovering) => {
+    screenshotShelfState.hovering = !!hovering;
+    if (!screenshotShelfState.hovering && screenshotShelfState.visible && !screenshotShelfState.pinned && screenshotShelfState.remainingSeconds < 3) {
+      screenshotShelfState.remainingSeconds = 3;
+      broadcastScreenshotShelfState();
+    }
+  });
+  ipcMain.on('screenshot-shelf-drag', (event, filePath) => {
+    if (!filePath || !fs.existsSync(filePath)) return;
+    try {
+      const icon = nativeImage.createFromPath(filePath).resize({ width: 84, height: 54 });
+      event.sender.startDrag({ file: filePath, icon });
+    } catch {}
+  });
   ipcMain.handle('check-updates', () => checkGitHubUpdates(true, true));
   ipcMain.handle('get-update-state', () => updateState);
   ipcMain.handle('install-ready-update', async () => {
@@ -1523,6 +1547,7 @@ if (gotSingleInstanceLock) {
 
     updateEyeRestTimer();
     updateNotchScreenTracker();
+    syncScreenshotShelfWatchers();
     startRuleAndCreativePolling();
     startStudioHealthPolling();
     // Uyku dönüşünde Windows gama tablolarını sıfırlayabileceği için kayıtlı profilleri geri yükle
@@ -1549,6 +1574,7 @@ app.on('before-quit', (e) => {
   if (screenTrackTimer) clearInterval(screenTrackTimer);
   if (eyeRestTimer) clearInterval(eyeRestTimer);
   if (updateCheckTimer) clearInterval(updateCheckTimer);
+  stopScreenshotShelfWatchers();
   const finish = async () => {
     try { await Promise.race([resetAllGamma(), new Promise((r) => setTimeout(r, 4000))]); } catch {}
     // Hazır güncelleme varsa kapanırken sessizce kurulur (yeniden açılmaz)
@@ -1560,3 +1586,295 @@ app.on('before-quit', (e) => {
   };
   finish();
 });
+
+// MARK: - Ekran Görüntüsü Askısı (Screenshot Clothesline — Windows Parity)
+const SCREENSHOT_TILTS = [-2.4, 1.8, -1.6, 2.2, -1.9, 1.5, -2.1, 1.7];
+const SCREENSHOT_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.bmp']);
+let screenshotShelfWindow = null;
+let screenshotDirWatchers = [];
+let screenshotClipboardTimer = null;
+let screenshotCountdownTimer = null;
+let screenshotHideTimer = null;
+let screenshotKnownFiles = new Set();
+let screenshotLastClipHash = '';
+let screenshotSelfCopyHash = '';
+let screenshotTiltIdx = 0;
+
+const screenshotShelfState = {
+  items: [],
+  visible: false,
+  pinned: false,
+  hovering: false,
+  remainingSeconds: 10,
+  copiedId: null
+};
+
+function getScreenshotShelfPrefs() {
+  const mp = (config && config.menuPrefs) || {};
+  return {
+    enabled: mp.screenshotShelfEnabled !== false,
+    duration: Math.max(5, Math.min(30, Number(mp.screenshotShelfDuration || 10))),
+    maxItems: Math.max(3, Math.min(8, Number(mp.screenshotShelfMaxItems || 5)))
+  };
+}
+
+function resolveWindowsScreenshotDirs() {
+  const candidates = [];
+  try { candidates.push(path.join(app.getPath('pictures'), 'Screenshots')); } catch {}
+  try { candidates.push(path.join(os.homedir(), 'Pictures', 'Screenshots')); } catch {}
+  if (process.env.OneDrive) {
+    candidates.push(path.join(process.env.OneDrive, 'Pictures', 'Screenshots'));
+    candidates.push(path.join(process.env.OneDrive, 'Resimler', 'Ekran Görüntüleri'));
+  }
+  const unique = [];
+  for (const dir of candidates) {
+    if (dir && fs.existsSync(dir) && !unique.includes(dir)) unique.push(dir);
+  }
+  return unique;
+}
+
+function ensureScreenshotShelfWindow() {
+  if (screenshotShelfWindow && !screenshotShelfWindow.isDestroyed()) return screenshotShelfWindow;
+  screenshotShelfWindow = new BrowserWindow({
+    width: 440,
+    height: 128,
+    frame: false,
+    transparent: true,
+    resizable: false,
+    movable: false,
+    minimizable: false,
+    maximizable: false,
+    focusable: false,
+    skipTaskbar: true,
+    alwaysOnTop: true,
+    hasShadow: false,
+    show: false,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false
+    }
+  });
+  screenshotShelfWindow.setAlwaysOnTop(true, 'screen-saver');
+  screenshotShelfWindow.loadFile(path.join(__dirname, 'renderer', 'screenshot-shelf.html'));
+  screenshotShelfWindow.on('closed', () => { screenshotShelfWindow = null; });
+  return screenshotShelfWindow;
+}
+
+function layoutScreenshotShelfWindow() {
+  if (!screenshotShelfWindow || screenshotShelfWindow.isDestroyed()) return;
+  const cursorPt = screen.getCursorScreenPoint();
+  const disp = screen.getDisplayNearestPoint(cursorPt) || screen.getPrimaryDisplay();
+  const bounds = disp.bounds;
+  const count = Math.max(1, screenshotShelfState.items.length);
+  const w = Math.min(bounds.width - 48, Math.max(236, count * 104 + 76));
+  const h = 128;
+  const x = Math.round(bounds.x + (bounds.width - w) / 2);
+  const y = Math.round(bounds.y + 34);
+  screenshotShelfWindow.setBounds({ x, y, width: w, height: h }, false);
+}
+
+function broadcastScreenshotShelfState() {
+  if (!screenshotShelfWindow || screenshotShelfWindow.isDestroyed()) return;
+  screenshotShelfWindow.webContents.send('screenshot-shelf-state', {
+    items: screenshotShelfState.items,
+    visible: screenshotShelfState.visible,
+    pinned: screenshotShelfState.pinned,
+    remainingSeconds: screenshotShelfState.remainingSeconds,
+    copiedId: screenshotShelfState.copiedId,
+    lang: (config && config.language) || 'tr'
+  });
+}
+
+function showScreenshotShelf() {
+  if (!screenshotShelfState.items.length) return;
+  if (screenshotHideTimer) { clearTimeout(screenshotHideTimer); screenshotHideTimer = null; }
+  const prefs = getScreenshotShelfPrefs();
+  const win = ensureScreenshotShelfWindow();
+  layoutScreenshotShelfWindow();
+  screenshotShelfState.visible = true;
+  screenshotShelfState.remainingSeconds = Math.round(prefs.duration);
+  if (!win.isVisible()) win.showInactive();
+  broadcastScreenshotShelfState();
+  if (win.webContents.isLoading()) {
+    win.webContents.once('did-finish-load', () => broadcastScreenshotShelfState());
+  }
+  if (screenshotCountdownTimer) clearInterval(screenshotCountdownTimer);
+  screenshotCountdownTimer = setInterval(() => {
+    if (!screenshotShelfState.visible) {
+      clearInterval(screenshotCountdownTimer);
+      screenshotCountdownTimer = null;
+      return;
+    }
+    if (screenshotShelfState.pinned || screenshotShelfState.hovering) return;
+    if (screenshotShelfState.remainingSeconds > 1) {
+      screenshotShelfState.remainingSeconds -= 1;
+      broadcastScreenshotShelfState();
+    } else {
+      dismissScreenshotShelf();
+    }
+  }, 1000);
+}
+
+function dismissScreenshotShelf() {
+  if (screenshotCountdownTimer) { clearInterval(screenshotCountdownTimer); screenshotCountdownTimer = null; }
+  screenshotShelfState.visible = false;
+  screenshotShelfState.pinned = false;
+  screenshotShelfState.hovering = false;
+  broadcastScreenshotShelfState();
+  if (screenshotHideTimer) clearTimeout(screenshotHideTimer);
+  screenshotHideTimer = setTimeout(() => {
+    if (screenshotShelfWindow && !screenshotShelfWindow.isDestroyed() && !screenshotShelfState.visible) {
+      screenshotShelfWindow.hide();
+    }
+  }, 240);
+}
+
+function addScreenshotFileToShelf(filePath, isClipboardTemp) {
+  try {
+    if (!fs.existsSync(filePath)) return;
+    const stat = fs.statSync(filePath);
+    if (!stat.isFile() || stat.size <= 0) return;
+    const img = nativeImage.createFromPath(filePath);
+    if (img.isEmpty()) return;
+    const thumb = img.resize({ width: 220 });
+    const dataUrl = thumb.toDataURL();
+    const prefs = getScreenshotShelfPrefs();
+    const tiltAngle = SCREENSHOT_TILTS[screenshotTiltIdx % SCREENSHOT_TILTS.length];
+    screenshotTiltIdx += 1;
+    const item = {
+      id: `ss-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      filePath,
+      dataUrl,
+      isClipboardTemp: !!isClipboardTemp,
+      tiltAngle
+    };
+    screenshotShelfState.items = [item, ...screenshotShelfState.items.filter((x) => x.filePath !== filePath)].slice(0, prefs.maxItems);
+    showScreenshotShelf();
+  } catch {}
+}
+
+function showScreenshotShelfRecentOrPreview() {
+  if (screenshotShelfState.items.length > 0) {
+    showScreenshotShelf();
+    return;
+  }
+  const dirs = resolveWindowsScreenshotDirs();
+  const found = [];
+  for (const dir of dirs) {
+    try {
+      for (const name of fs.readdirSync(dir)) {
+        const ext = path.extname(name).toLowerCase();
+        if (!SCREENSHOT_EXTS.has(ext)) continue;
+        const fp = path.join(dir, name);
+        const st = fs.statSync(fp);
+        if (st.isFile() && st.size > 0) found.push({ fp, mtime: st.mtimeMs });
+      }
+    } catch {}
+  }
+  found.sort((a, b) => b.mtime - a.mtime);
+  const prefs = getScreenshotShelfPrefs();
+  for (const entry of found.slice(0, Math.min(4, prefs.maxItems)).reverse()) {
+    addScreenshotFileToShelf(entry.fp, false);
+  }
+}
+
+async function handleScreenshotShelfAction(payload) {
+  const { action, id } = payload || {};
+  if (action === 'dismiss') { dismissScreenshotShelf(); return; }
+  if (action === 'pin') {
+    screenshotShelfState.pinned = !screenshotShelfState.pinned;
+    broadcastScreenshotShelfState();
+    return;
+  }
+  const item = screenshotShelfState.items.find((x) => x.id === id);
+  if (!item) return;
+  if (action === 'open') {
+    shell.openPath(item.filePath).catch(() => {});
+  } else if (action === 'copy') {
+    try {
+      const img = nativeImage.createFromPath(item.filePath);
+      if (!img.isEmpty()) {
+        const buf = img.toPNG();
+        screenshotSelfCopyHash = crypto.createHash('sha1').update(buf).digest('hex');
+        screenshotLastClipHash = screenshotSelfCopyHash;
+        clipboard.writeImage(img);
+        screenshotShelfState.copiedId = item.id;
+        broadcastScreenshotShelfState();
+        setTimeout(() => {
+          if (screenshotShelfState.copiedId === item.id) {
+            screenshotShelfState.copiedId = null;
+            broadcastScreenshotShelfState();
+          }
+        }, 1200);
+      }
+    } catch {}
+  } else if (action === 'trash') {
+    try {
+      if (item.isClipboardTemp) {
+        if (fs.existsSync(item.filePath)) fs.unlinkSync(item.filePath);
+      } else {
+        await shell.trashItem(item.filePath);
+      }
+    } catch {}
+    screenshotShelfState.items = screenshotShelfState.items.filter((x) => x.id !== item.id);
+    if (screenshotShelfState.items.length === 0) {
+      dismissScreenshotShelf();
+    } else {
+      layoutScreenshotShelfWindow();
+      broadcastScreenshotShelfState();
+    }
+  }
+}
+
+function stopScreenshotShelfWatchers() {
+  for (const w of screenshotDirWatchers) { try { w.close(); } catch {} }
+  screenshotDirWatchers = [];
+  if (screenshotClipboardTimer) { clearInterval(screenshotClipboardTimer); screenshotClipboardTimer = null; }
+  if (screenshotCountdownTimer) { clearInterval(screenshotCountdownTimer); screenshotCountdownTimer = null; }
+  if (screenshotHideTimer) { clearTimeout(screenshotHideTimer); screenshotHideTimer = null; }
+}
+
+function syncScreenshotShelfWatchers() {
+  stopScreenshotShelfWatchers();
+  const prefs = getScreenshotShelfPrefs();
+  if (!prefs.enabled) {
+    dismissScreenshotShelf();
+    return;
+  }
+  const dirs = resolveWindowsScreenshotDirs();
+  screenshotKnownFiles = new Set();
+  for (const dir of dirs) {
+    try {
+      for (const name of fs.readdirSync(dir)) {
+        screenshotKnownFiles.add(path.join(dir, name));
+      }
+      const watcher = fs.watch(dir, (_ev, filename) => {
+        if (!filename) return;
+        const fp = path.join(dir, filename.toString());
+        if (screenshotKnownFiles.has(fp)) return;
+        if (!SCREENSHOT_EXTS.has(path.extname(fp).toLowerCase())) return;
+        screenshotKnownFiles.add(fp);
+        setTimeout(() => addScreenshotFileToShelf(fp, false), 260);
+      });
+      screenshotDirWatchers.push(watcher);
+    } catch {}
+  }
+  screenshotClipboardTimer = setInterval(() => {
+    try {
+      const img = clipboard.readImage();
+      if (!img || img.isEmpty()) return;
+      const png = img.toPNG();
+      if (!png || png.length === 0) return;
+      const h = crypto.createHash('sha1').update(png).digest('hex');
+      if (h === screenshotLastClipHash || h === screenshotSelfCopyHash) return;
+      screenshotLastClipHash = h;
+      const tempDir = path.join(os.tmpdir(), 'NotchDisplay-Screenshots');
+      fs.mkdirSync(tempDir, { recursive: true });
+      const filePath = path.join(tempDir, `Ekran-Goruntusu-${Date.now()}.png`);
+      fs.writeFileSync(filePath, png);
+      addScreenshotFileToShelf(filePath, true);
+    } catch {}
+  }, 950);
+}
+
