@@ -5,7 +5,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="${OUT_DIR:-$ROOT/dist-macos}"
 VER="$(python3 -c "import json; print(json.load(open('$ROOT/version.json'))['version'])")"
-BUILD_NUM="${BUILD_NUM:-$(echo "$VER" | awk -F. '{printf "%d%02d%02d", $1, $2, $3}')}"
+JSON_BUILD="$(python3 -c "import json; v = json.load(open('$ROOT/version.json')).get('build'); print('' if v is None else v)")"
+BUILD_NUM="${BUILD_NUM:-${JSON_BUILD:-$(echo "$VER" | awk -F. '{printf "%d%02d%02d", $1, $2, $3}')}}"
 APP="$OUT/NotchDisplay.app"
 
 echo "==> NotchDisplay v${VER} (build ${BUILD_NUM}) macOS Universal derleniyor..."

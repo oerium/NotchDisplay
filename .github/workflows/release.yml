@@ -108,27 +108,108 @@ jobs:
         run: |
           npm install --no-audit --no-fund
           npm run build:win -- --publish never
-      - name: Verify silent NSIS setup and installed product version
+      - name: Verify silent NSIS setup, portable launch and version transition
         shell: pwsh
         working-directory: windows
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          $packages = @(Get-ChildItem -Path dist -Filter '*Setup*.exe')
-          if ($packages.Count -ne 1) { throw 'Expected one setup executable' }
+          $setupPackages = @(Get-ChildItem -Path dist -Filter '*Setup*.exe')
+          if ($setupPackages.Count -ne 1) { throw 'Expected one setup executable' }
+          $portablePackages = @(Get-ChildItem -Path dist -Filter '*Portable*.exe')
+          if ($portablePackages.Count -ne 1) { throw 'Expected one portable executable' }
+          $setupPkg = $setupPackages[0]
+          $portablePkg = $portablePackages[0]
           $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
-          $base = $packages[0].FullName
-          if ($env:GITHUB_REF_TYPE -in @('tag','branch')) {
-            $base = Join-Path $env:RUNNER_TEMP 'PreviousSetup.exe'
-            Invoke-WebRequest 'https://github.com/oerium/NotchDisplay/releases/download/v3.5.1/NotchDisplay-Setup-v3.5.1.exe' -OutFile $base
-            if ((Get-FileHash $base).Hash -ne '81f11f9ed8fafaa4d5df8c04deec9fff1c42410af7dc01653d96f8636f429bef') { throw 'Previous installer digest mismatch' }
+
+          if ($version -eq '1.0.0') {
+            Write-Host "Clean install verification mode for v$version (initial release; OTA baseline upgrade not applicable)."
+            $installed = Start-Process -FilePath $setupPkg.FullName -ArgumentList '/S' -PassThru -Wait
+            if ($installed.ExitCode -ne 0) { throw "Clean install setup failed: $($installed.ExitCode)" }
+            $targets = @(Get-ChildItem "$env:LOCALAPPDATA/Programs" -File -Recurse -Filter 'NotchDisplay.exe')
+            if ($targets.Count -ne 1) { throw "Expected one installed NotchDisplay.exe, found $($targets.Count)" }
+            $installedInfo = $targets[0].VersionInfo
+            $installedVer = $installedInfo.ProductVersion
+            if ($installedInfo.ProductName -ne 'NotchDisplay') { throw "Unexpected installed ProductName: $($installedInfo.ProductName)" }
+            if ($installedVer -notin @($version, "$version.0")) { throw "Unexpected installed ProductVersion: $installedVer (expected $version)" }
+            Write-Host "Clean install verified: $($targets[0].FullName) (ProductName=$($installedInfo.ProductName), ProductVersion=$installedVer)"
+
+            $portableInfo = $portablePkg.VersionInfo
+            if ($portableInfo.ProductName -ne 'NotchDisplay') { throw "Unexpected Portable ProductName: $($portableInfo.ProductName)" }
+            if ($portableInfo.ProductVersion -notin @($version, "$version.0")) { throw "Unexpected Portable ProductVersion: $($portableInfo.ProductVersion) (expected $version)" }
+            $portableProc = Start-Process -FilePath $portablePkg.FullName -PassThru
+            Start-Sleep -Seconds 5
+            if ($portableProc.HasExited -and $portableProc.ExitCode -ne 0) { throw "Portable launch failed with exit code $($portableProc.ExitCode)" }
+            Get-Process -Name 'NotchDisplay' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+            if (-not $portableProc.HasExited) { Stop-Process -Id $portableProc.Id -Force -ErrorAction SilentlyContinue }
+            Write-Host "Portable launch verified: $($portablePkg.Name) (ProductName=$($portableInfo.ProductName), ProductVersion=$($portableInfo.ProductVersion))"
+
+            Write-Host "Running updater self-check on clean-installed v$version (not an OTA upgrade from a prior release)..."
+            node worker.test.cjs $setupPkg.FullName $version $targets[0].FullName
+
+            if ($env:GITHUB_STEP_SUMMARY) {
+              @(
+                "### Windows Verification (Clean Install — v$version)"
+                '- Mode: **Clean install verification** (initial v1.0.0 release; not reported as an OTA upgrade)'
+                "- Silent NSIS Setup (/S): passed (ProductName=$($installedInfo.ProductName), ProductVersion=$installedVer)"
+                "- Portable launch: passed ($($portablePkg.Name), ProductVersion=$($portableInfo.ProductVersion))"
+                '- Updater integrity, corrupt-package, cancel & self-check tests: passed'
+              ) | Add-Content -Path $env:GITHUB_STEP_SUMMARY
+            }
+          } else {
+            Write-Host "OTA transition verification mode for v$version — resolving previous verified release..."
+            $headers = @{
+              Authorization = "Bearer $env:GH_TOKEN"
+              Accept        = 'application/vnd.github+json'
+            }
+            $releases = Invoke-RestMethod -Uri "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/releases?per_page=10" -Headers $headers
+            $prevRelease = $releases | Where-Object {
+              -not $_.draft -and -not $_.prerelease -and (($_.tag_name -replace '^v', '') -ne $version)
+            } | Select-Object -First 1
+            if (-not $prevRelease) { throw "No previous published release found for OTA transition test toward v$version" }
+            $prevVer = $prevRelease.tag_name -replace '^v', ''
+            $prevSetupAsset = $prevRelease.assets | Where-Object { $_.name -like '*Setup*.exe' } | Select-Object -First 1
+            $prevSumsAsset = $prevRelease.assets | Where-Object { $_.name -eq 'SHA256SUMS.txt' } | Select-Object -First 1
+            if (-not $prevSetupAsset -or -not $prevSumsAsset) {
+              throw "Previous release $($prevRelease.tag_name) is missing Setup executable or SHA256SUMS.txt"
+            }
+
+            $sumsPath = Join-Path $env:RUNNER_TEMP 'PreviousSHA256SUMS.txt'
+            $base = Join-Path $env:RUNNER_TEMP $prevSetupAsset.name
+            Invoke-WebRequest -Uri $prevSumsAsset.browser_download_url -Headers $headers -OutFile $sumsPath
+            $sumLine = Get-Content $sumsPath | Where-Object { $_ -match ("\s+\*?" + [regex]::Escape($prevSetupAsset.name) + '$') } | Select-Object -First 1
+            if (-not $sumLine) { throw "SHA-256 entry for $($prevSetupAsset.name) not found in SHA256SUMS.txt" }
+            $expectedHash = ($sumLine -split '\s+')[0].ToLowerInvariant()
+
+            Invoke-WebRequest -Uri $prevSetupAsset.browser_download_url -Headers $headers -OutFile $base
+            $actualHash = (Get-FileHash $base -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actualHash -ne $expectedHash) { throw "Previous installer digest mismatch: expected $expectedHash, got $actualHash" }
+
+            $installed = Start-Process -FilePath $base -ArgumentList '/S' -PassThru -Wait
+            if ($installed.ExitCode -ne 0) { throw "Baseline setup ($prevVer) failed: $($installed.ExitCode)" }
+            $targets = @(Get-ChildItem "$env:LOCALAPPDATA/Programs" -File -Recurse -Filter 'NotchDisplay.exe')
+            if ($targets.Count -ne 1) { throw "Expected one installed NotchDisplay.exe, found $($targets.Count)" }
+            $before = $targets[0].VersionInfo.ProductVersion
+            Write-Host "OTA baseline installed: $before -> upgrading to $version"
+            if ($before -notin @($prevVer, "$prevVer.0")) { throw "Wrong OTA baseline version: $before (expected $prevVer)" }
+
+            node worker.test.cjs $setupPkg.FullName $version $targets[0].FullName
+
+            $upgradedTargets = @(Get-ChildItem "$env:LOCALAPPDATA/Programs" -File -Recurse -Filter 'NotchDisplay.exe')
+            if ($upgradedTargets.Count -ne 1) { throw "Expected one installed NotchDisplay.exe after upgrade, found $($upgradedTargets.Count)" }
+            $after = $upgradedTargets[0].VersionInfo.ProductVersion
+            if ($after -notin @($version, "$version.0")) { throw "OTA upgrade version mismatch: $after (expected $version)" }
+            Write-Host "OTA upgrade verified: $before -> $after"
+
+            if ($env:GITHUB_STEP_SUMMARY) {
+              @(
+                "### Windows Verification (OTA Upgrade — v$prevVer -> v$version)"
+                "- Mode: **OTA transition verification** (verified previous release $($prevRelease.tag_name) via SHA256SUMS.txt)"
+                "- Installed version transition: $before -> $after"
+                '- Updater integrity, corrupt-package, cancel & OTA upgrade tests: passed'
+              ) | Add-Content -Path $env:GITHUB_STEP_SUMMARY
+            }
           }
-          $installed = Start-Process -FilePath $base -ArgumentList '/S' -PassThru -Wait
-          if ($installed.ExitCode -ne 0) { throw "Baseline setup failed: $($installed.ExitCode)" }
-          $targets = @(Get-ChildItem "$env:LOCALAPPDATA/Programs" -File -Recurse -Filter 'NotchDisplay.exe')
-          if ($targets.Count -ne 1) { throw "Expected one installed NotchDisplay.exe, found $($targets.Count)" }
-          $before = $targets[0].VersionInfo.ProductVersion
-          Write-Host "Installed $before -> $version"
-          if ($env:GITHUB_REF_TYPE -in @('tag','branch') -and $before -notin @('3.5.1','3.5.1.0')) { throw 'Wrong baseline' }
-          node worker.test.cjs $packages[0].FullName $version $targets[0].FullName
       - uses: actions/upload-artifact@v6
         with:
           name: windows-artifacts

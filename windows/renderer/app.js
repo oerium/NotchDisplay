@@ -159,7 +159,7 @@ let config = { language: 'tr', appearanceMode: 'system', accentTheme: 'ocean', r
 let gammaStatusMap = {};
 let studioStateCache = {};
 let undoableDevices = new Set();
-let appVersion = '3.3.5';
+let appVersion = '1.0.0';
 const prefersDark = window.matchMedia('(prefers-color-scheme: dark)');
 
 const t = (key) => (I18N[config.language] || I18N.tr)[key] || key;
@@ -441,7 +441,7 @@ function syncFormControls() {
 
 async function init() {
   const info = await window.notchDisplay.getAppInfo();
-  appVersion = info.version || '3.3.5';
+  appVersion = info.version || '1.0.0';
   config = await window.notchDisplay.getConfig();
   displays = await window.notchDisplay.getDisplays();
   syncFormControls();

@@ -3640,7 +3640,7 @@ final class CrashFeedbackManager: ObservableObject {
     var appLogURL: URL { logsDirectory.appendingPathComponent("app.log") }
 
     var appVersion: String {
-        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "3.0.0"
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.0.0"
     }
 
     func install() {
@@ -3869,7 +3869,7 @@ final class NotchUpdateManager: ObservableObject {
     private var staged: (app: URL, stageDir: URL, version: String)?
 
     var currentVersion: String {
-        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "3.0.0"
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.0.0"
     }
 
     private init() {}
@@ -4312,7 +4312,7 @@ struct AboutSettingsTab: View {
     @ObservedObject private var updater = NotchUpdateManager.shared
 
     private var appVersion: String {
-        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "3.0.0"
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.0.0"
     }
 
     var body: some View {

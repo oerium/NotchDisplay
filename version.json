@@ -1,5 +1,6 @@
 {
-  "version": "3.5.2",
+  "version": "1.0.0",
+  "build": 30503,
   "name": "NotchDisplay",
   "displayNameTR": "NotchDisplay",
   "repo": "oerium/NotchDisplay",

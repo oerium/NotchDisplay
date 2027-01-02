@@ -2,13 +2,13 @@
 
 Mac’te trackpad’in kenarlarından sesi, parlaklığı ve müziği kontrol et. macOS ve Windows’ta her ekran için ayrı parlaklık ve gece filtresi ayarla.
 
-[English](README.md) · [Türkçe](README.tr.md) · [macOS DMG](https://github.com/oerium/NotchDisplay/releases/download/v3.5.2/NotchDisplay-v3.5.2-macOS.dmg) · [Windows Setup](https://github.com/oerium/NotchDisplay/releases/download/v3.5.2/NotchDisplay-Setup-v3.5.2.exe) · [Windows Portable](https://github.com/oerium/NotchDisplay/releases/download/v3.5.2/NotchDisplay-Portable-v3.5.2.exe)
+[English](README.md) · [Türkçe](README.tr.md) · [macOS DMG](https://github.com/oerium/NotchDisplay/releases/download/v1.0.0/NotchDisplay-v1.0.0-macOS.dmg) · [Windows Setup](https://github.com/oerium/NotchDisplay/releases/download/v1.0.0/NotchDisplay-Setup-v1.0.0.exe) · [Windows Portable](https://github.com/oerium/NotchDisplay/releases/download/v1.0.0/NotchDisplay-Portable-v1.0.0.exe)
 
-**Platform:** macOS (Apple Silicon & Intel, macOS 14+) ve Windows (10 / 11 x64) | **Sürüm:** `3.5.2` | **Lisans:** MIT
+**Platform:** macOS (Apple Silicon & Intel, macOS 14+) ve Windows (10 / 11 x64) | **Sürüm:** `1.0.0` | **Lisans:** MIT
 
-![Trackpad kenarları](docs/kurulum/3.5.2-tr.svg)
+![Trackpad kenarları](docs/kurulum/1.0.0-tr.svg)
 
-## macOS · 3.5.2
+## macOS · 1.0.0
 
 **Mac Trackpad Bölge Kontrolleri** bölümünde bir veya iki parmak seç. Hareketi kenardan başlat. Kenar genişliğini ve hassasiyeti eline göre ayarlayabilirsin.
 
@@ -106,8 +106,8 @@ Kurulum dosyaları (`.dmg` ve `.exe`) kaynak kod listesinde yer almaz; GitHub sa
 </p>
 
 - **Doğrudan İndirme Sayfası:** [github.com/oerium/NotchDisplay/releases/latest](https://github.com/oerium/NotchDisplay/releases/latest)
-- **macOS (Apple Silicon & Intel, macOS 14+):** `NotchDisplay-v3.5.2-macOS.dmg` *(önerilen)* veya `NotchDisplay-v3.5.2-macOS.zip`
-- **Windows (10 / 11 x64):** `NotchDisplay-Setup-v3.5.2.exe` *(kurulumlu, önerilen)* veya `NotchDisplay-Portable-v3.5.2.exe` *(kurulumsuz)*
+- **macOS (Apple Silicon & Intel, macOS 14+):** `NotchDisplay-v1.0.0-macOS.dmg` *(önerilen)* veya `NotchDisplay-v1.0.0-macOS.zip`
+- **Windows (10 / 11 x64):** `NotchDisplay-Setup-v1.0.0.exe` *(kurulumlu, önerilen)* veya `NotchDisplay-Portable-v1.0.0.exe` *(kurulumsuz)*
 
 ### macOS (Apple Silicon & Intel / macOS 14+)
 
@@ -115,7 +115,7 @@ Kurulum dosyaları (`.dmg` ve `.exe`) kaynak kod listesinde yer almaz; GitHub sa
   <img src="docs/kurulum/macos-install-tr.svg" alt="macOS Kurulumu" width="760" />
 </p>
 
-1. **[Releases](https://github.com/oerium/NotchDisplay/releases/latest) → Assets** bölümünden **`NotchDisplay-v3.5.2-macOS.dmg`** (veya **`NotchDisplay-v3.5.2-macOS.zip`**) dosyasını indirin.
+1. **[Releases](https://github.com/oerium/NotchDisplay/releases/latest) → Assets** bölümünden **`NotchDisplay-v1.0.0-macOS.dmg`** (veya **`NotchDisplay-v1.0.0-macOS.zip`**) dosyasını indirin.
 2. **`NotchDisplay.app`** uygulamasını `/Applications` klasörüne sürükleyin.
 3. İlk açılışta macOS onay isterse **Sistem Ayarları → Gizlilik ve Güvenlik** ekranından **Yine de Aç** seçeneğini kullanın.
 4. *(İsteğe bağlı, F1/F2 ve F10–F12 medya tuşları için)* Uygulama kapalıyken **Sistem Ayarları → Gizlilik ve Güvenlik → Erişilebilirlik** ekranından `/Applications/NotchDisplay.app` dosyasını ekleyip açın.
@@ -126,7 +126,7 @@ Kurulum dosyaları (`.dmg` ve `.exe`) kaynak kod listesinde yer almaz; GitHub sa
   <img src="docs/kurulum/windows-install-tr.svg" alt="Windows Kurulumu" width="760" />
 </p>
 
-1. **[Releases](https://github.com/oerium/NotchDisplay/releases/latest) → Assets** bölümünden **`NotchDisplay-Setup-v3.5.2.exe`** (kurulumlu) veya **`NotchDisplay-Portable-v3.5.2.exe`** (kurulumsuz taşınabilir) dosyasını indirin.
+1. **[Releases](https://github.com/oerium/NotchDisplay/releases/latest) → Assets** bölümünden **`NotchDisplay-Setup-v1.0.0.exe`** (kurulumlu) veya **`NotchDisplay-Portable-v1.0.0.exe`** (kurulumsuz taşınabilir) dosyasını indirin.
 2. Windows SmartScreen uyarısı çıkarsa **Ek bilgi → Yine de çalıştır** seçeneğini kullanın.
 3. Uygulama sistem tepsisinde hafifçe çalışır ve çıkışta ekran gamasını otomatik sıfırlar.
 
