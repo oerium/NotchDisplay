@@ -167,8 +167,6 @@ Prebuilt installers (`.dmg`, `.zip`, `.exe`) are published under **[Releases →
 | **macOS** *(Apple Silicon & Intel, macOS 14+)* | [**NotchDisplay-v1.0.0-macOS.dmg**](https://github.com/oerium/NotchDisplay/releases/download/v1.0.0/NotchDisplay-v1.0.0-macOS.dmg) *(recommended)* · [`.zip`](https://github.com/oerium/NotchDisplay/releases/download/v1.0.0/NotchDisplay-v1.0.0-macOS.zip) | Universal native Swift/SwiftUI app |
 | **Windows** *(10 / 11 x64)* | [**NotchDisplay-Setup-v1.0.0.exe**](https://github.com/oerium/NotchDisplay/releases/download/v1.0.0/NotchDisplay-Setup-v1.0.0.exe) *(installer)* · [**NotchDisplay-Portable-v1.0.0.exe**](https://github.com/oerium/NotchDisplay/releases/download/v1.0.0/NotchDisplay-Portable-v1.0.0.exe) *(portable)* | System tray app with Win32 DDC/LUT helper |
 
-> [!IMPORTANT]
-> **Upgrading from Legacy `v3.x`:** Version numbering was reset to `v1.0.0` for the unified release. Existing `v3.x` installations will **not** auto-update to `v1.0.0` and require a one-time manual install from [Releases](https://github.com/oerium/NotchDisplay/releases/latest). Once `v1.0.0` is installed, future `v1.0.1+` updates auto-update normally.
 
 ### macOS (Apple Silicon & Intel / macOS 14+)
 
