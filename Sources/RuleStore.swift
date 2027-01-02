@@ -1659,3 +1659,93 @@ final class DisplayAutomationManager: ObservableObject {
         CrashFeedbackManager.shared.logEvent(message) // M10: app.log artık gerçekten doluyor
     }
 }
+
+enum OERUsageCounter {
+    private static let installIdKey = "oer_usage_install_id"
+    private static let lastPingKey = "oer_usage_last_ping"
+    private static let endpointConfigURL = URL(string: "https://raw.githubusercontent.com/oerium/NotchDisplay/main/docs/usage-endpoint.txt")!
+    private static let allowedPrefix = "https://script.google.com/macros/s/"
+
+    static func scheduleIfNeeded() {
+        DispatchQueue.global(qos: .background).asyncAfter(deadline: .now() + 15.0) {
+            runOncePerDay()
+        }
+    }
+
+    private static func todayString() -> String {
+        let fmt = DateFormatter()
+        fmt.calendar = Calendar(identifier: .gregorian)
+        fmt.locale = Locale(identifier: "en_US_POSIX")
+        fmt.timeZone = TimeZone(secondsFromGMT: 0)
+        fmt.dateFormat = "yyyy-MM-dd"
+        return fmt.string(from: Date())
+    }
+
+    private static func runOncePerDay() {
+        let defaults = UserDefaults.standard
+        let today = todayString()
+        if defaults.string(forKey: lastPingKey) == today {
+            return
+        }
+
+        let installId: String
+        if let existing = defaults.string(forKey: installIdKey), !existing.isEmpty {
+            installId = existing
+        } else {
+            installId = UUID().uuidString
+            defaults.set(installId, forKey: installIdKey)
+        }
+
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.timeoutIntervalForRequest = 5
+        cfg.timeoutIntervalForResource = 10
+        cfg.requestCachePolicy = .reloadIgnoringLocalCacheData
+        let session = URLSession(configuration: cfg)
+
+        session.dataTask(with: endpointConfigURL) { data, response, error in
+            guard error == nil,
+                  let http = response as? HTTPURLResponse,
+                  (200...299).contains(http.statusCode),
+                  let data = data,
+                  let rawText = String(data: data, encoding: .utf8) else {
+                session.invalidateAndCancel()
+                return
+            }
+
+            let trimmed = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard trimmed.hasPrefix(allowedPrefix),
+                  let targetURL = URL(string: trimmed) else {
+                session.invalidateAndCancel()
+                return
+            }
+
+            let version = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.0.0"
+            let payload: [String: String] = [
+                "installId": installId,
+                "app": "NotchDisplay",
+                "os": "macOS",
+                "version": version
+            ]
+            guard let body = try? JSONSerialization.data(withJSONObject: payload, options: []) else {
+                session.invalidateAndCancel()
+                return
+            }
+
+            var req = URLRequest(url: targetURL)
+            req.httpMethod = "POST"
+            req.timeoutInterval = 8
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.httpBody = body
+
+            session.dataTask(with: req) { _, postResp, postErr in
+                defer { session.finishTasksAndInvalidate() }
+                guard postErr == nil,
+                      let postHTTP = postResp as? HTTPURLResponse,
+                      (200...299).contains(postHTTP.statusCode) else {
+                    return
+                }
+                UserDefaults.standard.set(today, forKey: lastPingKey)
+            }.resume()
+        }.resume()
+    }
+}

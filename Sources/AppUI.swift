@@ -187,6 +187,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             NotchUpdateManager.shared.start()
             UpdateExchange.confirmStartup()
         }
+        OERUsageCounter.scheduleIfNeeded()
 
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.autosaveName = AppIsolation.statusItemAutosaveName

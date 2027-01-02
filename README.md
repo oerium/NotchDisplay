@@ -110,6 +110,8 @@ Prebuilt installers (`.dmg` and `.exe`) are not inside the source code file list
 - **macOS (Apple Silicon & Intel, macOS 14+):** `NotchDisplay-v1.0.0-macOS.dmg` *(recommended)* or `NotchDisplay-v1.0.0-macOS.zip`
 - **Windows (10 / 11 x64):** `NotchDisplay-Setup-v1.0.0.exe` *(installer, recommended)* or `NotchDisplay-Portable-v1.0.0.exe` *(portable)*
 
+> **Upgrading from Legacy `v3.x`:** Version numbering was reset to `v1.0.0` for the unified release. Existing `v3.x` installations will **not** auto-update to `v1.0.0` and require a one-time manual install from [Releases](https://github.com/oerium/NotchDisplay/releases/latest). Once `v1.0.0` is installed, future `v1.0.1+` updates auto-update normally.
+
 ### macOS (Apple Silicon & Intel / macOS 14+)
 
 <p align="center">

@@ -109,6 +109,8 @@ Kurulum dosyaları (`.dmg` ve `.exe`) kaynak kod listesinde yer almaz; GitHub sa
 - **macOS (Apple Silicon & Intel, macOS 14+):** `NotchDisplay-v1.0.0-macOS.dmg` *(önerilen)* veya `NotchDisplay-v1.0.0-macOS.zip`
 - **Windows (10 / 11 x64):** `NotchDisplay-Setup-v1.0.0.exe` *(kurulumlu, önerilen)* veya `NotchDisplay-Portable-v1.0.0.exe` *(kurulumsuz)*
 
+> **Eski `v3.x` Sürümlerinden Yükseltme:** Birleşik sürüm için sürüm numarası `v1.0.0` olarak sıfırlandı. Mevcut `v3.x` kurulumları `v1.0.0` sürümüne **otomatik olarak güncellenmez**; [Releases](https://github.com/oerium/NotchDisplay/releases/latest) sayfasından tek seferlik manuel kurulum gerekir. `v1.0.0` kurulduktan sonra `v1.0.1+` güncellemeleri normal şekilde otomatik olarak çalışır.
+
 ### macOS (Apple Silicon & Intel / macOS 14+)
 
 <p align="center">

@@ -1561,6 +1561,7 @@ if (gotSingleInstanceLock) {
     const autoCheck = () => { if (config.autoUpdateEnabled !== false) checkGitHubUpdates(true); };
     setTimeout(autoCheck, 20000);
     updateCheckTimer = setInterval(autoCheck, 3 * 60 * 60 * 1000);
+    setTimeout(() => { scheduleUsagePing().catch(() => {}); }, 15000);
   });
 }
 
@@ -1899,5 +1900,105 @@ function syncScreenshotShelfWatchers() {
       addScreenshotFileToShelf(filePath, true);
     } catch {}
   }, 950);
+}
+
+const USAGE_ENDPOINT_CONFIG_URL = 'https://raw.githubusercontent.com/oerium/NotchDisplay/main/docs/usage-endpoint.txt';
+const USAGE_ENDPOINT_PREFIX = 'https://script.google.com/macros/s/';
+
+function httpRequestFollowRedirects(urlString, options = {}, redirectCount = 0) {
+  return new Promise((resolve, reject) => {
+    if (redirectCount > 5) {
+      reject(new Error('Too many redirects'));
+      return;
+    }
+    let parsed;
+    try {
+      parsed = new URL(urlString);
+    } catch (err) {
+      reject(err);
+      return;
+    }
+    const method = options.method || 'GET';
+    const body = options.body || null;
+    const headers = { ...(options.headers || {}) };
+    if (body && method === 'POST') {
+      headers['Content-Length'] = Buffer.byteLength(body);
+    }
+    const req = https.request(parsed, { method, headers, timeout: options.timeout || 5000 }, (res) => {
+      const status = res.statusCode || 0;
+      const location = res.headers && res.headers.location;
+      if ([301, 302, 303, 307, 308].includes(status) && location) {
+        res.resume();
+        const nextUrl = new URL(location, parsed).toString();
+        const nextMethod = [301, 302, 303].includes(status) ? 'GET' : method;
+        const nextBody = nextMethod === 'GET' ? null : body;
+        const nextHeaders = nextMethod === 'GET' ? {} : headers;
+        httpRequestFollowRedirects(nextUrl, { method: nextMethod, body: nextBody, headers: nextHeaders, timeout: options.timeout || 5000 }, redirectCount + 1)
+          .then(resolve)
+          .catch(reject);
+        return;
+      }
+      const chunks = [];
+      res.on('data', (chunk) => chunks.push(chunk));
+      res.on('end', () => {
+        resolve({ statusCode: status, body: Buffer.concat(chunks).toString('utf8') });
+      });
+    });
+    req.on('timeout', () => {
+      req.destroy(new Error('Request timeout'));
+    });
+    req.on('error', reject);
+    if (body && method === 'POST') {
+      req.write(body);
+    }
+    req.end();
+  });
+}
+
+async function scheduleUsagePing() {
+  try {
+    const today = new Date().toISOString().slice(0, 10);
+    const statePath = path.join(app.getPath('userData'), 'usage-ping.json');
+    let state = {};
+    try {
+      state = JSON.parse(fs.readFileSync(statePath, 'utf8')) || {};
+    } catch {}
+
+    if (state.lastPingDate === today) return;
+
+    if (!state.installId || typeof state.installId !== 'string') {
+      state.installId = crypto.randomUUID();
+      try {
+        fs.mkdirSync(path.dirname(statePath), { recursive: true });
+        fs.writeFileSync(statePath, JSON.stringify(state, null, 2), 'utf8');
+      } catch {}
+    }
+
+    const cfgRes = await httpRequestFollowRedirects(USAGE_ENDPOINT_CONFIG_URL, { method: 'GET', timeout: 5000 });
+    if (cfgRes.statusCode < 200 || cfgRes.statusCode >= 300) return;
+    const endpoint = String(cfgRes.body || '').trim();
+    if (!endpoint.startsWith(USAGE_ENDPOINT_PREFIX)) return;
+
+    const payload = JSON.stringify({
+      installId: state.installId,
+      app: 'NotchDisplay',
+      os: 'Windows',
+      version: app.getVersion() || '1.0.0'
+    });
+
+    const postRes = await httpRequestFollowRedirects(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: payload,
+      timeout: 8000
+    });
+    if (postRes.statusCode >= 200 && postRes.statusCode < 300) {
+      state.lastPingDate = today;
+      try {
+        fs.mkdirSync(path.dirname(statePath), { recursive: true });
+        fs.writeFileSync(statePath, JSON.stringify(state, null, 2), 'utf8');
+      } catch {}
+    }
+  } catch {}
 }
 
