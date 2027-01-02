@@ -20,6 +20,7 @@ final class ScreenshotShelfController: ObservableObject {
     static let shared = ScreenshotShelfController()
 
     @Published var items: [ScreenshotShelfItem] = []
+    @Published var recentItems: [ScreenshotShelfItem] = []
     @Published var isVisible: Bool = false
     @Published var isPinned: Bool = false
     @Published var remainingSeconds: Int = 10
@@ -297,6 +298,11 @@ final class ScreenshotShelfController: ObservableObject {
                 if self.items.count > self.maxItems {
                     self.items = Array(self.items.prefix(self.maxItems))
                 }
+                self.recentItems.removeAll { $0.url == url }
+                self.recentItems.insert(item, at: 0)
+                if self.recentItems.count > 10 {
+                    self.recentItems = Array(self.recentItems.prefix(10))
+                }
                 self.showShelf()
             }
         }
@@ -316,6 +322,61 @@ final class ScreenshotShelfController: ObservableObject {
     }
 
     // MARK: - Test / Geri Çağırma
+
+    func refreshRecentHistory(openShelfAfter: Bool = false) {
+        ioQueue.async { [weak self] in
+            guard let self = self else { return }
+            let dirs = self.resolveScreenshotDirectories()
+            var candidates: [(URL, Date)] = []
+            let fm = FileManager.default
+            for dir in dirs {
+                guard let entries = try? fm.contentsOfDirectory(
+                    at: dir,
+                    includingPropertiesForKeys: [.contentModificationDateKey, .isRegularFileKey],
+                    options: [.skipsHiddenFiles]
+                ) else { continue }
+                for url in entries {
+                    guard self.imageExtensions.contains(url.pathExtension.lowercased()),
+                          let vals = try? url.resourceValues(forKeys: [.contentModificationDateKey, .isRegularFileKey]),
+                          vals.isRegularFile == true else { continue }
+                    candidates.append((url, vals.contentModificationDate ?? .distantPast))
+                }
+            }
+            candidates.sort { $0.1 > $1.1 }
+            let top = Array(candidates.prefix(10))
+            var loaded: [ScreenshotShelfItem] = []
+            for (idx, pair) in top.enumerated() {
+                if let img = NSImage(contentsOf: pair.0), img.size.width > 1 {
+                    loaded.append(ScreenshotShelfItem(
+                        id: UUID(),
+                        url: pair.0,
+                        thumbnail: self.makeThumbnail(from: img, maxPixelSize: CGSize(width: 240, height: 168)),
+                        capturedAt: pair.1,
+                        isClipboardTemp: false,
+                        tiltAngle: self.tiltPattern[idx % self.tiltPattern.count]
+                    ))
+                }
+            }
+            DispatchQueue.main.async {
+                // Oturumda panodan gelen geçici görüntüleri de koru
+                let existingClip = self.recentItems.filter { $0.isClipboardTemp && fm.fileExists(atPath: $0.url.path) }
+                var merged = existingClip
+                for item in loaded where !merged.contains(where: { $0.url == item.url }) {
+                    merged.append(item)
+                }
+                merged.sort { $0.capturedAt > $1.capturedAt }
+                self.recentItems = Array(merged.prefix(10))
+                if openShelfAfter {
+                    if !self.recentItems.isEmpty {
+                        self.items = Array(self.recentItems.prefix(self.maxItems))
+                        self.showShelf()
+                    } else {
+                        self.showRecentOrPreview()
+                    }
+                }
+            }
+        }
+    }
 
     func showRecentOrPreview() {
         if !items.isEmpty {
@@ -500,7 +561,8 @@ final class ScreenshotShelfController: ObservableObject {
             try? FileManager.default.trashItem(at: item.url, resultingItemURL: nil)
         }
         withAnimation(.easeInOut(duration: 0.18)) {
-            items.removeAll { $0.id == item.id }
+            items.removeAll { $0.id == item.id || $0.url == item.url }
+            recentItems.removeAll { $0.id == item.id || $0.url == item.url }
         }
         if items.isEmpty {
             dismiss(animated: true)
@@ -854,5 +916,163 @@ final class DraggableScreenshotNSView: NSView, NSDraggingSource {
 
     func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
         return context == .outsideApplication ? [.copy, .move] : .copy
+    }
+}
+
+
+// MARK: - Çentik Hub "Görüntüler" Sekmesi
+
+struct NotchScreenshotsTabView: View {
+    @ObservedObject var controller = ScreenshotShelfController.shared
+    private var lang: AppLanguage { DisplayAutomationManager.shared.lang }
+    private var accentMint: Color { Color(red: 0.43, green: 0.91, blue: 0.82) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Label(
+                    lang.t("Son Ekran Görüntüleri (\(controller.recentItems.count))", "Recent Screenshots (\(controller.recentItems.count))"),
+                    systemImage: "photo.on.rectangle.angled"
+                )
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundColor(.white.opacity(0.9))
+
+                Spacer()
+
+                Button(action: { controller.refreshRecentHistory(openShelfAfter: true) }) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "line.diagonal")
+                            .font(.system(size: 9.5, weight: .bold))
+                        Text(lang.t("İpe As", "Hang on Line"))
+                            .font(.system(size: 10.5, weight: .semibold))
+                    }
+                    .foregroundColor(.black)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 4)
+                    .background(Capsule().fill(accentMint))
+                }
+                .buttonStyle(.plain)
+
+                Button(action: { controller.refreshRecentHistory(openShelfAfter: false) }) {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundColor(.white.opacity(0.8))
+                        .frame(width: 24, height: 22)
+                        .background(Capsule().fill(Color.white.opacity(0.10)))
+                }
+                .buttonStyle(.plain)
+                .help(lang.t("Yenile", "Refresh"))
+            }
+
+            if controller.recentItems.isEmpty {
+                HStack {
+                    Spacer()
+                    VStack(spacing: 5) {
+                        Image(systemName: "camera.viewfinder")
+                            .font(.system(size: 18))
+                            .foregroundColor(.white.opacity(0.45))
+                        Text(lang.t("⌘⇧3 / 4 / 5 ile ekran görüntüsü aldığında burada ve askıda görünür.", "Screenshots taken with ⌘⇧3 / 4 / 5 appear here and on the clothesline."))
+                            .font(.system(size: 11))
+                            .foregroundColor(.white.opacity(0.6))
+                            .multilineTextAlignment(.center)
+                    }
+                    Spacer()
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 9) {
+                        ForEach(controller.recentItems) { item in
+                            NotchHubScreenshotCard(
+                                item: item,
+                                isCopied: controller.copiedItemID == item.id,
+                                onCopy: { controller.copyItem(item) },
+                                onDelete: { controller.removeOrTrashItem(item) },
+                                onOpen: { controller.openItem(item) }
+                            )
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
+            }
+        }
+        .onAppear {
+            if controller.recentItems.isEmpty {
+                controller.refreshRecentHistory(openShelfAfter: false)
+            }
+        }
+    }
+}
+
+private struct NotchHubScreenshotCard: View {
+    let item: ScreenshotShelfItem
+    let isCopied: Bool
+    let onCopy: () -> Void
+    let onDelete: () -> Void
+    let onOpen: () -> Void
+
+    @State private var hovered = false
+    private var accentMint: Color { Color(red: 0.43, green: 0.91, blue: 0.82) }
+
+    var body: some View {
+        VStack(spacing: 4) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(Color.white.opacity(0.08))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .strokeBorder(hovered ? accentMint.opacity(0.9) : Color.white.opacity(0.18), lineWidth: hovered ? 1.2 : 0.7)
+                    )
+
+                Image(nsImage: item.thumbnail)
+                    .resizable()
+                    .aspectRatio(contentMode: .fill)
+                    .frame(width: 82, height: 52)
+                    .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+
+                DraggableScreenshotOverlay(
+                    fileURL: item.url,
+                    dragImage: item.thumbnail,
+                    onDoubleClick: onOpen
+                )
+                .frame(width: 88, height: 58)
+
+                if isCopied {
+                    Text("✓")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundColor(.black)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(Capsule().fill(accentMint))
+                }
+            }
+            .frame(width: 88, height: 58)
+
+            HStack(spacing: 6) {
+                Button(action: onCopy) {
+                    Image(systemName: isCopied ? "checkmark" : "doc.on.doc")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundColor(isCopied ? accentMint : .white.opacity(0.82))
+                }
+                .buttonStyle(.plain)
+
+                Button(action: onOpen) {
+                    Image(systemName: "eye")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundColor(.white.opacity(0.75))
+                }
+                .buttonStyle(.plain)
+
+                Button(action: onDelete) {
+                    Image(systemName: "trash")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundColor(Color(red: 1.0, green: 0.45, blue: 0.45))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .onHover { inside in
+            withAnimation(.easeOut(duration: 0.12)) { hovered = inside }
+        }
     }
 }

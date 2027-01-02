@@ -142,6 +142,7 @@ enum NotchTab: String, CaseIterable, Identifiable {
     case media = "Medya"
     case calendar = "Takvim"
     case shelf = "Dosya Rafı"
+    case screenshots = "Görüntüler"
     case monitor = "Ekran & Göz"
 
     var id: String { rawValue }
@@ -151,6 +152,7 @@ enum NotchTab: String, CaseIterable, Identifiable {
         case .media: return lang.t("Medya", "Media")
         case .calendar: return lang.t("Takvim", "Calendar")
         case .shelf: return lang.t("Dosya Rafı", "File Shelf")
+        case .screenshots: return lang.t("Görüntüler", "Screenshots")
         case .monitor: return lang.t("Ekran & Göz", "Display & Eye")
         }
     }
@@ -160,6 +162,7 @@ enum NotchTab: String, CaseIterable, Identifiable {
         case .media: return "music.note"
         case .calendar: return "calendar"
         case .shelf: return "tray.and.arrow.down"
+        case .screenshots: return "photo.on.rectangle.angled"
         case .monitor: return "eye"
         }
     }
@@ -2914,6 +2917,8 @@ struct NotchHubView: View {
                     calendarTabContent
                 case .shelf:
                     shelfTabContent
+                case .screenshots:
+                    NotchScreenshotsTabView()
                 case .monitor:
                     monitorTabContent
                 }

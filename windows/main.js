@@ -1435,6 +1435,7 @@ function registerIpcHandlers() {
 
   ipcMain.handle('test-eye-rest', () => { showEyeRestNotification(); return { ok: true }; });
   ipcMain.handle('screenshot-shelf-test', () => { showScreenshotShelfRecentOrPreview(); return { ok: true }; });
+  ipcMain.handle('screenshot-shelf-list', () => getScreenshotShelfRecentItems());
   ipcMain.handle('screenshot-shelf-action', async (_e, payload) => {
     await handleScreenshotShelfAction(payload || {});
     return { ok: true };
@@ -1759,6 +1760,15 @@ function showScreenshotShelfRecentOrPreview() {
     showScreenshotShelf();
     return;
   }
+  const loaded = getScreenshotShelfRecentItems();
+  const prefs = getScreenshotShelfPrefs();
+  if (loaded.length > 0) {
+    screenshotShelfState.items = loaded.slice(0, prefs.maxItems);
+    showScreenshotShelf();
+  }
+}
+
+function getScreenshotShelfRecentItems() {
   const dirs = resolveWindowsScreenshotDirs();
   const found = [];
   for (const dir of dirs) {
@@ -1773,21 +1783,34 @@ function showScreenshotShelfRecentOrPreview() {
     } catch {}
   }
   found.sort((a, b) => b.mtime - a.mtime);
-  const prefs = getScreenshotShelfPrefs();
-  for (const entry of found.slice(0, Math.min(4, prefs.maxItems)).reverse()) {
-    addScreenshotFileToShelf(entry.fp, false);
+  const existing = [...screenshotShelfState.items];
+  for (const entry of found.slice(0, 10)) {
+    if (existing.some((x) => x.filePath === entry.fp)) continue;
+    try {
+      const img = nativeImage.createFromPath(entry.fp);
+      if (img.isEmpty()) continue;
+      const thumb = img.resize({ width: 220 });
+      existing.push({
+        id: `ss-hist-${entry.mtime}-${Math.random().toString(36).slice(2, 6)}`,
+        filePath: entry.fp,
+        dataUrl: thumb.toDataURL(),
+        isClipboardTemp: false,
+        tiltAngle: SCREENSHOT_TILTS[existing.length % SCREENSHOT_TILTS.length]
+      });
+    } catch {}
   }
+  return existing.slice(0, 10);
 }
 
 async function handleScreenshotShelfAction(payload) {
-  const { action, id } = payload || {};
+  const { action, id, filePath: directPath } = payload || {};
   if (action === 'dismiss') { dismissScreenshotShelf(); return; }
   if (action === 'pin') {
     screenshotShelfState.pinned = !screenshotShelfState.pinned;
     broadcastScreenshotShelfState();
     return;
   }
-  const item = screenshotShelfState.items.find((x) => x.id === id);
+  const item = screenshotShelfState.items.find((x) => x.id === id) || (directPath ? { id, filePath: directPath, isClipboardTemp: false } : null);
   if (!item) return;
   if (action === 'open') {
     shell.openPath(item.filePath).catch(() => {});

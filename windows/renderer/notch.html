@@ -282,6 +282,7 @@
         <button class="htab active" data-htab="media">🎵 Medya</button>
         <button class="htab" data-htab="calendar">📅 Takvim</button>
         <button class="htab" data-htab="shelf">📥 Dosya Rafı</button>
+        <button class="htab" data-htab="screenshots">📸 Görüntüler</button>
         <button class="htab" data-htab="display">👁 Ekran &amp; Göz</button>
         <button class="htab" data-htab="shortcuts">⚡ Kestirmeler</button>
       </div>
@@ -329,6 +330,18 @@
       <div class="hpanel" id="hp-shelf">
         <div class="drop-zone" id="dropZone">📥 Dosyaları buraya sürükleyip bırakın — başka pencereye taşırken burada tutulur</div>
         <div class="shelf-list" id="shelfList"></div>
+      </div>
+
+      <!-- 3b. Screenshots -->
+      <div class="hpanel" id="hp-screenshots">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;gap:6px;">
+          <span style="font-size:11px;font-weight:600;opacity:0.9;" id="ssTabTitle">📸 Son Ekran Görüntüleri</span>
+          <div style="display:flex;gap:5px;">
+            <button class="btn-sm" id="btnSsHang" style="background:#6de8d0;color:#0b1116;border-color:#6de8d0;font-weight:700;">İpe As</button>
+            <button class="btn-sm" id="btnSsRefresh" title="Yenile">↻</button>
+          </div>
+        </div>
+        <div id="ssStrip" style="display:flex;gap:8px;overflow-x:auto;padding:2px 0;"></div>
       </div>
 
       <!-- 4. Display & Eye Comfort + Shortcuts -->
@@ -641,7 +654,7 @@
       'Spotify, YouTube veya tarayıcıdan oynatın': 'Play from Spotify, YouTube or a browser',
       'Şu an oynatılan medya yok': 'Nothing is playing', '⚡ Kestirmeler': '⚡ Shortcuts', '✕ Kapat': '✕ Close',
       '🎨 Tasarım': '🎨 Design', '🎮 Oyun': '🎮 Gaming', '🎵 Medya': '🎵 Media', '👁 Göz Sağlığı': '👁 Eye Care',
-      '📅 Takvim': '📅 Calendar', '📥 Dosya Rafı': '📥 File Shelf', '📷 Fotoğraf': '📷 Photo',
+      '📅 Takvim': '📅 Calendar', '📥 Dosya Rafı': '📥 File Shelf', '📸 Görüntüler': '📸 Screenshots', 'İpe As': 'Hang on Line', '📷 Fotoğraf': '📷 Photo',
       '📥 Dosyaları buraya sürükleyip bırakın — başka pencereye taşırken burada tutulur': '📥 Drop files here — they wait here while you move them to another window',
       'Çıkar': 'Remove', 'Sil': 'Delete', 'Göster': 'Show', 'Medya': 'Media', 'Çalıyor': 'Playing', 'Duraklatıldı': 'Paused',
       'Raf boş': 'Shelf is empty', 'Not yok': 'No notes', 'Mola': 'Break', 'Odak': 'Focus', 'Başlat': 'Start', 'Durdur': 'Stop'
@@ -765,7 +778,7 @@
         sbar.style.display = 'flex';
       }
 
-      const tabs = st.tabs || { media: true, calendar: true, shelf: true, display: true, shortcuts: true };
+      const tabs = st.tabs || { media: true, calendar: true, shelf: true, screenshots: true, display: true, shortcuts: true };
       document.querySelectorAll('.htab').forEach((b) => {
         b.classList.toggle('hidden', tabs[b.getAttribute('data-htab')] === false);
       });
@@ -774,6 +787,55 @@
       // H7: Sabitleme kaldırılınca içerik de daraltılır (küçülen pencerede kırpık 540×274 içerik kalmaz)
       else if (wasPinned && isExpanded && !pill.matches(':hover')) collapse(true);
     });
+
+    async function renderScreenshotsTab() {
+      const strip = document.getElementById('ssStrip');
+      const title = document.getElementById('ssTabTitle');
+      if (!strip || !window.notchDisplay?.screenshotShelfList) return;
+      const list = (await window.notchDisplay.screenshotShelfList()) || [];
+      if (title) title.textContent = `📸 Son Ekran Görüntüleri (${list.length})`;
+      if (!list.length) {
+        strip.innerHTML = '<div style="font-size:11px;opacity:0.6;padding:14px 4px;">Win+Shift+S veya PrintScreen ile alınan görüntüler burada görünür.</div>';
+        return;
+      }
+      strip.innerHTML = '';
+      list.forEach((item) => {
+        const card = document.createElement('div');
+        card.style.cssText = 'flex:0 0 auto;display:flex;flex-direction:column;align-items:center;gap:4px;';
+        const img = document.createElement('img');
+        img.src = item.dataUrl || '';
+        img.draggable = true;
+        img.style.cssText = 'width:84px;height:54px;object-fit:cover;border-radius:6px;border:1px solid rgba(255,255,255,0.2);cursor:grab;';
+        img.addEventListener('dragstart', (ev) => {
+          ev.preventDefault();
+          window.notchDisplay?.screenshotShelfDrag(item.filePath);
+        });
+        img.addEventListener('dblclick', () => {
+          window.notchDisplay?.screenshotShelfAction({ action: 'open', id: item.id, filePath: item.filePath });
+        });
+        const row = document.createElement('div');
+        row.style.cssText = 'display:flex;gap:5px;';
+        const bCopy = document.createElement('button');
+        bCopy.className = 'btn-sm';
+        bCopy.textContent = '⧉';
+        bCopy.addEventListener('click', () => window.notchDisplay?.screenshotShelfAction({ action: 'copy', id: item.id, filePath: item.filePath }));
+        const bDel = document.createElement('button');
+        bDel.className = 'btn-sm';
+        bDel.textContent = '🗑';
+        bDel.addEventListener('click', async () => {
+          await window.notchDisplay?.screenshotShelfAction({ action: 'trash', id: item.id, filePath: item.filePath });
+          renderScreenshotsTab();
+        });
+        row.appendChild(bCopy);
+        row.appendChild(bDel);
+        card.appendChild(img);
+        card.appendChild(row);
+        strip.appendChild(card);
+      });
+    }
+    document.getElementById('btnSsHang')?.addEventListener('click', () => window.notchDisplay?.screenshotShelfTest());
+    document.getElementById('btnSsRefresh')?.addEventListener('click', () => renderScreenshotsTab());
+    document.querySelector('[data-htab="screenshots"]')?.addEventListener('click', () => renderScreenshotsTab());
   </script>
 </body>
 </html>
